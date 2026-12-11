@@ -27,7 +27,7 @@ Waves: `sine`, `saw`, `square`. Saw and square use PolyBLEP.
 
 ## GUI
 
-`./build/synth` when CMake finds SDL2 and OpenGL. Keyboard: Z X C V B N M = C4–B4, `,`/`.` octave, Space play/stop, Q panic. Double-click a knob to reset. This environment has no SDL2/GL headers, so the GUI target is not built here.
+`./build/synth` when CMake finds SDL2 and OpenGL. Keyboard: Z X C V B N M = C4–B4, `,`/`.` octave, Space play/stop, Q panic. Double-click a knob to reset. Needs an X11 display.
 
 ## What works
 

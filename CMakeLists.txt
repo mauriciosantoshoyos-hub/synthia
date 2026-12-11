@@ -89,6 +89,11 @@ if(SDL2_FOUND AND OpenGL_FOUND)
     ${CMAKE_SOURCE_DIR}/third_party/imgui/backends
     ${CMAKE_SOURCE_DIR}/third_party/imgui-knobs
     ${CMAKE_SOURCE_DIR}/third_party/implot)
+  foreach(_p ${CMAKE_PREFIX_PATH})
+    if(EXISTS "${_p}/include/x86_64-linux-gnu")
+      target_include_directories(synth PRIVATE "${_p}/include/x86_64-linux-gnu")
+    endif()
+  endforeach()
   target_link_libraries(synth PRIVATE synth_core SDL2::SDL2 OpenGL::GL)
   target_compile_definitions(synth PRIVATE SYNTH_WITH_GUI)
   install(TARGETS synth RUNTIME DESTINATION bin)
