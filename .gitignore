@@ -1,0 +1,61 @@
+# Build output (CMake)
+/build/
+/build-*/
+/out/
+CMakeCache.txt
+CMakeFiles/
+CMakeUserPresets.json
+cmake_install.cmake
+install_manifest.txt
+CTestTestfile.cmake
+Testing/
+compile_commands.json
+
+# Compiled files
+*.o
+*.obj
+*.a
+*.so
+*.so.*
+*.d
+
+# Plugin bundles built in the source tree
+*.vst3/
+*.clap
+*.lv2/
+
+# Guix (symlinks from `guix build -r` or `guix pack`)
+/result
+/result-*
+*.tar.gz
+
+# Profiling and sanitizers
+perf.data
+perf.data.old
+callgrind.out.*
+*.gcda
+*.gcno
+asan.log*
+tsan.log*
+
+# Render tests and audio scratch files
+/tests/renders/
+*.wav.tmp
+
+# Dear ImGui window layout
+imgui.ini
+
+# Editors and tools
+.cache/
+.clangd/
+.ccls-cache/
+*~
+\#*\#
+.#*
+.dir-locals-2.el
+TAGS
+.vscode/
+.idea/
+
+# OS
+.DS_Store
