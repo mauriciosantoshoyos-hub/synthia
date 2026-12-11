@@ -5,22 +5,30 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstring>
 
 namespace synth {
 
-void Voice::prepare(float sampleRate, int maxBlock) {
-    (void)maxBlock;
+void Voice::prepare(float sampleRate, int /*maxBlock*/) {
     osc_.prepare(sampleRate, kMaxBlock);
+    noise_.prepare(sampleRate, kMaxBlock);
+    mix_.prepare(sampleRate, kMaxBlock);
+    filters_.prepare(sampleRate, kMaxBlock);
     env_.prepare(sampleRate, kMaxBlock);
     amp_.prepare(sampleRate, kMaxBlock);
+    lfo1_.prepare(sampleRate, kMaxBlock);
+    lfo2_.prepare(sampleRate, kMaxBlock);
     reset();
 }
 
 void Voice::reset() {
     osc_.reset();
+    noise_.reset();
+    mix_.reset();
+    filters_.reset();
     env_.reset();
     amp_.reset();
+    lfo1_.reset();
+    lfo2_.reset();
     heldNote_ = -1;
     peak_ = 0.f;
 }
@@ -30,6 +38,7 @@ void Voice::handleMidi(const MidiEvent& ev) {
         heldNote_ = ev.data1;
         osc_.setNote(static_cast<float>(ev.data1));
         amp_.setVelocity(ev.data2 / 127.f);
+        filters_.setVelocityOct(ev.data2 / 127.f);
         env_.noteOn();
     } else if (ev.isNoteOff()) {
         if (heldNote_ < 0 || ev.data1 == heldNote_) {
@@ -45,11 +54,46 @@ void Voice::handleMidi(const MidiEvent& ev) {
 
 void Voice::process(float* left, float* right, int frames, const Context& ctx) {
     frames = std::min(frames, kMaxBlock);
+
+    AudioBlock l1;
+    l1.channels[0] = lfo1Buf_.data();
+    l1.numChannels = 1;
+    l1.numFrames = frames;
+    lfo1_.process(l1, ctx);
+
+    AudioBlock l2;
+    l2.channels[0] = lfo2Buf_.data();
+    l2.numChannels = 1;
+    l2.numFrames = frames;
+    lfo2_.process(l2, ctx);
+
+    const float centsDepth = lfo1_.param(Lfo::PDepth);
+    const float octDepth = lfo2_.param(Lfo::PDepth);
+    const float volDepth = lfo2_.param(Lfo::PVolDepth);
+    for (int i = 0; i < frames; ++i) {
+        centsBuf_[static_cast<size_t>(i)] = lfo1Buf_[static_cast<size_t>(i)] * centsDepth;
+        octBuf_[static_cast<size_t>(i)] = lfo2Buf_[static_cast<size_t>(i)] * octDepth;
+        const float w = lfo2Buf_[static_cast<size_t>(i)];
+        volBuf_[static_cast<size_t>(i)] = 1.f - volDepth + volDepth * (0.5f + 0.5f * w);
+    }
+    osc_.setPitchModCents(centsBuf_.data(), frames);
+
     AudioBlock oscBlock;
     oscBlock.channels[0] = oscBuf_.data();
     oscBlock.numChannels = 1;
     oscBlock.numFrames = frames;
     osc_.process(oscBlock, ctx);
+
+    AudioBlock nBlock;
+    nBlock.channels[0] = noiseBuf_.data();
+    nBlock.numChannels = 1;
+    nBlock.numFrames = frames;
+    noise_.process(nBlock, ctx);
+    mix_.setNoise(noiseBuf_.data(), frames);
+    mix_.process(oscBlock, ctx);
+
+    filters_.setCutoffModOct(octBuf_.data(), frames);
+    filters_.process(oscBlock, ctx);
 
     AudioBlock envBlock;
     envBlock.channels[0] = envBuf_.data();
@@ -58,24 +102,17 @@ void Voice::process(float* left, float* right, int frames, const Context& ctx) {
     env_.process(envBlock, ctx);
 
     amp_.setEnv(envBuf_.data(), frames);
+    amp_.setVolMod(volBuf_.data(), frames);
     amp_.process(oscBlock, ctx);
 
     float p = 0.f;
     for (int i = 0; i < frames; ++i) {
-        const float s = oscBuf_[static_cast<std::size_t>(i)];
+        const float s = oscBuf_[static_cast<size_t>(i)];
         if (left) left[i] = s;
         if (right) right[i] = s;
         p = std::max(p, std::fabs(s));
     }
     peak_ = p;
-}
-
-Module* Voice::moduleByTag(const char* tag) {
-    if (!tag) return nullptr;
-    if (std::strcmp(tag, "osc") == 0) return &osc_;
-    if (std::strcmp(tag, "env") == 0) return &env_;
-    if (std::strcmp(tag, "amp") == 0) return &amp_;
-    return nullptr;
 }
 
 }  // namespace synth

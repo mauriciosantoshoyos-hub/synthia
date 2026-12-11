@@ -19,6 +19,10 @@ public:
 
     void setVelocity(float v01);
     void setEnv(const float* env, int n);
+    void setVolMod(const float* m, int n) {
+        volMod_ = m;
+        volModN_ = n;
+    }
 
 private:
     float gainDb_ = 0.f;
@@ -26,6 +30,8 @@ private:
     float velocity_ = 1.f;
     const float* env_ = nullptr;
     int envN_ = 0;
+    const float* volMod_ = nullptr;
+    int volModN_ = 0;
     Smoother gainLin_{};
 };
 

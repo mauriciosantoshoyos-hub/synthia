@@ -1,6 +1,6 @@
 # Synth
 
-A 1-voice software synthesizer (Phase 1). Engine library, unit tests, and an offline renderer. The ImGui panel is built when SDL2 and OpenGL are available.
+A 1-voice software synthesizer (Phase 2). Engine library, unit tests, and an offline renderer. The ImGui panel is built when SDL2 and OpenGL are available.
 
 ## Build
 
@@ -32,11 +32,14 @@ Waves: `sine`, `saw`, `square`. Saw and square use PolyBLEP.
 ## What works
 
 - Oscillator: sine, PolyBLEP saw/square, octave, fine cents
-- ADSR envelope (convex attack, exponential decay/release) into amp
-- Amp gain (dB) and velocity sensitivity
+- Noise: white / pink / brown
+- Mixer: osc and noise levels
+- Parallel TPT SVF low-pass, high-pass, band-pass (sum / N; dry if all off)
+- LFO 1 → pitch (cents), LFO 2 → filter cutoff (octaves) and amp volume
+- Parameter smoothing on pitch, cutoff, and amp gain
+- ADSR envelope into amp, velocity sensitivity, velocity-to-cutoff
 - MIDI note on/off and panic (CC 123/120) on channel 1
-- Offline stereo WAV render
-- Scope tap from the audio thread (ring buffer)
+- Offline stereo WAV render; output scope and spectrum
 
 ## License
 

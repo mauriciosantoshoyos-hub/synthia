@@ -38,7 +38,8 @@ void Amp::process(AudioBlock& io, const Context& /*ctx*/) {
     for (int i = 0; i < io.numFrames; ++i) {
         const float g = gainLin_.next() * velScale;
         const float e = (env_ && i < envN_) ? env_[i] : 1.f;
-        x[i] *= g * e;
+        const float vm = (volMod_ && i < volModN_) ? volMod_[i] : 1.f;
+        x[i] *= g * e * vm;
     }
 }
 

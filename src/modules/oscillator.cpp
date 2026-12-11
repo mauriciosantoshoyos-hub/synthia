@@ -32,12 +32,14 @@ void Oscillator::setNote(float midiNote) { note_ = midiNote; }
 void Oscillator::process(AudioBlock& io, const Context& /*ctx*/) {
     float* out = io.mono();
     if (!out) return;
-    const float targetHz = clampf(midiToHz(note_ + octave_ * 12.f + fine_ * 0.01f), 20.f, 20000.f);
-    freq_.set(targetHz);
     const int wave = static_cast<int>(std::lround(clampf(wave_, 0.f, 2.f)));
     const float twoPi = 6.283185307179586f;
 
     for (int i = 0; i < io.numFrames; ++i) {
+        const float cents = (pitchMod_ && i < pitchModN_) ? pitchMod_[i] : 0.f;
+        const float targetHz =
+            clampf(midiToHz(note_ + octave_ * 12.f + fine_ * 0.01f + cents * 0.01f), 20.f, 20000.f);
+        freq_.set(targetHz);
         const float hz = freq_.next();
         const float dt = hz * (sr_ > 0.f ? 1.f / sr_ : 0.f);
         float t = phase_;

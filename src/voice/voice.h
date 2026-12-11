@@ -5,10 +5,13 @@
 #include "engine/midi_event.h"
 #include "modules/amp.h"
 #include "modules/envelope.h"
+#include "modules/lfo.h"
+#include "modules/mixer.h"
+#include "modules/noise.h"
 #include "modules/oscillator.h"
+#include "modules/svf_filter.h"
 
 #include <array>
-#include <cstddef>
 
 namespace synth {
 
@@ -16,29 +19,42 @@ constexpr int kMaxBlock = 1024;
 
 class Voice {
 public:
+    Voice() : lfo1_(0.f, 1200.f, 10.f, "ct"), lfo2_(0.f, 4.f, 0.f, "oct") {}
+
     void prepare(float sampleRate, int maxBlock);
     void reset();
     void process(float* left, float* right, int frames, const Context& ctx);
     void handleMidi(const MidiEvent& ev);
 
     Oscillator& osc() { return osc_; }
+    Noise& noise() { return noise_; }
+    Mixer& mix() { return mix_; }
+    FilterBank& filters() { return filters_; }
     Envelope& env() { return env_; }
     Amp& amp() { return amp_; }
-    const Oscillator& osc() const { return osc_; }
-    const Envelope& env() const { return env_; }
-    const Amp& amp() const { return amp_; }
+    Lfo& lfo1() { return lfo1_; }
+    Lfo& lfo2() { return lfo2_; }
 
     bool active() const { return env_.active(); }
     float peak() const { return peak_; }
 
-    Module* moduleByTag(const char* tag);
-
 private:
     Oscillator osc_;
+    Noise noise_;
+    Mixer mix_;
+    FilterBank filters_;
     Envelope env_;
     Amp amp_;
+    Lfo lfo1_;
+    Lfo lfo2_;
     std::array<float, kMaxBlock> oscBuf_{};
+    std::array<float, kMaxBlock> noiseBuf_{};
     std::array<float, kMaxBlock> envBuf_{};
+    std::array<float, kMaxBlock> lfo1Buf_{};
+    std::array<float, kMaxBlock> lfo2Buf_{};
+    std::array<float, kMaxBlock> centsBuf_{};
+    std::array<float, kMaxBlock> octBuf_{};
+    std::array<float, kMaxBlock> volBuf_{};
     float peak_ = 0.f;
     int heldNote_ = -1;
 };

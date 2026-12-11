@@ -18,6 +18,10 @@ add_library(synth_core STATIC
   src/modules/oscillator.cpp
   src/modules/envelope.cpp
   src/modules/amp.cpp
+  src/modules/noise.cpp
+  src/modules/mixer.cpp
+  src/modules/svf_filter.cpp
+  src/modules/lfo.cpp
   src/voice/voice.cpp
   src/voice/voice_manager.cpp
   src/engine/audio_engine.cpp
@@ -34,6 +38,7 @@ add_executable(synth_tests
   tests/test_envelope.cpp
   tests/test_amp.cpp
   tests/test_voice.cpp
+  tests/test_phase2.cpp
 )
 target_include_directories(synth_tests PRIVATE
   ${CMAKE_SOURCE_DIR}/third_party/doctest

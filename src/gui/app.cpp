@@ -78,6 +78,64 @@ void drawApp(AudioEngine& engine) {
     ImGui::PopStyleColor();
 
     ImGui::SameLine();
+    ui::moduleCard("Noise", col.osc, ImVec2(180, 220));
+    bool nOn = v.noise().param(Noise::POn) >= 0.5f;
+    if (ui::toggle("On", &nOn)) v.noise().setParam(Noise::POn, nOn ? 1.f : 0.f);
+    int ncol = static_cast<int>(std::lround(v.noise().param(Noise::PColor)));
+    const char* cols[] = {"White", "Pink", "Brown"};
+    if (ui::modeButtons("ncol", &ncol, cols, 3)) v.noise().setParam(Noise::PColor, static_cast<float>(ncol));
+    ImGui::EndChild();
+    ImGui::PopStyleColor();
+
+    ImGui::SameLine();
+    ui::moduleCard("Mixer", col.amp, ImVec2(180, 220));
+    ui::paramKnob(v.mix(), Mixer::POsc);
+    ImGui::SameLine();
+    ui::paramKnob(v.mix(), Mixer::PNoise);
+    ImGui::EndChild();
+    ImGui::PopStyleColor();
+
+    ui::moduleCard("Filters", col.filter, ImVec2(520, 200));
+    bool lp = v.filters().param(FilterBank::PLpOn) >= 0.5f;
+    if (ui::toggle("LP", &lp)) v.filters().setParam(FilterBank::PLpOn, lp ? 1.f : 0.f);
+    ImGui::SameLine();
+    ui::paramKnob(v.filters(), FilterBank::PLpCut);
+    ImGui::SameLine();
+    ui::paramKnob(v.filters(), FilterBank::PLpRes);
+    bool hp = v.filters().param(FilterBank::PHpOn) >= 0.5f;
+    if (ui::toggle("HP", &hp)) v.filters().setParam(FilterBank::PHpOn, hp ? 1.f : 0.f);
+    ImGui::SameLine();
+    ui::paramKnob(v.filters(), FilterBank::PHpCut);
+    bool bp = v.filters().param(FilterBank::PBpOn) >= 0.5f;
+    if (ui::toggle("BP", &bp)) v.filters().setParam(FilterBank::PBpOn, bp ? 1.f : 0.f);
+    ImGui::SameLine();
+    ui::paramKnob(v.filters(), FilterBank::PBpCut);
+    ui::paramKnob(v.filters(), FilterBank::PVelOct);
+    ImGui::EndChild();
+    ImGui::PopStyleColor();
+
+    ui::moduleCard("LFO 1 pitch", col.env, ImVec2(260, 180));
+    bool l1 = v.lfo1().param(Lfo::POn) >= 0.5f;
+    if (ui::toggle("On##l1", &l1)) v.lfo1().setParam(Lfo::POn, l1 ? 1.f : 0.f);
+    ui::paramKnob(v.lfo1(), Lfo::PRate);
+    ImGui::SameLine();
+    ui::paramKnob(v.lfo1(), Lfo::PDepth);
+    ImGui::EndChild();
+    ImGui::PopStyleColor();
+
+    ImGui::SameLine();
+    ui::moduleCard("LFO 2 cutoff/vol", col.env, ImVec2(280, 180));
+    bool l2 = v.lfo2().param(Lfo::POn) >= 0.5f;
+    if (ui::toggle("On##l2", &l2)) v.lfo2().setParam(Lfo::POn, l2 ? 1.f : 0.f);
+    ui::paramKnob(v.lfo2(), Lfo::PRate);
+    ImGui::SameLine();
+    ui::paramKnob(v.lfo2(), Lfo::PDepth);
+    ImGui::SameLine();
+    ui::paramKnob(v.lfo2(), Lfo::PVolDepth);
+    ImGui::EndChild();
+    ImGui::PopStyleColor();
+
+    ImGui::SameLine();
     ui::moduleCard("Envelope", col.env, ImVec2(320, 220));
     ui::plotAdsr(v.env().param(Envelope::PAttack), v.env().param(Envelope::PDecay),
                  v.env().param(Envelope::PSustain), v.env().param(Envelope::PRelease), ImVec2(300, 80));
@@ -112,6 +170,7 @@ void drawApp(AudioEngine& engine) {
         for (int i = 0; i < n; ++i) hold[i] = scope[i];
     }
     ui::plotScope(hold, holdN, ImVec2(340, 100));
+    ui::plotSpectrum(hold, holdN, ImVec2(340, 60));
     ui::levelMeter(linToDb(engine.outputPeak()), ImVec2(200, 16));
     ImGui::EndChild();
     ImGui::PopStyleColor();

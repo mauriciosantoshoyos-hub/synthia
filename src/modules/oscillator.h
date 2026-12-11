@@ -20,6 +20,10 @@ public:
 
     void setNote(float midiNote);
     float note() const { return note_; }
+    void setPitchModCents(const float* cents, int n) {
+        pitchMod_ = cents;
+        pitchModN_ = n;
+    }
 
 private:
     float sr_ = 48000.f;
@@ -29,6 +33,8 @@ private:
     float fine_ = 0.f;
     float phase_ = 0.f;
     Smoother freq_{};
+    const float* pitchMod_ = nullptr;
+    int pitchModN_ = 0;
 };
 
 }  // namespace synth
