@@ -21,7 +21,7 @@
 
 (package
   (name "synth")
-  (version "0.1.0")
+  (version "0.7.0")
   (source (local-file %source-dir
                       "synth-checkout"
                       #:recursive? #t
@@ -36,7 +36,9 @@
   (home-page "https://localhost/synth")
   (synopsis "Multitimbral software synthesizer")
   (description
-   "Synth is a 1–8 voice software synthesizer for GNU/Linux.  Phase 1
-provides one voice (oscillator, envelope, amp), an offline renderer, and
-an optional SDL2/OpenGL panel.")
-  (license license:gpl3+))
+   "Synth is a 1–8 voice software synthesizer for GNU/Linux with
+oscillator, filters, effects, arpeggiator, sequencer, JSON presets,
+an offline renderer, and an optional SDL2/OpenGL panel.  Starter
+presets install to share/synth/presets.")
+  (license (list license:gpl3+
+                 license:expat)))  ; Dear ImGui, ImPlot, nlohmann/json, doctest

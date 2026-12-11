@@ -2,6 +2,7 @@
 #include "engine/audio_engine.h"
 #include "gui/app.h"
 #include "gui/theme.h"
+#include "modules/oscillator.h"
 
 #include "imgui.h"
 #include "imgui_impl_opengl3.h"
@@ -28,6 +29,21 @@ static void noteFromKey(AudioEngine& eng, SDL_Keycode key, bool down) {
         case SDLK_m: n = 71; break;
         case SDLK_q:
             if (down) eng.panic();
+            return;
+        case SDLK_SPACE:
+            if (down) eng.clock().setPlaying(!eng.clock().playing());
+            return;
+        case SDLK_COMMA:
+            if (down) {
+                auto& o = eng.voices().selected().osc();
+                o.setParam(synth::Oscillator::POctave, o.param(synth::Oscillator::POctave) - 1.f);
+            }
+            return;
+        case SDLK_PERIOD:
+            if (down) {
+                auto& o = eng.voices().selected().osc();
+                o.setParam(synth::Oscillator::POctave, o.param(synth::Oscillator::POctave) + 1.f);
+            }
             return;
         default:
             return;

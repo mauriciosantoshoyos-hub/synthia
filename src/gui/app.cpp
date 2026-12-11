@@ -246,6 +246,27 @@ void drawApp(AudioEngine& engine) {
     ImGui::PopStyleColor();
 
     ImGui::Separator();
+    ui::moduleCard("Effects", col.fx, ImVec2(720, 90));
+    auto fxOn = [](auto& fx, const char* lab) {
+        bool on = fx.param(0) >= 0.5f;
+        if (ui::toggle(lab, &on)) fx.setParam(0, on ? 1.f : 0.f);
+        ImGui::SameLine();
+    };
+    fxOn(v.dist(), "Dist");
+    fxOn(v.crush(), "Crush");
+    fxOn(v.comp(), "Comp");
+    fxOn(v.eq(), "EQ");
+    fxOn(v.chorus(), "Chorus");
+    fxOn(v.flanger(), "Flange");
+    fxOn(v.phaser(), "Phaser");
+    fxOn(v.tremolo(), "Trem");
+    fxOn(v.delay(), "Delay");
+    fxOn(v.reverb(), "Rev");
+    ImGui::NewLine();
+    ImGui::EndChild();
+    ImGui::PopStyleColor();
+
+    ImGui::Separator();
     ui::moduleCard("Voice 1 output", col.amp, ImVec2(360, 180));
     static float scope[1024];
     int n = 0;
@@ -263,7 +284,7 @@ void drawApp(AudioEngine& engine) {
     ImGui::EndChild();
     ImGui::PopStyleColor();
 
-    ImGui::TextDisabled("Keys: Z X C V B N M  play C4–B4   Q = panic");
+    ImGui::TextDisabled("Keys: Z X C V B N M  C4–B4   ,/. octave   Space play/stop   Q panic   double-click knob = default");
     ImGui::End();
 }
 

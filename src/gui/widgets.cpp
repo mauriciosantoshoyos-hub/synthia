@@ -58,9 +58,16 @@ bool paramKnob(Module& m, int index) {
     const bool logScale = p.curve == ParamCurve::Log;
     const bool ch = knob(p.name, &v, p.min, p.max, fmt, logScale);
     if (ch) m.setParam(index, v);
-    if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0)) {
-        m.setParam(index, p.defaultValue);
-        return true;
+    if (ImGui::IsItemHovered()) {
+        ImGui::BeginTooltip();
+        ImGui::Text("%s  %.3g – %.3g %s", p.name, static_cast<double>(p.min), static_cast<double>(p.max),
+                    p.unit);
+        ImGui::TextUnformatted("Double-click resets to default");
+        ImGui::EndTooltip();
+        if (ImGui::IsMouseDoubleClicked(0)) {
+            m.setParam(index, p.defaultValue);
+            return true;
+        }
     }
     return ch;
 }

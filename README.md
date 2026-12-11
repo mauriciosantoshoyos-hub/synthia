@@ -1,6 +1,6 @@
 # Synth
 
-A 1–8 voice software synthesizer (Phase 6). Engine library, unit tests, and an offline renderer. The ImGui panel is built when SDL2 and OpenGL are available.
+A 1–8 voice software synthesizer (Phase 7). Engine library, unit tests, and an offline renderer. The ImGui panel is built when SDL2 and OpenGL are available.
 
 ## Build
 
@@ -27,7 +27,7 @@ Waves: `sine`, `saw`, `square`. Saw and square use PolyBLEP.
 
 ## GUI
 
-`./build/synth` when CMake finds SDL2 and OpenGL. Keyboard: Z X C V B N M = C4–B4, Q = panic. This environment has no SDL2/GL headers, so the GUI target is not built here.
+`./build/synth` when CMake finds SDL2 and OpenGL. Keyboard: Z X C V B N M = C4–B4, `,`/`.` octave, Space play/stop, Q panic. Double-click a knob to reset. This environment has no SDL2/GL headers, so the GUI target is not built here.
 
 ## What works
 

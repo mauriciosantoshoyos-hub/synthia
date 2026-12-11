@@ -13,8 +13,10 @@ void apply() {
     s.ChildRounding = 8.f;
     s.FrameRounding = 6.f;
     s.GrabRounding = 6.f;
-    s.WindowPadding = ImVec2(12, 10);
-    s.ItemSpacing = ImVec2(8, 6);
+    s.WindowPadding = ImVec2(14, 12);
+    s.ItemSpacing = ImVec2(10, 8);
+    s.ItemInnerSpacing = ImVec2(6, 4);
+    s.ScrollbarSize = 12.f;
     ImVec4* c = s.Colors;
     c[ImGuiCol_WindowBg] = g_colors.bg;
     c[ImGuiCol_ChildBg] = g_colors.panel;
