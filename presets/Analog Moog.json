@@ -1,0 +1,1 @@
+{"name":"Analog Moog","voices":1,"voice":[{"osc":{"osc.wave":1,"osc.octave":-1,"osc.fine":-3},"filters":{"lp.on":1,"lp.cutoff":620,"lp.res":0.38},"env":{"env.attack":0.008,"env.decay":0.35,"env.sustain":0.7,"env.release":0.22},"amp":{"amp.gain":1.5},"lfo1":{"lfo.on":1,"lfo.rate":5.5,"lfo.depth":8}}]}

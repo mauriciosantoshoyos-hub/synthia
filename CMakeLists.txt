@@ -59,6 +59,7 @@ add_executable(synth_tests
 target_include_directories(synth_tests PRIVATE
   ${CMAKE_SOURCE_DIR}/third_party/doctest
   ${CMAKE_SOURCE_DIR}/src)
+target_compile_definitions(synth_tests PRIVATE SYNTH_PRESET_DIR="${CMAKE_SOURCE_DIR}/presets")
 target_link_libraries(synth_tests PRIVATE synth_core)
 
 enable_testing()

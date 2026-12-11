@@ -1,0 +1,1 @@
+{"name":"Whisper Lead","voices":1,"voice":[{"osc":{"osc.wave":0},"noise":{"noise.on":1,"noise.color":1},"mix":{"mix.osc":0.55,"mix.noise":0.25},"filters":{"lp.on":1,"lp.cutoff":1600,"lp.res":0.15,"hp.on":1,"hp.cutoff":220},"env":{"env.attack":0.12,"env.decay":0.5,"env.sustain":0.45,"env.release":0.7},"reverb":{"rv.on":1,"rv.mix":0.4,"rv.decay":5,"rv.size":0.85}}]}

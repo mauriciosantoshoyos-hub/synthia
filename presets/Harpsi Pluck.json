@@ -1,0 +1,1 @@
+{"name":"Harpsi Pluck","voices":1,"voice":[{"osc":{"osc.wave":2},"filters":{"lp.on":1,"lp.cutoff":4500,"hp.on":1,"hp.cutoff":120},"env":{"env.attack":0.001,"env.decay":0.28,"env.sustain":0.05,"env.release":0.12},"amp":{"amp.velsens":0.7}}]}

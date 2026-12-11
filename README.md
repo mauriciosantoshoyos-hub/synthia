@@ -52,7 +52,7 @@ Waves: `sine`, `saw`, `square`. Saw and square use PolyBLEP.
 - Ten per-voice stereo effects (distortion, bitcrusher, compressor, EQ, chorus, flanger, phaser, tremolo, delay, reverb)
 - Parallel voice rendering for 3+ voices (serial fallback for 1–2)
 - Shared clock, per-voice arpeggiator, 32-step sequencer, legato and glide
-- JSON presets (`nlohmann/json`) with ten starters; previous/next, save, init
+- JSON presets (`nlohmann/json`) with 40 factory patches; previous/next, save, init
 - Host parameter map for plugins (stable `v{n}.{module}.{param}` IDs, JSON state)
 - Offline stereo WAV render; output scope and spectrum
 

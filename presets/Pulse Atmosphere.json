@@ -1,0 +1,1 @@
+{"name":"Pulse Atmosphere","voices":1,"voice":[{"osc":{"osc.wave":2,"osc.octave":-1},"filters":{"lp.on":1,"lp.cutoff":900,"lp.res":0.3},"env":{"env.attack":0.8,"env.decay":1.0,"env.sustain":0.6,"env.release":2.0},"lfo2":{"lfo.on":1,"lfo.rate":0.25,"lfo.depth":1.2,"lfo.vol":0.35},"tremolo":{"tr.on":1,"tr.rate":1.5,"tr.depth":0.4},"reverb":{"rv.on":1,"rv.decay":7,"rv.mix":0.38}}]}

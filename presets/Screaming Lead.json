@@ -1,0 +1,1 @@
+{"name":"Screaming Lead","voices":1,"voice":[{"osc":{"osc.wave":2,"osc.octave":1},"filters":{"lp.on":1,"lp.cutoff":6200,"lp.res":0.45},"env":{"env.attack":0.008,"env.decay":0.2,"env.sustain":0.8,"env.release":0.2},"dist":{"dist.on":1,"dist.mode":1,"dist.drive":0.6,"dist.tone":7000,"dist.mix":0.55},"delay":{"dl.on":1,"dl.time":0.33,"dl.fb":0.4,"dl.mix":0.22}}]}

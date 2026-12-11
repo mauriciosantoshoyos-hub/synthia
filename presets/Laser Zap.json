@@ -1,0 +1,1 @@
+{"name":"Laser Zap","voices":1,"voice":[{"osc":{"osc.wave":2,"osc.octave":2},"filters":{"lp.on":1,"lp.cutoff":8000,"lp.res":0.5},"env":{"env.attack":0.001,"env.decay":0.22,"env.sustain":0,"env.release":0.15},"lfo1":{"lfo.on":1,"lfo.rate":12,"lfo.depth":400},"delay":{"dl.on":1,"dl.time":0.12,"dl.fb":0.2,"dl.mix":0.15}}]}

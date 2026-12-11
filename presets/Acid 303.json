@@ -1,0 +1,1 @@
+{"name":"Acid 303","voices":1,"voice":[{"osc":{"osc.wave":2,"osc.octave":-1},"filters":{"lp.on":1,"lp.cutoff":420,"lp.res":0.82,"filt.vel":1.2},"env":{"env.attack":0.001,"env.decay":0.18,"env.sustain":0.12,"env.release":0.08},"amp":{"amp.gain":2,"amp.velsens":0.7},"dist":{"dist.on":1,"dist.mode":0,"dist.drive":0.35,"dist.mix":0.45}}]}

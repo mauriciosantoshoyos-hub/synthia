@@ -35,9 +35,15 @@ TEST_CASE("factory presets parse") {
     synth::AudioEngine eng;
     eng.prepare(48000.f, 64);
     synth::PresetStore store;
-    store.addSearchPath("/opt/data/workspace/presets");
+    store.addSearchPath(SYNTH_PRESET_DIR);
     store.scan();
-    CHECK(store.names().size() >= 10);
+    CHECK(store.names().size() >= 40);
     REQUIRE(store.load(eng, "Saw Bass"));
     CHECK(eng.voices().voice(0).osc().param(synth::Oscillator::PWave) == doctest::Approx(1.f));
+    int loaded = 0;
+    for (const auto& n : store.names()) {
+        CHECK(store.load(eng, n));
+        ++loaded;
+    }
+    CHECK(loaded >= 40);
 }
