@@ -11,6 +11,10 @@
 #include "modules/noise.h"
 #include "modules/oscillator.h"
 #include "modules/svf_filter.h"
+#include "fx/compressor.h"
+#include "fx/delay.h"
+#include "fx/distortion.h"
+#include "fx/modulation.h"
 
 #include <array>
 #include <cstdint>
@@ -36,6 +40,16 @@ public:
     Amp& amp() { return amp_; }
     Lfo& lfo1() { return lfo1_; }
     Lfo& lfo2() { return lfo2_; }
+    DistortionFx& dist() { return dist_; }
+    BitcrusherFx& crush() { return crush_; }
+    CompressorFx& comp() { return comp_; }
+    EqFx& eq() { return eq_; }
+    ChorusFx& chorus() { return chorus_; }
+    FlangerFx& flanger() { return flanger_; }
+    PhaserFx& phaser() { return phaser_; }
+    TremoloFx& tremolo() { return tremolo_; }
+    DelayFx& delay() { return delay_; }
+    ReverbFx& reverb() { return reverb_; }
 
     bool active() const { return env_.active(); }
     float peak() const { return peak_; }
@@ -52,6 +66,16 @@ private:
     Amp amp_;
     Lfo lfo1_;
     Lfo lfo2_;
+    DistortionFx dist_;
+    BitcrusherFx crush_;
+    CompressorFx comp_;
+    EqFx eq_;
+    ChorusFx chorus_;
+    FlangerFx flanger_;
+    PhaserFx phaser_;
+    TremoloFx tremolo_;
+    DelayFx delay_;
+    ReverbFx reverb_;
     std::array<float, kMaxBlock> oscBuf_{};
     std::array<float, kMaxBlock> noiseBuf_{};
     std::array<float, kMaxBlock> envBuf_{};

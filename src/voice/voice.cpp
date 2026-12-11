@@ -17,6 +17,16 @@ void Voice::prepare(float sampleRate, int /*maxBlock*/) {
     amp_.prepare(sampleRate, kMaxBlock);
     lfo1_.prepare(sampleRate, kMaxBlock);
     lfo2_.prepare(sampleRate, kMaxBlock);
+    dist_.prepare(sampleRate, kMaxBlock);
+    crush_.prepare(sampleRate, kMaxBlock);
+    comp_.prepare(sampleRate, kMaxBlock);
+    eq_.prepare(sampleRate, kMaxBlock);
+    chorus_.prepare(sampleRate, kMaxBlock);
+    flanger_.prepare(sampleRate, kMaxBlock);
+    phaser_.prepare(sampleRate, kMaxBlock);
+    tremolo_.prepare(sampleRate, kMaxBlock);
+    delay_.prepare(sampleRate, kMaxBlock);
+    reverb_.prepare(sampleRate, kMaxBlock);
     reset();
 }
 
@@ -29,6 +39,16 @@ void Voice::reset() {
     amp_.reset();
     lfo1_.reset();
     lfo2_.reset();
+    dist_.reset();
+    crush_.reset();
+    comp_.reset();
+    eq_.reset();
+    chorus_.reset();
+    flanger_.reset();
+    phaser_.reset();
+    tremolo_.reset();
+    delay_.reset();
+    reverb_.reset();
     heldNote_ = -1;
     heldCount_ = 0;
     sustain_ = false;
@@ -176,11 +196,26 @@ void Voice::process(float* left, float* right, int frames, const Context& ctx) {
     amp_.setVolMod(volBuf_.data(), frames);
     amp_.process(oscBlock, ctx);
 
-    float p = 0.f;
     for (int i = 0; i < frames; ++i) {
         const float s = oscBuf_[static_cast<size_t>(i)];
         if (left) left[i] = s;
         if (right) right[i] = s;
+    }
+    if (left && right) {
+        dist_.process(left, right, frames, ctx);
+        crush_.process(left, right, frames, ctx);
+        comp_.process(left, right, frames, ctx);
+        eq_.process(left, right, frames, ctx);
+        chorus_.process(left, right, frames, ctx);
+        flanger_.process(left, right, frames, ctx);
+        phaser_.process(left, right, frames, ctx);
+        tremolo_.process(left, right, frames, ctx);
+        delay_.process(left, right, frames, ctx);
+        reverb_.process(left, right, frames, ctx);
+    }
+    float p = 0.f;
+    for (int i = 0; i < frames; ++i) {
+        const float s = left ? left[i] : oscBuf_[static_cast<size_t>(i)];
         p = std::max(p, std::fabs(s));
     }
     peak_ = p;

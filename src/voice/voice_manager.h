@@ -26,6 +26,8 @@ public:
     Voice& selected() { return voices_[static_cast<size_t>(selected_)]; }
     void setSelected(int i) { selected_ = std::max(0, std::min(i, count_ - 1)); }
     int selectedIndex() const { return selected_; }
+    void setParallel(bool on) { parallel_ = on; }
+    bool parallel() const { return parallel_; }
     FinalMixer& mixer() { return mixer_; }
     const FinalMixer& mixer() const { return mixer_; }
     void panic();
@@ -41,6 +43,7 @@ private:
     Routing routing_ = Routing::ByChannel;
     int rr_ = 0;
     int noteVoice_[128]{};
+    bool parallel_ = true;
 };
 
 }  // namespace synth

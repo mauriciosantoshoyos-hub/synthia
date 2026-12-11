@@ -26,9 +26,15 @@ add_library(synth_core STATIC
   src/voice/voice_manager.cpp
   src/engine/audio_engine.cpp
   src/engine/final_mixer.cpp
+  src/fx/distortion.cpp
+  src/fx/compressor.cpp
+  src/fx/modulation.cpp
+  src/fx/delay.cpp
   src/midi/midi_input.cpp
 )
 target_include_directories(synth_core PUBLIC ${CMAKE_SOURCE_DIR}/src)
+find_package(Threads REQUIRED)
+target_link_libraries(synth_core PUBLIC Threads::Threads)
 
 add_executable(synth-render src/standalone/render_main.cpp)
 target_link_libraries(synth-render PRIVATE synth_core)
@@ -41,6 +47,7 @@ add_executable(synth_tests
   tests/test_voice.cpp
   tests/test_phase2.cpp
   tests/test_phase3.cpp
+  tests/test_phase4.cpp
 )
 target_include_directories(synth_tests PRIVATE
   ${CMAKE_SOURCE_DIR}/third_party/doctest

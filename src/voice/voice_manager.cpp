@@ -2,6 +2,8 @@
 #include "voice_manager.h"
 
 #include <algorithm>
+#include <future>
+#include <vector>
 
 namespace synth {
 
@@ -65,9 +67,7 @@ void VoiceManager::process(float* interleavedStereo, int frames, const Context& 
             for (int v = 0; v < kMaxVoices; ++v) voices_[static_cast<size_t>(v)].handleMidi(e);
         }
     }
-    const float* lp[kMaxVoices];
-    const float* rp[kMaxVoices];
-    for (int v = 0; v < kMaxVoices; ++v) {
+    auto render = [&](int v) {
         if (v < count_) {
             voices_[static_cast<size_t>(v)].process(left_[static_cast<size_t>(v)].data(),
                                                     right_[static_cast<size_t>(v)].data(), frames, ctx);
@@ -75,6 +75,27 @@ void VoiceManager::process(float* interleavedStereo, int frames, const Context& 
             left_[static_cast<size_t>(v)].fill(0.f);
             right_[static_cast<size_t>(v)].fill(0.f);
         }
+    };
+    if (count_ <= 2 || !parallel_) {
+        for (int v = 0; v < kMaxVoices; ++v) render(v);
+    } else {
+        std::vector<std::future<void>> fs;
+        fs.reserve(static_cast<size_t>(count_));
+        for (int v = 0; v < count_; ++v) {
+            fs.push_back(std::async(std::launch::async, [this, v, frames, &ctx] {
+                voices_[static_cast<size_t>(v)].process(left_[static_cast<size_t>(v)].data(),
+                                                        right_[static_cast<size_t>(v)].data(), frames, ctx);
+            }));
+        }
+        for (int v = count_; v < kMaxVoices; ++v) {
+            left_[static_cast<size_t>(v)].fill(0.f);
+            right_[static_cast<size_t>(v)].fill(0.f);
+        }
+        for (auto& f : fs) f.get();
+    }
+    const float* lp[kMaxVoices];
+    const float* rp[kMaxVoices];
+    for (int v = 0; v < kMaxVoices; ++v) {
         lp[v] = left_[static_cast<size_t>(v)].data();
         rp[v] = right_[static_cast<size_t>(v)].data();
     }
