@@ -4,18 +4,27 @@ A 1–8 voice software synthesizer (Phase 8). Engine library, unit tests, and an
 
 ## Build
 
+Do not copy a `build/` directory from another machine. `./build/synth` must be a CMake-built ELF, not a shell wrapper.
+
 ```
+rm -rf build
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 ctest --test-dir build --output-on-failure
+./build/synth
 ```
 
-With Guix (when installed):
+Needs C++20, CMake ≥ 3.16, SDL2, and OpenGL. On Debian/Ubuntu: `libsdl2-dev libgl-dev`. On Arch: `sdl2 mesa`.
+
+With Guix:
 
 ```
-guix shell -D -f guix.scm
-guix build -f guix.scm
+guix shell -D -f guix.scm -- cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+guix shell -D -f guix.scm -- cmake --build build
+./build/synth
 ```
+
+`guix build -f guix.scm` then `guix package -f guix.scm` installs `synth` on PATH.
 
 ## Hear a note (no sound card)
 

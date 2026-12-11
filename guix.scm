@@ -7,6 +7,8 @@
              (guix build-system cmake)
              ((guix licenses) #:prefix license:)
              (gnu packages audio)
+             (gnu packages cmake)
+             (gnu packages commencement)
              (gnu packages gl)
              (gnu packages linux)
              (gnu packages pkg-config)
@@ -31,7 +33,7 @@
    (list #:build-type "Release"
          #:tests? #t
          #:configure-flags #~(list "-DCMAKE_BUILD_TYPE=Release")))
-  (native-inputs (list pkg-config))
+  (native-inputs (list pkg-config cmake gcc-toolchain))
   (inputs (list sdl2 mesa alsa-lib libx11))
   (home-page "https://localhost/synth")
   (synopsis "Multitimbral software synthesizer")
