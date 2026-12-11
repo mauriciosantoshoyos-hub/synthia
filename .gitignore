@@ -27,6 +27,8 @@ compile_commands.json
 # Guix (symlinks from `guix build -r` or `guix pack`)
 /result
 /result-*
+/output/
+/.build-guix/
 *.tar.gz
 
 # Profiling and sanitizers

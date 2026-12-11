@@ -8,7 +8,7 @@ START_NAMESPACE_DISTRHO
 
 class SynthUI : public UI {
 public:
-    SynthUI() : UI(1280, 800) {}
+    SynthUI() : UI(1600, 1000) {}
     void onDisplay() override {}
 };
 

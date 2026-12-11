@@ -33,6 +33,7 @@ add_library(synth_core STATIC
   src/midi/midi_input.cpp
   src/presets/preset_store.cpp
   src/plugin/plugin_params.cpp
+  src/gui/prefs.cpp
 )
 target_include_directories(synth_core PUBLIC
   ${CMAKE_SOURCE_DIR}/src
@@ -55,6 +56,7 @@ add_executable(synth_tests
   tests/test_phase5.cpp
   tests/test_phase6.cpp
   tests/test_phase8.cpp
+  tests/test_prefs.cpp
 )
 target_include_directories(synth_tests PRIVATE
   ${CMAKE_SOURCE_DIR}/third_party/doctest

@@ -16,12 +16,21 @@ ctest --test-dir build --output-on-failure
 
 Needs C++20, CMake ≥ 3.16, SDL2, and OpenGL. On Debian/Ubuntu: `libsdl2-dev libgl-dev`. On Arch: `sdl2 mesa`.
 
-With Guix:
+With Guix, from the repo root:
 
 ```
-guix shell -D -f guix.scm -- cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-guix shell -D -f guix.scm -- cmake --build build
-./build/synth
+./guix_run.scm
+```
+
+That uses `guix shell -D -f guix.scm make` to compile into `./output` when `./output/bin/synth` is missing, then runs it. Later launches skip the build. Force a rebuild with `./guix_run.scm --rebuild`. Extra args after `--` go to synth.
+
+Equivalent by hand:
+
+```
+guix shell -D -f guix.scm make -- cmake -S . -B .build-guix -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=$PWD/output
+guix shell -D -f guix.scm make -- cmake --build .build-guix
+guix shell -D -f guix.scm make -- cmake --install .build-guix
+./output/bin/synth
 ```
 
 `guix build -f guix.scm` then `guix package -f guix.scm` installs `synth` on PATH.
@@ -36,7 +45,7 @@ Waves: `sine`, `saw`, `square`. Saw and square use PolyBLEP.
 
 ## GUI
 
-`./build/synth` when CMake finds SDL2 and OpenGL. Keyboard: Z X C V B N M = C4–B4, `,`/`.` octave, Space play/stop, Q panic. Double-click a knob to reset. Needs an X11 display.
+`./build/synth` when CMake finds SDL2 and OpenGL. Keyboard: Z X C V B N M = C4–B4, `,`/`.` octave, Space play/stop, Q panic. Top bar: **A− / A+ / Reset** change UI font by 1 point (8–32, default 16; Ctrl+−, Ctrl+=, Ctrl+0). **Dark / Light** switch immediately. Font size and theme persist in `$XDG_CONFIG_HOME/synth/ui.json` (or `~/.config/synth/ui.json`). Double-click a knob to reset. Needs an X11 display.
 
 ## What works
 
@@ -53,6 +62,7 @@ Waves: `sine`, `saw`, `square`. Saw and square use PolyBLEP.
 - Parallel voice rendering for 3+ voices (serial fallback for 1–2)
 - Shared clock, per-voice arpeggiator, 32-step sequencer, legato and glide
 - JSON presets (`nlohmann/json`) with 40 factory patches; previous/next, save, init
+- Light/Dark UI themes and A−/A+ font size (persisted per user)
 - Host parameter map for plugins (stable `v{n}.{module}.{param}` IDs, JSON state)
 - Offline stereo WAV render; output scope and spectrum
 

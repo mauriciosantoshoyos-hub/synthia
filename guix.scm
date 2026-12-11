@@ -34,7 +34,9 @@
          #:tests? #t
          #:configure-flags #~(list "-DCMAKE_BUILD_TYPE=Release")))
   (native-inputs (list pkg-config cmake gcc-toolchain))
-  (inputs (list sdl2 mesa alsa-lib libx11))
+  (inputs (list sdl2 mesa glu alsa-lib
+                libx11 libxext libxrandr libxcursor libxi
+                libxinerama libxxf86vm))
   (home-page "https://localhost/synth")
   (synopsis "Multitimbral software synthesizer")
   (description
