@@ -1,0 +1,81 @@
+cmake_minimum_required(VERSION 3.16)
+project(synth VERSION 0.1.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+if(NOT CMAKE_BUILD_TYPE)
+  set(CMAKE_BUILD_TYPE Release CACHE STRING "" FORCE)
+endif()
+
+add_compile_options(-Wall -Wextra -Wpedantic)
+if(CMAKE_BUILD_TYPE STREQUAL "Release")
+  add_compile_options(-O2)
+endif()
+
+add_library(synth_core STATIC
+  src/modules/oscillator.cpp
+  src/modules/envelope.cpp
+  src/modules/amp.cpp
+  src/voice/voice.cpp
+  src/voice/voice_manager.cpp
+  src/engine/audio_engine.cpp
+  src/midi/midi_input.cpp
+)
+target_include_directories(synth_core PUBLIC ${CMAKE_SOURCE_DIR}/src)
+
+add_executable(synth-render src/standalone/render_main.cpp)
+target_link_libraries(synth-render PRIVATE synth_core)
+
+add_executable(synth_tests
+  tests/test_main.cpp
+  tests/test_oscillator.cpp
+  tests/test_envelope.cpp
+  tests/test_amp.cpp
+  tests/test_voice.cpp
+)
+target_include_directories(synth_tests PRIVATE
+  ${CMAKE_SOURCE_DIR}/third_party/doctest
+  ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(synth_tests PRIVATE synth_core)
+
+enable_testing()
+add_test(NAME synth_tests COMMAND synth_tests)
+
+find_package(SDL2 QUIET)
+find_package(OpenGL QUIET)
+if(SDL2_FOUND AND OpenGL_FOUND)
+  add_executable(synth
+    src/standalone/main.cpp
+    src/gui/app.cpp
+    src/gui/theme.cpp
+    src/gui/widgets.cpp
+    src/gui/graphs.cpp
+    third_party/imgui/imgui.cpp
+    third_party/imgui/imgui_draw.cpp
+    third_party/imgui/imgui_tables.cpp
+    third_party/imgui/imgui_widgets.cpp
+    third_party/imgui/backends/imgui_impl_sdl2.cpp
+    third_party/imgui/backends/imgui_impl_opengl3.cpp
+    third_party/imgui-knobs/imgui-knobs.cpp
+    third_party/implot/implot.cpp
+    third_party/implot/implot_items.cpp
+  )
+  target_include_directories(synth PRIVATE
+    ${CMAKE_SOURCE_DIR}/src
+    ${CMAKE_SOURCE_DIR}/third_party/imgui
+    ${CMAKE_SOURCE_DIR}/third_party/imgui/backends
+    ${CMAKE_SOURCE_DIR}/third_party/imgui-knobs
+    ${CMAKE_SOURCE_DIR}/third_party/implot)
+  target_link_libraries(synth PRIVATE synth_core SDL2::SDL2 OpenGL::GL)
+  target_compile_definitions(synth PRIVATE SYNTH_WITH_GUI)
+  install(TARGETS synth RUNTIME DESTINATION bin)
+endif()
+
+install(TARGETS synth-render RUNTIME DESTINATION bin)
+install(DIRECTORY presets/ DESTINATION share/synth/presets OPTIONAL)
+install(FILES data/synth.desktop DESTINATION share/applications OPTIONAL)
+install(FILES data/synth.png DESTINATION share/icons/hicolor/256x256/apps OPTIONAL)
+
+include(GNUInstallDirs)

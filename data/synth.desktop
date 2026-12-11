@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Synth
+Comment=Multitimbral software synthesizer
+Exec=synth
+Icon=synth
+Terminal=false
+Categories=AudioVideo;Audio;
+StartupNotify=true
