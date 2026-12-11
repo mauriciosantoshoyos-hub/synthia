@@ -1,0 +1,1 @@
+{"name":"Pluck","voices":1,"voice":[{"osc":{"osc.wave":1},"env":{"env.attack":0.002,"env.decay":0.22,"env.sustain":0.0,"env.release":0.18},"filters":{"lp.cutoff":2200,"lp.res":0.2}}]}

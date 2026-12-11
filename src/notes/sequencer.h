@@ -35,6 +35,7 @@ public:
         return fire;
     }
     void setDirection(int d) { dir_ = d; }
+    int direction() const { return dir_; }
 private:
     SeqStep steps_[32]{};
     int length_ = 16, pos_ = 0, dir_ = 0, ping_ = 1;

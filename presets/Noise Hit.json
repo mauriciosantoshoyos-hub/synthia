@@ -1,0 +1,1 @@
+{"name":"Noise Hit","voices":1,"voice":[{"noise":{"noise.on":1,"noise.color":1},"mix":{"mix.osc":0,"mix.noise":0.9},"env":{"env.attack":0.001,"env.decay":0.12,"env.sustain":0,"env.release":0.08}}]}

@@ -1,0 +1,1 @@
+{"name":"Arp Up","voices":1,"bpm":132,"voice":[{"osc":{"osc.wave":2},"arp":{"on":true,"pattern":0,"octaves":2},"env":{"env.attack":0.005,"env.decay":0.1,"env.sustain":0.2,"env.release":0.08},"delay":{"dl.on":1,"dl.mix":0.25,"dl.time":0.22}}]}

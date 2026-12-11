@@ -1,0 +1,1 @@
+{"name":"Distorted","voices":1,"voice":[{"osc":{"osc.wave":1},"dist":{"dist.on":1,"dist.drive":0.7,"dist.mix":0.85},"filters":{"lp.cutoff":1600,"lp.res":0.35},"env":{"env.attack":0.01,"env.decay":0.3,"env.sustain":0.6,"env.release":0.3}}]}

@@ -31,8 +31,11 @@ add_library(synth_core STATIC
   src/fx/modulation.cpp
   src/fx/delay.cpp
   src/midi/midi_input.cpp
+  src/presets/preset_store.cpp
 )
-target_include_directories(synth_core PUBLIC ${CMAKE_SOURCE_DIR}/src)
+target_include_directories(synth_core PUBLIC
+  ${CMAKE_SOURCE_DIR}/src
+  ${CMAKE_SOURCE_DIR}/third_party)
 find_package(Threads REQUIRED)
 target_link_libraries(synth_core PUBLIC Threads::Threads)
 
@@ -49,6 +52,7 @@ add_executable(synth_tests
   tests/test_phase3.cpp
   tests/test_phase4.cpp
   tests/test_phase5.cpp
+  tests/test_phase6.cpp
 )
 target_include_directories(synth_tests PRIVATE
   ${CMAKE_SOURCE_DIR}/third_party/doctest

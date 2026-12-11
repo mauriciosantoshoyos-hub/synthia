@@ -4,6 +4,7 @@
 #include "core/dsp.h"
 #include "graphs.h"
 #include "modules/oscillator.h"
+#include "presets/preset_store.h"
 #include "theme.h"
 #include "widgets.h"
 
@@ -14,6 +15,9 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <string>
 #include <vector>
 
 namespace synth {
@@ -58,20 +62,37 @@ void drawApp(AudioEngine& engine) {
         if (sel) ImGui::PopStyleColor();
     }
     ImGui::SameLine();
-    ImGui::TextDisabled("Preset");
-    ImGui::SameLine();
-    ImGui::BeginDisabled();
-    if (ImGui::Button("<")) {
+    static PresetStore store;
+    static bool storeReady = false;
+    if (!storeReady) {
+        if (const char* d = std::getenv("SYNTH_PRESET_DIR")) store.addSearchPath(d);
+        store.addSearchPath("presets");
+        if (const char* home = std::getenv("HOME"))
+            store.addSearchPath(std::filesystem::path(home) / ".local/share/synth/presets");
+        store.scan();
+        storeReady = true;
     }
+    if (ImGui::Button("<")) store.prev(engine);
     ImGui::SameLine();
     ImGui::SetNextItemWidth(160);
-    const char* preset = "Init";
-    ImGui::Combo("##preset", nullptr, &preset, 1);
+    int pi = store.index();
+    std::vector<const char*> items;
+    items.reserve(store.names().size());
+    for (const auto& n : store.names()) items.push_back(n.c_str());
+    if (!items.empty() && ImGui::Combo("##preset", &pi, items.data(), static_cast<int>(items.size()))) {
+        store.load(engine, store.names()[static_cast<size_t>(pi)]);
+    }
     ImGui::SameLine();
-    ImGui::Button(">");
+    if (ImGui::Button(">")) store.next(engine);
     ImGui::SameLine();
-    ImGui::Button("Save");
-    ImGui::EndDisabled();
+    if (ImGui::Button("Save")) {
+        std::filesystem::path dir = "presets";
+        if (const char* home = std::getenv("HOME"))
+            dir = std::filesystem::path(home) / ".local/share/synth/presets";
+        store.save(engine, store.current(), dir);
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Init")) store.init(engine);
     ImGui::SameLine();
     ImGui::Text("Rate  %.0f Hz   Buffer %d   Latency %.1f ms", static_cast<double>(engine.sampleRate()),
                 engine.blockSize(), static_cast<double>(engine.latencyMs()));

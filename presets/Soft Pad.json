@@ -1,0 +1,1 @@
+{"name":"Soft Pad","voices":1,"voice":[{"osc":{"osc.wave":0},"env":{"env.attack":1.2,"env.decay":0.8,"env.sustain":0.85,"env.release":2.5},"filters":{"lp.cutoff":1800},"chorus":{"ch.on":1,"ch.mix":0.4},"reverb":{"rv.on":1,"rv.mix":0.35,"rv.decay":4}}]}
