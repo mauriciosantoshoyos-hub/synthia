@@ -10,7 +10,9 @@
 #include "imgui.h"
 #include "implot.h"
 
+#include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <vector>
 
@@ -171,6 +173,54 @@ void drawApp(AudioEngine& engine) {
     ui::paramKnob(v.amp(), Amp::PGain);
     ImGui::SameLine();
     ui::paramKnob(v.amp(), Amp::PVelSens);
+    bool legato = v.legato();
+    if (ImGui::Checkbox("Legato", &legato)) v.setLegato(legato);
+    float glide = v.glideSec();
+    ImGui::SetNextItemWidth(80);
+    if (ImGui::SliderFloat("Glide", &glide, 0.f, 2.f, "%.2f s")) v.setGlide(glide);
+    ImGui::EndChild();
+    ImGui::PopStyleColor();
+
+    ImGui::SameLine();
+    ui::moduleCard("Clock / Arp", col.env, ImVec2(280, 220));
+    float bpm = engine.clock().bpm();
+    if (ImGui::SliderFloat("BPM", &bpm, 40.f, 240.f, "%.0f")) engine.clock().setBpm(bpm);
+    bool play = engine.clock().playing();
+    if (ui::toggle("Play", &play)) engine.clock().setPlaying(play);
+    bool arpOn = v.arp().on();
+    if (ui::toggle("Arp", &arpOn)) v.arp().setOn(arpOn);
+    int pat = v.arp().pattern();
+    const char* pats[] = {"Up", "Down", "UpDown", "Random", "AsPlayed"};
+    if (ui::modeButtons("arpP", &pat, pats, 5)) v.arp().setPattern(pat);
+    int oct = v.arp().octaves();
+    if (ImGui::SliderInt("Octaves", &oct, 1, 4)) v.arp().setOctaves(oct);
+    bool holdArp = v.arp().hold();
+    if (ui::toggle("Hold", &holdArp)) v.arp().setHold(holdArp);
+    ImGui::EndChild();
+    ImGui::PopStyleColor();
+
+    ImGui::SameLine();
+    ui::moduleCard("Sequencer", col.filter, ImVec2(360, 220));
+    bool seqOn = v.seq().on();
+    if (ui::toggle("On##seq", &seqOn)) v.seq().setOn(seqOn);
+    int len = v.seq().length();
+    if (ImGui::SliderInt("Length", &len, 1, 32)) v.seq().setLength(len);
+    ImGui::Text("Step %d", v.seq().position() + 1);
+    for (int s = 0; s < std::min(len, 16); ++s) {
+        if (s) ImGui::SameLine();
+        auto& st = v.seq().step(s);
+        char id[16];
+        std::snprintf(id, sizeof(id), "%d", s + 1);
+        if (st.on) ImGui::PushStyleColor(ImGuiCol_Button, col.accent);
+        if (ImGui::SmallButton(id)) st.on = !st.on;
+        if (st.on) ImGui::PopStyleColor();
+    }
+    auto& ed = v.seq().step(v.seq().position());
+    int note = ed.note;
+    if (ImGui::SliderInt("Note", &note, 0, 127)) ed.note = static_cast<uint8_t>(note);
+    int vel = ed.vel;
+    if (ImGui::SliderInt("Vel", &vel, 1, 127)) ed.vel = static_cast<uint8_t>(vel);
+    ImGui::SliderFloat("Gate", &ed.gate, 0.05f, 1.f, "%.2f");
     ImGui::EndChild();
     ImGui::PopStyleColor();
 

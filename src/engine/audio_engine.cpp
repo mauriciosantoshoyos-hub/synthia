@@ -47,6 +47,11 @@ void AudioEngine::process(float* interleavedStereo, int frames, const MidiEvent*
     }
     for (int i = 0; i < extra && n < 96; ++i) all[n++] = tmp[i];
 
+    bool ticks[32]{};
+    ctx_.ticks32 = clock_.advance32(frames, ctx_.sampleRate, ticks, 32);
+    ctx_.bpm = clock_.bpm();
+    ctx_.playing = clock_.playing();
+
     std::array<float, kMaxBlock * 2> mix{};
     voices_.process(mix.data(), frames, ctx_, all, n);
 

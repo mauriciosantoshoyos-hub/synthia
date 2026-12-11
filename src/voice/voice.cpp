@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <vector>
 
 namespace synth {
 
@@ -145,6 +146,27 @@ void Voice::handleMidi(const MidiEvent& ev) {
 
 void Voice::process(float* left, float* right, int frames, const Context& ctx) {
     frames = std::min(frames, kMaxBlock);
+
+    if (ctx.ticks32 > 0) {
+        std::vector<int> held;
+        held.reserve(static_cast<size_t>(heldCount_));
+        for (int i = 0; i < heldCount_; ++i) held.push_back(heldNotes_[i]);
+        for (int t = 0; t < ctx.ticks32; ++t) {
+            if (seq_.on()) {
+                int note = 60, vel = 100;
+                float gate = 0.5f;
+                if (seq_.advance(note, vel, gate)) held.push_back(note);
+            }
+            if (arp_.on() && !held.empty()) {
+                const int n = arp_.next(held);
+                if (n >= 0) {
+                    osc_.setNote(static_cast<float>(n) + pitchBend_ * bendRange_);
+                    if (!legato_) env_.noteOn();
+                    heldNote_ = n;
+                }
+            }
+        }
+    }
 
     AudioBlock l1;
     l1.channels[0] = lfo1Buf_.data();

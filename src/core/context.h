@@ -9,6 +9,7 @@ struct Context {
     int blockSize = 256;
     float bpm = 120.f;
     bool playing = true;
+    int ticks32 = 0;
     double sampleTime = 0.0;  // samples since start
 
     void setSampleRate(float sr) {

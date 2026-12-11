@@ -48,6 +48,7 @@ add_executable(synth_tests
   tests/test_phase2.cpp
   tests/test_phase3.cpp
   tests/test_phase4.cpp
+  tests/test_phase5.cpp
 )
 target_include_directories(synth_tests PRIVATE
   ${CMAKE_SOURCE_DIR}/third_party/doctest

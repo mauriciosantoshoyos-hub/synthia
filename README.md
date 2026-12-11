@@ -1,6 +1,6 @@
 # Synth
 
-A 1–8 voice software synthesizer (Phase 4). Engine library, unit tests, and an offline renderer. The ImGui panel is built when SDL2 and OpenGL are available.
+A 1–8 voice software synthesizer (Phase 5). Engine library, unit tests, and an offline renderer. The ImGui panel is built when SDL2 and OpenGL are available.
 
 ## Build
 
@@ -42,6 +42,7 @@ Waves: `sine`, `saw`, `square`. Saw and square use PolyBLEP.
 - 1–8 voices, MIDI channel or round-robin routing, final mixer with pan/level/master limiter
 - Ten per-voice stereo effects (distortion, bitcrusher, compressor, EQ, chorus, flanger, phaser, tremolo, delay, reverb)
 - Parallel voice rendering for 3+ voices (serial fallback for 1–2)
+- Shared clock, per-voice arpeggiator, 32-step sequencer, legato and glide
 - Offline stereo WAV render; output scope and spectrum
 
 ## License

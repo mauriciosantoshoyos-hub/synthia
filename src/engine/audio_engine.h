@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include "core/context.h"
+#include "notes/clock.h"
 #include "engine/midi_event.h"
 #include "engine/ring_buffer.h"
 #include "voice/voice_manager.h"
@@ -35,9 +35,11 @@ public:
     float outputPeak() const { return peak_; }
 
     void panic();
+    Clock& clock() { return clock_; }
 
 private:
     Context ctx_{};
+    Clock clock_{};
     VoiceManager voices_{};
     RingBuffer<MidiEvent, 256> midiIn_{};
     RingBuffer<float, kScopeCap> scope_{};

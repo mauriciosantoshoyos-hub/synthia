@@ -15,6 +15,9 @@
 #include "fx/delay.h"
 #include "fx/distortion.h"
 #include "fx/modulation.h"
+#include "notes/arpeggiator.h"
+#include "notes/clock.h"
+#include "notes/sequencer.h"
 
 #include <array>
 #include <cstdint>
@@ -50,6 +53,12 @@ public:
     TremoloFx& tremolo() { return tremolo_; }
     DelayFx& delay() { return delay_; }
     ReverbFx& reverb() { return reverb_; }
+    Arpeggiator& arp() { return arp_; }
+    Sequencer& seq() { return seq_; }
+    void setLegato(bool v) { legato_ = v; }
+    bool legato() const { return legato_; }
+    void setGlide(float sec) { glideSec_ = clampf(sec, 0.f, 2.f); }
+    float glideSec() const { return glideSec_; }
 
     bool active() const { return env_.active(); }
     float peak() const { return peak_; }
@@ -76,6 +85,10 @@ private:
     TremoloFx tremolo_;
     DelayFx delay_;
     ReverbFx reverb_;
+    Arpeggiator arp_;
+    Sequencer seq_;
+    bool legato_ = false;
+    float glideSec_ = 0.f;
     std::array<float, kMaxBlock> oscBuf_{};
     std::array<float, kMaxBlock> noiseBuf_{};
     std::array<float, kMaxBlock> envBuf_{};
