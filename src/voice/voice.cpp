@@ -30,25 +30,96 @@ void Voice::reset() {
     lfo1_.reset();
     lfo2_.reset();
     heldNote_ = -1;
+    heldCount_ = 0;
+    sustain_ = false;
+    sustainedCount_ = 0;
+    pitchBend_ = 0.f;
+    modWheel_ = 1.f;
+    modSeen_ = false;
     peak_ = 0.f;
+}
+
+void Voice::setModWheel(float v01) {
+    modSeen_ = true;
+    modWheel_ = clampf(v01, 0.f, 1.f);
+}
+
+static void pushHeld(uint8_t* notes, uint8_t* vels, int& n, uint8_t note, uint8_t vel) {
+    for (int i = 0; i < n; ++i) {
+        if (notes[i] == note) {
+            for (int j = i; j < n - 1; ++j) {
+                notes[j] = notes[j + 1];
+                vels[j] = vels[j + 1];
+            }
+            --n;
+            break;
+        }
+    }
+    if (n < 16) {
+        notes[n] = note;
+        vels[n] = vel;
+        ++n;
+    }
+}
+
+static bool popHeld(uint8_t* notes, uint8_t* vels, int& n, uint8_t note) {
+    for (int i = 0; i < n; ++i) {
+        if (notes[i] == note) {
+            for (int j = i; j < n - 1; ++j) {
+                notes[j] = notes[j + 1];
+                vels[j] = vels[j + 1];
+            }
+            --n;
+            return true;
+        }
+    }
+    return false;
 }
 
 void Voice::handleMidi(const MidiEvent& ev) {
     if (ev.isNoteOn()) {
+        pushHeld(heldNotes_, heldVels_, heldCount_, ev.data1, ev.data2);
         heldNote_ = ev.data1;
-        osc_.setNote(static_cast<float>(ev.data1));
+        osc_.setNote(static_cast<float>(ev.data1) + pitchBend_ * bendRange_);
         amp_.setVelocity(ev.data2 / 127.f);
         filters_.setVelocityOct(ev.data2 / 127.f);
         env_.noteOn();
     } else if (ev.isNoteOff()) {
-        if (heldNote_ < 0 || ev.data1 == heldNote_) {
+        popHeld(heldNotes_, heldVels_, heldCount_, ev.data1);
+        if (sustain_) {
+            if (sustainedCount_ < 16) sustained_[sustainedCount_++] = ev.data1;
+            return;
+        }
+        if (heldCount_ > 0) {
+            heldNote_ = heldNotes_[heldCount_ - 1];
+            osc_.setNote(static_cast<float>(heldNote_) + pitchBend_ * bendRange_);
+            amp_.setVelocity(heldVels_[heldCount_ - 1] / 127.f);
+        } else {
             env_.noteOff();
             heldNote_ = -1;
         }
-    } else if (ev.type() == 0xB0 && (ev.data1 == 123 || ev.data1 == 120)) {
-        env_.reset();
-        heldNote_ = -1;
-        peak_ = 0.f;
+    } else if (ev.type() == 0xE0) {
+        const int val = (static_cast<int>(ev.data2) << 7) | ev.data1;
+        pitchBend_ = (static_cast<float>(val) - 8192.f) / 8192.f;
+        if (heldNote_ >= 0) osc_.setNote(static_cast<float>(heldNote_) + pitchBend_ * bendRange_);
+    } else if (ev.type() == 0xB0) {
+        if (ev.data1 == 1) setModWheel(ev.data2 / 127.f);
+        else if (ev.data1 == 64) {
+            sustain_ = ev.data2 >= 64;
+            if (!sustain_) {
+                sustainedCount_ = 0;
+                if (heldCount_ == 0) {
+                    env_.noteOff();
+                    heldNote_ = -1;
+                }
+            }
+        } else if (ev.data1 == 123 || ev.data1 == 120) {
+            env_.reset();
+            heldNote_ = -1;
+            heldCount_ = 0;
+            sustainedCount_ = 0;
+            peak_ = 0.f;
+        }
     }
 }
 
@@ -71,7 +142,7 @@ void Voice::process(float* left, float* right, int frames, const Context& ctx) {
     const float octDepth = lfo2_.param(Lfo::PDepth);
     const float volDepth = lfo2_.param(Lfo::PVolDepth);
     for (int i = 0; i < frames; ++i) {
-        centsBuf_[static_cast<size_t>(i)] = lfo1Buf_[static_cast<size_t>(i)] * centsDepth;
+        centsBuf_[static_cast<size_t>(i)] = lfo1Buf_[static_cast<size_t>(i)] * centsDepth * modWheel_;
         octBuf_[static_cast<size_t>(i)] = lfo2Buf_[static_cast<size_t>(i)] * octDepth;
         const float w = lfo2Buf_[static_cast<size_t>(i)];
         volBuf_[static_cast<size_t>(i)] = 1.f - volDepth + volDepth * (0.5f + 0.5f * w);

@@ -41,8 +41,6 @@ private:
     VoiceManager voices_{};
     RingBuffer<MidiEvent, 256> midiIn_{};
     RingBuffer<float, kScopeCap> scope_{};
-    std::array<float, kMaxBlock> left_{};
-    std::array<float, kMaxBlock> right_{};
     float peak_ = 0.f;
 };
 

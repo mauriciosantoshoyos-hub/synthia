@@ -38,7 +38,7 @@ int main(int argc, char** argv) {
 
     AudioEngine eng;
     eng.prepare(static_cast<float>(sr), 256);
-    eng.voices().voice().osc().setParam(Oscillator::PWave, static_cast<float>(wave));
+    eng.voices().voice(0).osc().setParam(Oscillator::PWave, static_cast<float>(wave));
 
     const int framesTotal = std::max(1, ms) * sr / 1000;
     std::vector<float> stereo(static_cast<size_t>(framesTotal) * 2u);

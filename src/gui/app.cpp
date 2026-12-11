@@ -11,6 +11,7 @@
 #include "implot.h"
 
 #include <cmath>
+#include <cstdio>
 #include <vector>
 
 namespace synth {
@@ -31,14 +32,30 @@ static void oscPreview(Oscillator& osc, std::vector<float>& buf) {
 }
 
 void drawApp(AudioEngine& engine) {
-    Voice& v = engine.voices().voice();
+    Voice& v = engine.voices().selected();
     ImGui::SetNextWindowPos(ImVec2(0, 0));
     ImGui::SetNextWindowSize(ImGui::GetIO().DisplaySize);
     ImGui::Begin("Synth", nullptr,
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove);
 
     ImGui::TextUnformatted("Synth");
-    ImGui::SameLine(120);
+    ImGui::SameLine(80);
+    ImGui::Text("Voices");
+    ImGui::SameLine();
+    int vc = engine.voices().voiceCount();
+    ImGui::SetNextItemWidth(48);
+    if (ImGui::SliderInt("##vc", &vc, 1, 8)) engine.voices().setVoiceCount(vc);
+    ImGui::SameLine();
+    for (int i = 0; i < engine.voices().voiceCount(); ++i) {
+        char lab[32];
+        std::snprintf(lab, sizeof(lab), "V%d", i + 1);
+        if (i) ImGui::SameLine();
+        const bool sel = engine.voices().selectedIndex() == i;
+        if (sel) ImGui::PushStyleColor(ImGuiCol_Button, theme::colors().accent);
+        if (ImGui::Button(lab)) engine.voices().setSelected(i);
+        if (sel) ImGui::PopStyleColor();
+    }
+    ImGui::SameLine();
     ImGui::TextDisabled("Preset");
     ImGui::SameLine();
     ImGui::BeginDisabled();

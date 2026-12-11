@@ -31,13 +31,7 @@ void AudioEngine::drainMidiTo(MidiEvent* dest, int& count, int maxCount) {
     while (count < maxCount && midiIn_.pop(e)) dest[count++] = e;
 }
 
-void AudioEngine::panic() {
-    MidiEvent e{};
-    e.status = 0xB0;
-    e.data1 = 123;
-    e.data2 = 0;
-    voices_.voice().handleMidi(e);
-}
+void AudioEngine::panic() { voices_.panic(); }
 
 void AudioEngine::process(float* interleavedStereo, int frames, const MidiEvent* events,
                           int eventCount) {
@@ -48,15 +42,18 @@ void AudioEngine::process(float* interleavedStereo, int frames, const MidiEvent*
 
     MidiEvent all[96];
     int n = 0;
-    for (int i = 0; i < eventCount && n < 96; ++i) all[n++] = events[i];
+    if (events) {
+        for (int i = 0; i < eventCount && n < 96; ++i) all[n++] = events[i];
+    }
     for (int i = 0; i < extra && n < 96; ++i) all[n++] = tmp[i];
 
-    voices_.process(left_.data(), right_.data(), frames, ctx_, all, n);
+    std::array<float, kMaxBlock * 2> mix{};
+    voices_.process(mix.data(), frames, ctx_, all, n);
 
     float p = 0.f;
     for (int i = 0; i < frames; ++i) {
-        const float l = left_[static_cast<std::size_t>(i)];
-        const float r = right_[static_cast<std::size_t>(i)];
+        const float l = mix[static_cast<size_t>(i) * 2];
+        const float r = mix[static_cast<size_t>(i) * 2 + 1];
         if (interleavedStereo) {
             interleavedStereo[i * 2] = l;
             interleavedStereo[i * 2 + 1] = r;

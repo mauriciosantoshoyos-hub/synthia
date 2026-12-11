@@ -25,6 +25,7 @@ add_library(synth_core STATIC
   src/voice/voice.cpp
   src/voice/voice_manager.cpp
   src/engine/audio_engine.cpp
+  src/engine/final_mixer.cpp
   src/midi/midi_input.cpp
 )
 target_include_directories(synth_core PUBLIC ${CMAKE_SOURCE_DIR}/src)
@@ -39,6 +40,7 @@ add_executable(synth_tests
   tests/test_amp.cpp
   tests/test_voice.cpp
   tests/test_phase2.cpp
+  tests/test_phase3.cpp
 )
 target_include_directories(synth_tests PRIVATE
   ${CMAKE_SOURCE_DIR}/third_party/doctest

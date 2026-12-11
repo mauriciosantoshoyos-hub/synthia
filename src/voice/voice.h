@@ -2,6 +2,7 @@
 #pragma once
 
 #include "core/context.h"
+#include "core/dsp.h"
 #include "engine/midi_event.h"
 #include "modules/amp.h"
 #include "modules/envelope.h"
@@ -12,6 +13,7 @@
 #include "modules/svf_filter.h"
 
 #include <array>
+#include <cstdint>
 
 namespace synth {
 
@@ -37,6 +39,9 @@ public:
 
     bool active() const { return env_.active(); }
     float peak() const { return peak_; }
+    void setBendRange(float semis) { bendRange_ = clampf(semis, 0.f, 12.f); }
+    float bendRange() const { return bendRange_; }
+    void setModWheel(float v01);
 
 private:
     Oscillator osc_;
@@ -57,6 +62,16 @@ private:
     std::array<float, kMaxBlock> volBuf_{};
     float peak_ = 0.f;
     int heldNote_ = -1;
+    int heldCount_ = 0;
+    uint8_t heldNotes_[16]{};
+    uint8_t heldVels_[16]{};
+    bool sustain_ = false;
+    uint8_t sustained_[16]{};
+    int sustainedCount_ = 0;
+    float bendRange_ = 2.f;
+    float pitchBend_ = 0.f;  // -1..1
+    float modWheel_ = 1.f;
+    bool modSeen_ = false;
 };
 
 }  // namespace synth
