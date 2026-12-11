@@ -1,6 +1,6 @@
 # Synth
 
-A 1–8 voice software synthesizer (Phase 7). Engine library, unit tests, and an offline renderer. The ImGui panel is built when SDL2 and OpenGL are available.
+A 1–8 voice software synthesizer (Phase 8). Engine library, unit tests, and an offline renderer. The ImGui panel is built when SDL2 and OpenGL are available. Plugin formats (VST3/CLAP/LV2) need DPF (`-DSYNTH_WITH_DPF=ON` and `DPF_DIR`).
 
 ## Build
 
@@ -44,8 +44,19 @@ Waves: `sine`, `saw`, `square`. Saw and square use PolyBLEP.
 - Parallel voice rendering for 3+ voices (serial fallback for 1–2)
 - Shared clock, per-voice arpeggiator, 32-step sequencer, legato and glide
 - JSON presets (`nlohmann/json`) with ten starters; previous/next, save, init
+- Host parameter map for plugins (stable `v{n}.{module}.{param}` IDs, JSON state)
 - Offline stereo WAV render; output scope and spectrum
+
+## Plugins
+
+Host parameters live in `src/plugin/plugin_params.cpp` (all 8 voices always, automatable knobs only). Full VST3, CLAP and LV2 binaries need DISTRHO Plugin Framework:
+
+```
+cmake -S . -B build -DSYNTH_WITH_DPF=ON -DDPF_DIR=/path/to/dpf
+```
+
+This environment has no DPF tree, so plugin bundles are not built here. The parameter map and JSON state round-trip are covered by unit tests.
 
 ## License
 
-GPL-3.0-or-later. Vendored Dear ImGui, ImPlot, imgui-knobs, and doctest are MIT; see `third_party/`.
+GPL-3.0-or-later. Vendored Dear ImGui, ImPlot, imgui-knobs, nlohmann/json, and doctest are MIT; see `third_party/`.

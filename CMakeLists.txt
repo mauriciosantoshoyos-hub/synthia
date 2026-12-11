@@ -32,6 +32,7 @@ add_library(synth_core STATIC
   src/fx/delay.cpp
   src/midi/midi_input.cpp
   src/presets/preset_store.cpp
+  src/plugin/plugin_params.cpp
 )
 target_include_directories(synth_core PUBLIC
   ${CMAKE_SOURCE_DIR}/src
@@ -53,6 +54,7 @@ add_executable(synth_tests
   tests/test_phase4.cpp
   tests/test_phase5.cpp
   tests/test_phase6.cpp
+  tests/test_phase8.cpp
 )
 target_include_directories(synth_tests PRIVATE
   ${CMAKE_SOURCE_DIR}/third_party/doctest
@@ -98,3 +100,22 @@ install(FILES data/synth.desktop DESTINATION share/applications OPTIONAL)
 install(FILES data/synth.png DESTINATION share/icons/hicolor/256x256/apps OPTIONAL)
 
 include(GNUInstallDirs)
+
+# VST3 / CLAP / LV2 via DISTRHO Plugin Framework (optional).
+option(SYNTH_WITH_DPF "Build plugins with DPF" OFF)
+if(SYNTH_WITH_DPF)
+  if(NOT DPF_DIR)
+    set(DPF_DIR "${CMAKE_SOURCE_DIR}/third_party/dpf")
+  endif()
+  if(EXISTS "${DPF_DIR}/CMakeLists.txt" OR EXISTS "${DPF_DIR}/Makefile")
+    add_library(synth_plugin MODULE
+      src/plugin/SynthPlugin.cpp
+      src/plugin/SynthUI.cpp)
+    target_include_directories(synth_plugin PRIVATE ${DPF_DIR} ${DPF_DIR}/distrho ${CMAKE_SOURCE_DIR}/src)
+    target_compile_definitions(synth_plugin PRIVATE SYNTH_WITH_DPF)
+    target_link_libraries(synth_plugin PRIVATE synth_core)
+    install(TARGETS synth_plugin DESTINATION lib)
+  else()
+    message(WARNING "SYNTH_WITH_DPF is ON but DPF was not found at ${DPF_DIR}")
+  endif()
+endif()
