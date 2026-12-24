@@ -1,0 +1,1 @@
+{"name":"Velvet Bass","category":"Bass","voice":[{"osc":{"osc.wave":1,"osc.octave":-1,"osc.fine":0},"filters":{"lp.cutoff":360,"lp.res":0.12,"filt.vel":0.8},"env":{"env.attack":0.02,"env.decay":0.5,"env.sustain":0.8,"env.release":0.25},"notes":{"trigger":1,"glide":0.11},"eq":{"eq.on":1,"eq.lof":75,"eq.log":3},"out":{"out.level":-5.7}}]}

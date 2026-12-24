@@ -5,6 +5,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <string_view>
+#include <vector>
 
 namespace synth {
 namespace {
@@ -13,6 +15,9 @@ const std::array<ParamInfo, NoteSettings::PCount> kNoteParams{{
     {"trigger", "Trigger", 0, 1, 0, "", ParamCurve::Linear, false, 1, kTriggers, 2},
     {"glide", "Glide", 0, 2, 0, "s", ParamCurve::Linear, false},
     {"bend", "Bend range", 0, 12, 2, "st", ParamCurve::Linear, false, 1},
+}};
+const std::array<ParamInfo, VoiceOutput::PCount> kOutputParams{{
+    {"out.level", "Level", -24, 18, 0, "dB", ParamCurve::Linear, false},
 }};
 
 /// Return the first sample of the block at which `beat` has been reached, or `frames` if it isn't.
@@ -26,6 +31,7 @@ int offsetOf(double beat, const Context& ctx, int frames) {
 }  // namespace
 
 NoteSettings::NoteSettings() : ParamOwner(kNoteParams) {}
+VoiceOutput::VoiceOutput() : ParamOwner(kOutputParams) {}
 
 Voice::Voice() = default;
 
@@ -37,6 +43,7 @@ void Voice::prepare(float sampleRate, int maxBlock) {
     for (Effect* fx : effects()) fx->prepare(sampleRate, maxBlock);
     for (Smoother* s : {&pitchDepth_, &cutoffDepth_, &volumeDepth_}) s->prepare(sampleRate);
     volumeMod_.prepare(sampleRate, 1.5f);
+    level_.prepare(sampleRate);
     reset();
 }
 
@@ -45,7 +52,7 @@ void Voice::prepare(float sampleRate, int maxBlock) {
 void Voice::resetSound() {
     for (Module* m : std::initializer_list<Module*>{&osc_, &noise_, &mix_, &filters_, &env_, &amp_}) m->reset();
     for (Effect* fx : effects()) fx->reset();
-    for (Smoother* s : {&pitchDepth_, &cutoffDepth_, &volumeDepth_, &volumeMod_}) s->reset();
+    for (Smoother* s : {&pitchDepth_, &cutoffDepth_, &volumeDepth_, &volumeMod_, &level_}) s->reset();
     awake_ = false;
     quietFrames_ = 0;
     fadeLeft_ = 0;
@@ -358,6 +365,13 @@ void Voice::render(float* left, float* right, int frames, const Context& ctx) {
     std::copy(buf_.begin(), buf_.begin() + frames, right);
     for (Effect* fx : effects()) fx->process(left, right, frames, ctx);
 
+    level_.set(dbToLin(output_.param(VoiceOutput::PLevel)));
+    for (int i = 0; i < frames; ++i) {
+        const float g = level_.next();
+        left[i] *= g;
+        right[i] *= g;
+    }
+
     if (fadeLeft_ > 0) {
         for (int i = 0; i < frames; ++i) {
             const float g = static_cast<float>(fadeLeft_) / static_cast<float>(fadeLength_);
@@ -367,6 +381,18 @@ void Voice::render(float* left, float* right, int frames, const Context& ctx) {
         }
         if (fadeLeft_ == 0) resetSound();
     }
+}
+
+void copySound(Voice& from, Voice& to) {
+    std::vector<const ParamOwner*> source;
+    from.forEachGroup([&](const char*, ParamOwner& m) { source.push_back(&m); });
+    std::size_t group = 0;
+    to.forEachGroup([&](const char* name, ParamOwner& m) {
+        const ParamOwner& same = *source[group++];
+        const std::string_view key = name;
+        if (key == "arp" || key == "seq") return;
+        for (int i = 0; i < m.paramCount(); ++i) m.setParam(i, same.param(i));
+    });
 }
 
 }  // namespace synth

@@ -82,6 +82,10 @@ void VoiceManager::route(const MidiEvent& e) {
         if (e.channel() < kMaxVoices) send(e.channel(), e);
         return;
     }
+    if (liveRouting_ == Routing::Layered) {
+        sendToAll(e);
+        return;
+    }
     if (e.isSilence()) noteOf_.fill(-1);
     if (e.isNoteOn()) {
         send(pickVoice(e.data1), e);

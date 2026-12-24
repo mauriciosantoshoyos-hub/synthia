@@ -373,16 +373,6 @@ bool dragHandle(const Style& s, const char* id, const Box& a, ImVec2* at, const 
     return true;
 }
 
-void meter(const Style& s, ImVec2 size, float level, bool hot) {
-    const ImVec2 p = ImGui::GetCursorScreenPos();
-    ImGui::Dummy(size);
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    const float round = size.y * 0.5f;
-    dl->AddRectFilled(p, ImVec2(p.x + size.x, p.y + size.y), packColor(s.theme.knobTrack, 0.5f), round);
-    const float w = size.x * clampf(level, 0.f, 1.f);
-    if (w > round) dl->AddRectFilled(p, ImVec2(p.x + w, p.y + size.y), packColor(hot ? s.theme.accent : s.theme.modulation), round);
-}
-
 void arrow(const Style& s, std::span<const ImVec2> points, bool dashed) {
     if (points.size() < 2) return;
     ImDrawList* dl = ImGui::GetWindowDrawList();

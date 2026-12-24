@@ -111,6 +111,7 @@ void stepEditor(const Style& s, PanelState& state, Sequencer& seq) {
         change(next);
         seq.setStep(i, next);
     };
+    ImGui::PushID("step editor");  // its On switch is not the sequencer's
     ImGui::AlignTextToFramePadding();
     ImGui::PushFont(s.bold);
     ImGui::Text("Step %d", i + 1);
@@ -131,6 +132,7 @@ void stepEditor(const Style& s, PanelState& state, Sequencer& seq) {
     flow(8.f * s.px);
     slider(s, {gate, step.gate, [&](float v) { edit([v](SeqStep& n) { n.gate = v; }); }}, 7.5f * s.px,
            step.gate >= 0.999f ? "Gate: tie" : "Gate " + paramText(gate, step.gate));
+    ImGui::PopID();
 }
 
 void sequencerCard(const Style& s, PanelState& state, ImVec2 origin, const Box& box, int columns, Sequencer& seq) {
@@ -332,11 +334,12 @@ void chainCard(const Style& s, PanelState& state, ImVec2 origin, const Box& box,
     endCard();
 }
 
-void outputCard(const Style& s, const PanelState& state, ImVec2 origin, const Box& box, float sampleRate, float peak) {
+void outputCard(const Style& s, const PanelState& state, ImVec2 origin, const Box& box, float sampleRate, float peak,
+                VoiceOutput& output) {
     beginCard(s, "out", origin, box, CardKind::Level, "Voice output");
     const std::vector<float> recent(state.scope.begin(), state.scope.end());
-    const float meterRow = 1.f;
-    const float h = (remainingHeight(s, 1, meterRow) - em::kGap * s.px) * 0.5f;
+    constexpr float kLevelRow = 1.6f;
+    const float h = (remainingHeight(s, 1, kLevelRow) - em::kGap * s.px) * 0.5f;
     // Quiet voices are drawn larger, or the scope would look flat; the meter shows the true level.
     const std::vector<float> wave = scopeWindow(recent, 1024);
     float loudest = 0.05f;
@@ -349,9 +352,11 @@ void outputCard(const Style& s, const PanelState& state, ImVec2 origin, const Bo
 
     const float db = linToDb(peak);
     const float textW = 4.6f * s.px;
-    meter(s, ImVec2(ImGui::GetContentRegionAvail().x - textW, 0.6f * s.px), (db + 60.f) / 66.f, db > 0.f);
-    const ImVec2 p = ImGui::GetItemRectMax();
-    textAt(s.small, ImVec2(p.x, p.y - 0.6f * s.px - 0.12f * s.px), textW, 1.f, packColor(s.theme.text), decibelText(db));
+    const ParamInfo& level = output.paramInfo(VoiceOutput::PLevel);
+    slider(s, valueOf(output, VoiceOutput::PLevel), ImGui::GetContentRegionAvail().x - textW,
+           "Level " + paramText(level, output.param(VoiceOutput::PLevel)), std::max(0.f, (db + 60.f) / 66.f));
+    const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+    textAt(s.small, ImVec2(b.x, (a.y + b.y - s.small->FontSize) * 0.5f), textW, 1.f, packColor(s.theme.text), decibelText(db));
     endCard();
 }
 
@@ -585,7 +590,7 @@ void drawSound(const Style& s, PanelState& state, AudioEngine& engine, Voice& v)
     knobs(s, v.amp(), {Amp::PGain, Amp::PVelSens});
     endCard();
     chainCard(s, state, o, l.chain, v);
-    outputCard(s, state, o, l.output, engine.sampleRate(), v.peak());
+    outputCard(s, state, o, l.output, engine.sampleRate(), v.peak(), v.output());
     lfoCard(s, "lfo1", o, l.lfo1, v.lfo1(), "LFO 1: pitch", false);
     lfoCard(s, "lfo2", o, l.lfo2, v.lfo2(), "LFO 2: cutoff, volume", true);
     envelopeCard(s, o, l.envelope, v.env(), v.notes());

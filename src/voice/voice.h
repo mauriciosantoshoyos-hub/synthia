@@ -34,6 +34,16 @@ public:
     NoteSettings();
 };
 
+/// @brief How loud the finished sound is, after the effects.
+///
+/// Amp gain also sets how hard the effects are driven. This one changes nothing but the loudness, so presets
+/// can be matched without changing how they sound.
+class VoiceOutput final : public ParamOwner {
+public:
+    enum Param { PLevel, PCount };
+    VoiceOutput();
+};
+
 /// @brief One complete mono synth with its own note sources, sound and stereo effects.
 ///
 /// The accessors that return modules are for reading and changing parameters, from any thread.
@@ -79,6 +89,7 @@ public:
     ReverbFx& reverb() { return reverb_; }
     Arpeggiator& arp() { return arp_; }
     Sequencer& seq() { return seq_; }
+    VoiceOutput& output() { return output_; }
     NoteSettings& notes() { return notes_; }
     /// The effects in the order the sound passes through them.
     std::array<Effect*, kFxCount> effects() {
@@ -102,6 +113,7 @@ public:
                                                  "flanger", "phaser", "tremolo", "delay", "reverb"};
         const auto fx = effects();
         for (std::size_t i = 0; i < fx.size(); ++i) fn(names[i], static_cast<ParamOwner&>(*fx[i]));
+        fn("out", static_cast<ParamOwner&>(output_));
         fn("notes", static_cast<ParamOwner&>(notes_));
         fn("arp", static_cast<ParamOwner&>(arp_));
         fn("seq", static_cast<ParamOwner&>(seq_));
@@ -167,6 +179,7 @@ private:
     ReverbFx reverb_;
     Arpeggiator arp_;
     Sequencer seq_;
+    VoiceOutput output_;
     NoteSettings notes_;
 
     float sr_ = 48000.f;
@@ -184,11 +197,16 @@ private:
     int quietFrames_ = 0;
     int fadeLeft_ = 0;       // samples left of a silence() fade
     int fadeLength_ = 240;
-    Smoother pitchDepth_{}, cutoffDepth_{}, volumeDepth_{}, volumeMod_{};
+    Smoother pitchDepth_{}, cutoffDepth_{}, volumeDepth_{}, volumeMod_{}, level_{};
     Shared<float> peak_{0.f};
     Shared<int> shownNote_{-1};
 
     std::array<float, kMaxBlock> buf_{}, noiseBuf_{}, envBuf_{}, lfoBuf_{}, centsBuf_{}, octBuf_{}, volBuf_{};
 };
+
+/// @brief Give `to` the same sound as `from`: every setting except the arpeggiator and the sequencer.
+///
+/// Voices that share out a keyboard's notes must match, or each note of a chord would sound different.
+void copySound(Voice& from, Voice& to);
 
 }  // namespace synth

@@ -95,6 +95,7 @@ add_executable(synth_tests
   tests/test_main.cpp
   tests/test_modules.cpp
   tests/test_notes.cpp
+  tests/test_panel.cpp
   tests/test_prefs.cpp
   tests/test_presets.cpp
 )

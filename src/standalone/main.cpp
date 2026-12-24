@@ -109,6 +109,10 @@ int run(const std::string& presetName) {
     }
     SDL_GL_SetSwapInterval(1);
     ImGui::CreateContext();
+#ifdef NDEBUG
+    // Messages to programmers mean nothing to a musician. tests/test_panel.cpp looks for what this one reports.
+    ImGui::GetIO().ConfigDebugHighlightIdConflicts = false;
+#endif
     ImGui::GetIO().IniFilename = nullptr;  // the panel has no movable windows to remember
     ImGui_ImplSDL2_InitForOpenGL(window.get(), gl);
     ImGui_ImplOpenGL3_Init("#version 330");
@@ -119,9 +123,9 @@ int run(const std::string& presetName) {
     const auto engine = std::make_unique<AudioEngine>();
     engine->prepare(static_cast<float>(panel.prefs.sampleRate), panel.prefs.bufferSize);
     PresetStore presets(factoryPresetDir(), userPresetDir());
-    presets.load(*engine, "Init");
+    presets.clear(*engine);
     if (!presetName.empty()) {
-        const PresetResult r = presets.load(*engine, presetName);
+        const PresetResult r = presets.loadNamed(*engine, presetName);
         if (r != PresetResult::Ok) {
             panel.message = presetName + ": " + presetMessage(r);
             panel.messageUntil = 10.0;

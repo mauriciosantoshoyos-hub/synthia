@@ -1,0 +1,1 @@
+{"name":"Deep Sub","category":"Bass","voice":[{"osc":{"osc.wave":0,"osc.octave":-1,"osc.fine":0},"filters":{"lp.on":0},"env":{"env.attack":0.006,"env.decay":0.4,"env.sustain":0.85,"env.release":0.12},"notes":{"trigger":1,"glide":0.06},"dist":{"dist.on":1,"dist.drive":0.38,"dist.mix":0.35,"dist.tone":1400},"out":{"out.level":-2.6}}]}

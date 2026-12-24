@@ -14,7 +14,10 @@ namespace synth {
 /// Most MIDI messages that one block can hold.
 constexpr int kMaxEvents = 512;
 
-enum class Routing { ByChannel, RoundRobin };
+/// @brief Which voices a note reaches: the one for its MIDI channel, the next free one, or all of them at once.
+/// Presets store these numbers.
+enum class Routing { ByChannel, RoundRobin, Layered };
+constexpr int kRoutingCount = 3;
 
 /// @brief Owns the eight voices: sends them notes, renders them and mixes them.
 class VoiceManager {

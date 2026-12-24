@@ -91,7 +91,7 @@ int main(int argc, char** argv) {
     engine->prepare(static_cast<float>(options->rate), 256);
     if (!options->preset.empty()) {
         synth::PresetStore store(synth::factoryPresetDir(), synth::userPresetDir());
-        const synth::PresetResult r = store.load(*engine, options->preset);
+        const synth::PresetResult r = store.loadNamed(*engine, options->preset);
         if (r != synth::PresetResult::Ok) {
             std::fprintf(stderr, "%s: %s\n", options->preset.c_str(), synth::presetMessage(r));
             return 1;

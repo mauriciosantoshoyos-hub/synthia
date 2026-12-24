@@ -92,6 +92,13 @@ inline std::pair<std::vector<float>, std::vector<float>> run(synth::Effect& fx, 
 }
 
 /// A folder that disappears with the test.
+/// Checked builds run many times slower, so the longest tests take larger steps there.
+#if defined(__SANITIZE_THREAD__) || defined(__SANITIZE_ADDRESS__)
+constexpr bool kSlowBuild = true;
+#else
+constexpr bool kSlowBuild = false;
+#endif
+
 class TempDir {
 public:
     explicit TempDir(const std::string& name)

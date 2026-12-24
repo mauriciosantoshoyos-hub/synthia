@@ -74,7 +74,7 @@ void PluginParams::set(int i, float value) {
     }
 }
 
-std::string PluginParams::stateJson() const { return dumpPreset(*eng_, "plugin"); }
-bool PluginParams::restoreJson(const std::string& jsonText) { return applyPreset(*eng_, jsonText); }
+std::string PluginParams::stateJson() const { return dumpSetup(*eng_, "plugin"); }
+bool PluginParams::restoreJson(const std::string& jsonText) { return applySetup(*eng_, jsonText); }
 
 }  // namespace synth

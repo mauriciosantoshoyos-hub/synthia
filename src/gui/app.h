@@ -47,8 +47,11 @@ struct PanelState {
     int editStep = 0;
     std::array<std::optional<SeqStep>, kSeqSteps> copiedSteps{};
     std::string nameBuffer;
+    int saveCategory = 0;         // chosen in Save as
+    int browseCategory = -1;      // what the preset list shows: a category, or one of the kBrowse values
     bool edited = false;          // the sound has changes that aren't saved; looked up twice a second
     double editedCheck = 0.0;
+    int editedVoice = 0;          // the voice that `edited` is about
     std::string message;          // shown for a few seconds after something went wrong or was saved
     double messageUntil = 0.0;
     int octave = 4;               // of the computer keyboard's lower row

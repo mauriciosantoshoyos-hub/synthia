@@ -1,1 +1,1 @@
-{"name":"Saw Bass","voices":1,"voice":[{"osc":{"osc.wave":1,"osc.octave":-1},"env":{"env.attack":0.005,"env.decay":0.18,"env.sustain":0.35,"env.release":0.12},"filters":{"lp.on":1,"lp.cutoff":480,"lp.res":0.45}}]}
+{"name":"Saw Bass","category":"Bass","voice":[{"osc":{"osc.wave":1,"osc.octave":-1},"env":{"env.attack":0.005,"env.decay":0.18,"env.sustain":0.35,"env.release":0.12},"filters":{"lp.on":1,"lp.cutoff":480,"lp.res":0.45},"out":{"out.level":-2.5}}]}

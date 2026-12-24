@@ -1,0 +1,1 @@
+{"name":"Rubber Bass","category":"Bass","voice":[{"osc":{"osc.wave":2,"osc.octave":-1,"osc.fine":0},"filters":{"lp.cutoff":420,"lp.res":0.42,"filt.vel":2.2},"env":{"env.attack":0.003,"env.decay":0.28,"env.sustain":0.25,"env.release":0.12},"amp":{"amp.velsens":0.6},"notes":{"trigger":1,"glide":0.05},"out":{"out.level":-4.9}}]}

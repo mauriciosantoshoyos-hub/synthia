@@ -100,9 +100,6 @@ void drawBars(const Style& s, const Box& area, std::span<const float> heights, I
 /// @brief A dot on a graph that can be dragged. Returns true, with the new 0..1 position, while it moves.
 bool dragHandle(const Style& s, const char* id, const Box& area, ImVec2* position, const char* label, bool active);
 
-/// @brief A level meter, 0..1.
-void meter(const Style& s, ImVec2 size, float level, bool hot);
-
 /// @brief Draw a right-angled arrow through `points` on the screen.
 void arrow(const Style& s, std::span<const ImVec2> points, bool dashed);
 

@@ -26,7 +26,10 @@ The same words are used in this spec, the code and the panel.
 | **Block** | The stretch of audio rendered in one go, 64 to 1024 samples. |
 | **Panel** | The program's window. |
 | **em** | The height of the panel's text. All sizes in the panel are multiples of it. |
-| **Factory preset** | A read-only preset that comes with the program. The user's own are **user presets**. |
+| **Preset** | The sound of one voice: its modules, effects, arpeggiator and sequencer pattern. |
+| **Setup** | All eight voices together, with the voice count, routing, tempo and final mixer. |
+| **Category** | The kind of sound a preset is: Bass, Leads, Keys, Plucks, Pads, Sequences, Drums, Effects or Other. |
+| **Factory preset** | A read-only preset or setup that comes with the program. The user's own are **user presets**. |
 
 ---
 
@@ -122,7 +125,7 @@ Ranges and defaults are decisions for v1; change them here if they don't sound r
 
 | Module | Parameters |
 |---|---|
-| MIDI input (shared) | Device: one, or all that are connected (default). Routing: by MIDI channel (default; channel N → voice N, and channels without a voice are ignored) or round robin. When a device disappears, its keys and pedal are let go; the other devices play on undisturbed. A change of routing lets go of all keys, because their note-offs would go elsewhere. |
+| MIDI input (shared) | Device: one, or all that are connected (default). Routing: by MIDI channel (default; channel N → voice N, and channels without a voice are ignored) round robin, or layered (every voice plays every note, so that sounds stack up). When a device disappears, its keys and pedal are let go; the other devices play on undisturbed. A change of routing lets go of all keys, because their note-offs would go elsewhere. |
 | Voice manager | Voice count 1–8 (default 2). Round robin prefers a silent voice, then one that is only releasing, then one that only the pedal holds, then takes the oldest note. Pitch bend, mod wheel and pedal then act on all voices. Voices that are switched off keep following the controllers, so they are in tune when they come back. |
 | Sequencer (per voice) | On/off; 32 steps; per step: on, note (0–127), velocity (1–127), gate (10–100% of a step); length 1–32 steps; rate 1/4, 1/8, 1/16, 1/32 (+ triplets); direction: forward, reverse, ping-pong, random; swing 0–75%; patterns saved per voice, and can be copied between voices |
 | Arpeggiator (per voice) | On/off; pattern: up, down, up-down, random, as played; rate 1/4–1/32 (+ triplets); octaves 1–4; gate 10–100%; swing 0–75%; hold (latch) |
@@ -163,7 +166,8 @@ The voice is **mono from the oscillator to the amp**, and **stereo from the star
 | Noise | On/off; color: white, pink, brown. (Its level is set in the mixer.) |
 | Mixer | Oscillator level 0–100% (default 80%); noise level 0–100% (default 0%) |
 | Filters | Low-pass, high-pass and band-pass from one state-variable filter (TPT/Cytomic SVF) per voice section, each with on/off, cutoff 20 Hz–20 kHz and resonance 0–100% (Q 0.5–20). Active filters run in parallel; their outputs are summed and scaled by 1/N, where N is the number of active filters. **All three off:** the mixer signal passes straight through to the amp. |
-| Amp | Gain −24 to +12 dB (default 0). This is the voice's level as part of its sound and is saved with it; mix balance between voices is in the final mixer. Envelope, velocity and LFO 2 act here. |
+| Amp | Gain −24 to +12 dB (default 0). It also sets how hard the effects are driven. Envelope, velocity and LFO 2 act here. |
+| Voice output | Level −24 to +18 dB (default 0), after the effects. It is saved with the preset and makes presets equally loud without changing how they sound; the balance between voices is in the final mixer. All factory presets are matched. |
 | Envelope (ADSR → amp) | Attack 1 ms–5 s, decay 1 ms–5 s, sustain 0–100%, release 1 ms–10 s. Attack rises on a slightly convex curve and is over exactly when its time is up; decay and release are exponential (analog-style) and 95% done in their time. |
 | LFO 1 → pitch | On/off; sine, triangle, square; rate 0.1–20 Hz; depth 0–1200 cents (default 10); free-running, shared phase for the voice |
 | LFO 2 → cutoff and volume | On/off; sine, triangle, square; rate 0.1–20 Hz; cutoff depth 0–4 octaves (exponential), applied equally to all active filters; volume depth 0–100% (multiplies amp level) |
@@ -192,7 +196,9 @@ Bypassed effects cost no CPU. Delay and reverb tails keep ringing after the note
 | Voice output (display only) | Scope, spectrum and level meter of the selected voice, before the final mixer; no controls |
 | Final mixer | For each active voice: level −inf to +6 dB (default 0; −60 dB and below is silence) and pan L–R (equal power, −3 dB in the middle); master level −inf to +6 dB; a limiter on the master output that never lets the peak past 0.98 and leaves everything below it untouched (with a "limiting" light) |
 | Audio engine | Sample rate 44.1 or 48 kHz; buffer 64–1024 samples; shows latency (buffer ÷ rate); parallel rendering on or off; shows the share of the available time that rendering takes |
-| Presets | Previous/next, a dropdown list of all presets, Save, Save as (with a name), Rename, Delete, and Init. A preset stores the voice count, routing, tempo, all eight voices (sound, effects, arp and sequencer patterns) and the final mixer. Anything a file leaves out gets its default, so no preset depends on the one before. Factory presets are read-only; saving under the same name makes a user preset that takes its place until it is deleted. Save lights up while there are unsaved changes. Loading another preset keeps them, and More… brings them back. |
+| Presets | Each voice has its own preset, shown on its tab. Loading one changes only the selected voice: never another voice, the voice count, the mixer or the tempo. Adding or removing voices changes no sound, and a voice that was removed comes back as it was. The preset list shows categories on the left and their presets on the right, stays open while sounds are tried, and has a "Your own" group. Also previous/next, Save, Save as (with a name and a category), Rename, change of category, Delete, and Init. Anything a file leaves out gets its default, so no preset depends on the one before. Factory presets are read-only; saving under the same name makes a user preset that takes its place until it is deleted. Save lights up while the voice has unsaved changes. Loading another preset keeps them, and More… brings them back. |
+| Play chords | In More…: gives all eight voices the selected voice's sound and shares the notes of a keyboard among them, because a voice plays one note at a time. |
+| Setups | A menu of their own, because they replace all voices, the mixer and the tempo. Load, Save, Rename, Delete, and starting over with one empty voice. The voices from before can be brought back. Files from older versions with more than one voice are setups; those with one voice are presets. |
 
 ### Panel
 
@@ -219,7 +225,7 @@ synthia/
   .guix-channel     # optional, if published as a channel (Phase 7)
   data/             # synth.desktop, icon
   docs/             # screenshot
-  presets/          # factory presets
+  presets/          # factory presets, one voice each; setups/ holds the factory setups
   src/
     core/       parameters and their text, shared values, smoothing, files
     engine/     audio engine, worker pool, final mixer, ring buffer, WAV files
@@ -313,8 +319,8 @@ Each phase ends with something you can run and hear. Don't start the next one un
 ### Phase 6: Presets
 
 - JSON save and load (`nlohmann/json`) for the voice count, every voice and the final mixer.
-- Preset browser from section 4: previous/next, dropdown list, Save, Save as, Rename, Delete, Init.
-- Ten starter presets.
+- Presets per voice, setups, and the preset list with categories (section 4).
+- 89 factory presets besides Init, and 22 setups: grooves, stacks and chords.
 - **GUI:** the preset browser in the top bar replaces the placeholder; loading a preset updates every knob and graph.
 
 **Done when:** saving, quitting, relaunching and loading reproduces the same sound and the same panel.

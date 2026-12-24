@@ -1,1 +1,1 @@
-{"name":"Square Lead","voices":1,"voice":[{"osc":{"osc.wave":2},"env":{"env.attack":0.01,"env.decay":0.2,"env.sustain":0.7,"env.release":0.25},"filters":{"lp.cutoff":3200,"lp.res":0.25},"lfo1":{"lfo.on":1,"lfo.rate":4.5,"lfo.depth":18}}]}
+{"name":"Square Lead","category":"Leads","voice":[{"osc":{"osc.wave":2},"env":{"env.attack":0.01,"env.decay":0.2,"env.sustain":0.7,"env.release":0.25},"filters":{"lp.cutoff":3200,"lp.res":0.25},"lfo1":{"lfo.on":1,"lfo.rate":4.5,"lfo.depth":18},"out":{"out.level":-12.1}}]}

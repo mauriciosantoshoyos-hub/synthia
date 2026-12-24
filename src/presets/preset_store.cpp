@@ -7,7 +7,8 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
-#include <set>
+#include <map>
+#include <optional>
 #include <system_error>
 
 namespace synth {
@@ -17,6 +18,7 @@ namespace {
 using json = nlohmann::json;
 constexpr const char* kInit = "Init";
 constexpr const char* kExtension = ".json";
+constexpr const char* kSetupFolder = "setups";
 
 // Reading never throws: a missing or wrongly typed field simply counts as absent.
 
@@ -95,7 +97,7 @@ void loadVoice(Voice& v, const json& j) {
 void applyJson(AudioEngine& eng, const json& j) {
     VoiceManager& voices = eng.voices();
     voices.setVoiceCount(integer(member(j, "voices"), 2, 1, kMaxVoices));
-    voices.setRouting(integer(member(j, "routing"), 0, 0, 1) == 1 ? Routing::RoundRobin : Routing::ByChannel);
+    voices.setRouting(static_cast<Routing>(integer(member(j, "routing"), 0, 0, kRoutingCount - 1)));
     eng.clock().setBpm(number(member(j, "bpm"), 120.f));
 
     const json& mixer = member(j, "mixer");
@@ -111,31 +113,85 @@ void applyJson(AudioEngine& eng, const json& j) {
     }
 }
 
+/// What the lists need to know about a file.
+struct FileFacts {
+    PresetKind kind = PresetKind::Sound;
+    int category = -1;  // -1 when it names none that we know
+};
+
+FileFacts factsOf(const fs::path& path) {
+    const auto text = readTextFile(path);
+    const json j = json::parse(text.value_or(""), nullptr, false);
+    const bool setup = number(member(j, "setup"), 0.f) >= 0.5f || number(member(j, "voices"), 1.f) > 1.f;
+    const json& name = member(j, "category");
+    const auto it = name.is_string() ? std::find(kPresetCategories.begin(), kPresetCategories.end(), name.get_ref<const std::string&>())
+                                     : kPresetCategories.end();
+    return {setup ? PresetKind::Setup : PresetKind::Sound,
+            it == kPresetCategories.end() ? -1 : static_cast<int>(it - kPresetCategories.begin())};
+}
+
+/// Replacing broken text beats throwing: a name may come from a file name in any encoding.
+std::string textOf(const json& j) { return j.dump(1, ' ', false, json::error_handler_t::replace); }
+
+/// Return the names that a setup gives its voices. Voices without one are called after the setup.
+VoiceNames voiceNamesIn(const std::string& jsonText, const std::string& setup) {
+    VoiceNames names;
+    const json j = json::parse(jsonText, nullptr, false);
+    const json& list = member(j, "voice");
+    for (std::size_t i = 0; i < names.size(); ++i) {
+        const bool given = list.is_array() && i < list.size();
+        const json& name = given ? member(list[i], "name") : json();
+        names[i] = name.is_string() ? name.get<std::string>() : given ? setup : kInit;
+    }
+    return names;
+}
+
+/// Alphabetical order without regard to case.
+bool before(const std::string& a, const std::string& b) {
+    return std::lexicographical_compare(a.begin(), a.end(), b.begin(), b.end(), [](unsigned char x, unsigned char y) {
+        return std::tolower(x) < std::tolower(y);
+    });
+}
+
 }  // namespace
+
+std::string dumpPreset(Voice& voice, const std::string& name, int category) {
+    return textOf({{"name", name},
+                   {"category", kPresetCategories[static_cast<std::size_t>(std::clamp(category, 0, kOtherCategory))]},
+                   {"voice", json::array({dumpVoice(voice)})}});
+}
+
+bool applyPreset(Voice& voice, const std::string& jsonText) {
+    const json j = json::parse(jsonText, nullptr, false);
+    if (!j.is_object() || (!j.contains("voice") && !j.contains("name"))) return false;
+    const json& list = member(j, "voice");
+    loadVoice(voice, list.is_array() && !list.empty() ? list[0] : json());
+    return true;
+}
 
 void applyDefaults(AudioEngine& eng) { applyJson(eng, json::object()); }
 
-std::string dumpPreset(AudioEngine& eng, const std::string& name) {
+std::string dumpSetup(AudioEngine& eng, const std::string& name, const VoiceNames& names) {
     VoiceManager& vm = eng.voices();
     json voices = json::array(), levels = json::array(), pans = json::array();
     for (int i = 0; i < kMaxVoices; ++i) {
         voices.push_back(dumpVoice(vm.voice(i)));
+        voices.back()["name"] = names[static_cast<std::size_t>(i)];
         levels.push_back(vm.mixer().voiceLevelDb(i));
         pans.push_back(vm.mixer().voicePan(i));
     }
-    const json j = {
+    return textOf({
         {"name", name},
+        {"setup", true},
         {"voices", vm.voiceCount()},
         {"routing", static_cast<int>(vm.routing())},
         {"bpm", eng.clock().bpm()},
         {"mixer", {{"master", vm.mixer().masterDb()}, {"levels", levels}, {"pans", pans}}},
         {"voice", voices},
-    };
-    // Replacing broken text beats throwing: the name may come from a file name in any encoding.
-    return j.dump(1, ' ', false, json::error_handler_t::replace);
+    });
 }
 
-bool applyPreset(AudioEngine& eng, const std::string& jsonText) {
+bool applySetup(AudioEngine& eng, const std::string& jsonText) {
     const json j = json::parse(jsonText, nullptr, false);
     if (!j.is_object()) return false;
     if (!j.contains("voice") && !j.contains("voices") && !j.contains("name")) return false;
@@ -147,11 +203,11 @@ const char* presetMessage(PresetResult r) {
     switch (r) {
         case PresetResult::Ok: return "";
         case PresetResult::BadName: return "That name can't be used. Leave out / and a leading dot.";
-        case PresetResult::NotFound: return "That preset no longer exists.";
-        case PresetResult::AlreadyExists: return "You already have a preset with that name.";
-        case PresetResult::FactoryPreset: return "Built-in presets can't be renamed or deleted. Use Save as.";
-        case PresetResult::Unreadable: return "That preset file is damaged.";
-        case PresetResult::WriteFailed: return "The preset couldn't be written. Is the disk full?";
+        case PresetResult::NotFound: return "That file no longer exists.";
+        case PresetResult::AlreadyExists: return "You already have one with that name.";
+        case PresetResult::FactoryPreset: return "Built-in sounds can't be renamed or deleted. Use Save as.";
+        case PresetResult::Unreadable: return "That file is damaged.";
+        case PresetResult::WriteFailed: return "It couldn't be written. Is the disk full?";
     }
     return "";
 }
@@ -169,106 +225,235 @@ PresetStore::PresetStore(fs::path factoryDir, fs::path userDir)
 }
 
 void PresetStore::scan() {
-    std::set<std::string> found{kInit};
-    for (const fs::path& dir : {factoryDir_, userDir_}) {
-        std::error_code ec;
-        for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec))
-            if (it->path().extension() == kExtension && validPresetName(it->path().stem().string()))
-                found.insert(it->path().stem().string());
+    std::map<std::string, PresetEntry> sounds{{kInit, {kInit, kOtherCategory, false, {}}}}, setups;
+    // The user's folders come second, so an own file takes the place of the factory one. An own preset that
+    // was saved before there were categories stays in the category of the preset that it replaces.
+    for (const bool own : {false, true}) {
+        const fs::path& top = own ? userDir_ : factoryDir_;
+        for (const fs::path& dir : {top, top / kSetupFolder}) {
+            std::error_code ec;
+            for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+                const std::string name = it->path().stem().string();
+                std::error_code unreadable;
+                if (it->path().extension() != kExtension || !validPresetName(name) || !it->is_regular_file(unreadable)) continue;
+                const FileFacts facts = factsOf(it->path());
+                const bool setup = facts.kind == PresetKind::Setup || dir != top;
+                PresetEntry& e = (setup ? setups : sounds)[name];
+                e = {name, facts.category >= 0 ? facts.category : e.category, own, it->path()};
+            }
+        }
     }
-    names_.assign(found.begin(), found.end());
-    std::stable_sort(names_.begin(), names_.end(), [](const std::string& a, const std::string& b) {
-        return std::lexicographical_compare(a.begin(), a.end(), b.begin(), b.end(), [](unsigned char x, unsigned char y) {
-            return std::tolower(x) < std::tolower(y);
+    const auto listed = [](const std::map<std::string, PresetEntry>& found) {
+        std::vector<PresetEntry> list;
+        for (const auto& [name, entry] : found) list.push_back(entry);
+        std::stable_sort(list.begin(), list.end(), [](const PresetEntry& a, const PresetEntry& b) {
+            if ((a.name == kInit) != (b.name == kInit)) return a.name == kInit;
+            return a.category != b.category ? a.category < b.category : before(a.name, b.name);
         });
-    });
+        return list;
+    };
+    sounds_ = listed(sounds);
+    for (auto& [name, entry] : setups) entry.category = kOtherCategory;
+    setups_ = listed(setups);
 }
 
-int PresetStore::index() const {
-    const auto it = std::find(names_.begin(), names_.end(), current_);
-    return it == names_.end() ? 0 : static_cast<int>(it - names_.begin());
+const PresetEntry* PresetStore::find(PresetKind kind, const std::string& name) const {
+    const std::vector<PresetEntry>& list = kind == PresetKind::Sound ? sounds_ : setups_;
+    const auto it = std::find_if(list.begin(), list.end(), [&](const PresetEntry& e) { return e.name == name; });
+    return it == list.end() ? nullptr : &*it;
 }
 
-fs::path PresetStore::userPath(const std::string& name) const { return userDir_ / (name + kExtension); }
+bool PresetStore::isOwn(PresetKind kind, const std::string& name) const {
+    const PresetEntry* e = find(kind, name);
+    return e && e->own;
+}
 
-bool PresetStore::isUserPreset(const std::string& name) const {
+fs::path PresetStore::userPath(PresetKind kind, const std::string& name) const {
+    // An own file that already exists is written where it is. Older versions kept setups among the presets.
+    if (const PresetEntry* e = find(kind, name); e && e->own) return e->path;
+    return (kind == PresetKind::Sound ? userDir_ : userDir_ / kSetupFolder) / (name + kExtension);
+}
+
+// --- One voice ---------------------------------------------------------------------------------
+
+int PresetStore::index(int voice) const {
+    const PresetEntry* e = find(PresetKind::Sound, current(voice));
+    return e ? static_cast<int>(e - sounds_.data()) : 0;
+}
+
+PresetResult PresetStore::load(AudioEngine& eng, int voice, const std::string& name) {
+    const PresetEntry* e = find(PresetKind::Sound, name);
+    if (!e) return PresetResult::NotFound;
+    Voice& v = eng.voices().voice(voice);
+    Slot& s = slot(voice);
+    const Snapshot replaced = edited(eng, voice) ? Snapshot{s.name, dumpPreset(v)} : s.replaced;
+    const auto text = e->path.empty() ? std::optional<std::string>(R"({"name":"Init"})") : readTextFile(e->path);
     std::error_code ec;
-    return validPresetName(name) && fs::is_regular_file(userPath(name), ec);
-}
-
-fs::path PresetStore::find(const std::string& name) const {
-    if (isUserPreset(name)) return userPath(name);
-    std::error_code ec;
-    const fs::path factory = factoryDir_ / (name + kExtension);
-    return validPresetName(name) && fs::is_regular_file(factory, ec) ? factory : fs::path{};
-}
-
-PresetResult PresetStore::load(AudioEngine& eng, const std::string& name) {
-    const fs::path path = find(name);
-    if (path.empty() && name != kInit) return PresetResult::NotFound;
-    const Snapshot before = edited(eng) ? Snapshot{current_, dumpPreset(eng, current_)} : replaced_;
-    if (path.empty()) {
-        applyDefaults(eng);
-    } else {
-        const auto text = readTextFile(path);
-        if (!text || !applyPreset(eng, *text)) return PresetResult::Unreadable;
-    }
-    current_ = name;
-    clean_ = dumpPreset(eng);
-    replaced_ = before;
+    if (!text && !fs::exists(e->path, ec)) return PresetResult::NotFound;
+    if (!text || !applyPreset(v, *text)) return PresetResult::Unreadable;
+    s = {name, dumpPreset(v), replaced};
     return PresetResult::Ok;
 }
 
-bool PresetStore::edited(AudioEngine& eng) const { return !clean_.empty() && dumpPreset(eng) != clean_; }
-
-void PresetStore::recover(AudioEngine& eng) {
-    if (replaced_.name.empty()) return;
-    const Snapshot back = replaced_;
-    replaced_ = edited(eng) ? Snapshot{current_, dumpPreset(eng, current_)} : Snapshot{};
-    applyPreset(eng, back.text);
-    current_ = back.name;
-    clean_ = "changed";  // no real preset looks like this, so the sound counts as edited until it is saved
+PresetResult PresetStore::step(AudioEngine& eng, int voice, int offset) {
+    const int n = static_cast<int>(sounds_.size());
+    const int i = ((index(voice) + offset) % n + n) % n;
+    return load(eng, voice, sounds_[static_cast<std::size_t>(i)].name);
 }
 
-PresetResult PresetStore::save(AudioEngine& eng, const std::string& name, bool replace) {
+PresetResult PresetStore::save(AudioEngine& eng, int voice, const std::string& name, bool replace, int category) {
     if (!validPresetName(name)) return PresetResult::BadName;
-    if (!replace && isUserPreset(name)) return PresetResult::AlreadyExists;
-    if (!writeTextFile(userPath(name), dumpPreset(eng, name))) return PresetResult::WriteFailed;
-    current_ = name;
-    clean_ = dumpPreset(eng);
+    if (!replace && isOwn(PresetKind::Sound, name)) return PresetResult::AlreadyExists;
+    if (category < 0) category = sounds_[static_cast<std::size_t>(index(voice))].category;
+    Voice& v = eng.voices().voice(voice);
+    if (!writeTextFile(userPath(PresetKind::Sound, name), dumpPreset(v, name, category))) return PresetResult::WriteFailed;
+    slot(voice).name = name;
+    slot(voice).clean = dumpPreset(v);
     scan();
     return PresetResult::Ok;
 }
 
-PresetResult PresetStore::rename(const std::string& from, const std::string& to) {
+bool PresetStore::edited(AudioEngine& eng, int voice) const {
+    return !slot(voice).clean.empty() && dumpPreset(eng.voices().voice(voice)) != slot(voice).clean;
+}
+
+void PresetStore::recover(AudioEngine& eng, int voice) {
+    Slot& s = slot(voice);
+    if (s.replaced.name.empty()) return;
+    Voice& v = eng.voices().voice(voice);
+    const Snapshot back = s.replaced;
+    const Snapshot now = edited(eng, voice) ? Snapshot{s.name, dumpPreset(v)} : Snapshot{};
+    applyPreset(v, back.text);
+    s = {back.name, "changed", now};  // no preset looks like "changed", so the sound counts as edited until it is saved
+}
+
+// --- All voices --------------------------------------------------------------------------------
+
+PresetStore::Everything PresetStore::everything(AudioEngine& eng) const { return {setup_, dumpSetup(eng), slots_}; }
+
+/// Remember the voices before they are replaced together. When nothing changed since the last time, what is
+/// remembered already is worth more.
+void PresetStore::keepVoices(AudioEngine& eng) {
+    if (!cleanVoices_.empty() && dumpSetup(eng) != cleanVoices_) before_ = everything(eng);
+}
+
+void PresetStore::voicesReplaced(AudioEngine& eng) {
+    cleanVoices_ = dumpSetup(eng);
+    for (int i = 0; i < kMaxVoices; ++i) slot(i).clean = dumpPreset(eng.voices().voice(i));
+}
+
+PresetResult PresetStore::loadSetup(AudioEngine& eng, const std::string& name) {
+    const PresetEntry* e = find(PresetKind::Setup, name);
+    if (!e) return PresetResult::NotFound;
+    const auto text = readTextFile(e->path);
+    if (!text || !json::parse(*text, nullptr, false).is_object()) return PresetResult::Unreadable;
+    keepVoices(eng);
+    if (!applySetup(eng, *text)) return PresetResult::Unreadable;
+    const VoiceNames names = voiceNamesIn(*text, name);
+    slots_ = Slots{};
+    for (int i = 0; i < kMaxVoices; ++i) slot(i).name = names[static_cast<std::size_t>(i)];
+    setup_ = name;
+    voicesReplaced(eng);
+    eng.voices().setSelected(0);
+    return PresetResult::Ok;
+}
+
+PresetResult PresetStore::saveSetup(AudioEngine& eng, const std::string& name, bool replace) {
+    if (!validPresetName(name)) return PresetResult::BadName;
+    if (!replace && isOwn(PresetKind::Setup, name)) return PresetResult::AlreadyExists;
+    VoiceNames names;
+    for (std::size_t i = 0; i < names.size(); ++i) names[i] = slots_[i].name;
+    if (!writeTextFile(userPath(PresetKind::Setup, name), dumpSetup(eng, name, names))) return PresetResult::WriteFailed;
+    setup_ = name;
+    cleanVoices_ = dumpSetup(eng);
+    scan();
+    return PresetResult::Ok;
+}
+
+void PresetStore::clear(AudioEngine& eng) {
+    keepVoices(eng);
+    applyDefaults(eng);
+    eng.voices().setVoiceCount(1);
+    slots_ = Slots{};
+    setup_.clear();
+    voicesReplaced(eng);
+}
+
+void PresetStore::spreadForChords(AudioEngine& eng, int voice) {
+    keepVoices(eng);
+    VoiceManager& voices = eng.voices();
+    const Slot source = slot(voice);
+    for (int i = 0; i < kMaxVoices; ++i) {
+        if (i != voice) copySound(voices.voice(voice), voices.voice(i));
+        // Eight sequencers or arpeggiators would play the same part eight times.
+        voices.voice(i).seq().setParam(Sequencer::POn, 0.f);
+        slot(i).name = source.name;
+        voices.mixer().setVoiceLevelDb(i, voices.mixer().voiceLevelDb(voice));
+        voices.mixer().setVoicePan(i, voices.mixer().voicePan(voice));
+    }
+    voices.setVoiceCount(kMaxVoices);
+    voices.setRouting(Routing::RoundRobin);
+    voicesReplaced(eng);
+}
+
+void PresetStore::restoreVoices(AudioEngine& eng) {
+    if (!canRestoreVoices()) return;
+    const Everything back = before_;
+    before_ = everything(eng);
+    applySetup(eng, back.text);
+    slots_ = back.slots;
+    setup_ = back.setup;
+    cleanVoices_ = "changed";
+}
+
+// --- Files -------------------------------------------------------------------------------------
+
+PresetResult PresetStore::loadNamed(AudioEngine& eng, const std::string& name) {
+    return find(PresetKind::Sound, name) ? load(eng, 0, name) : loadSetup(eng, name);
+}
+
+PresetResult PresetStore::setCategory(const std::string& name, int category) {
+    const PresetEntry* e = find(PresetKind::Sound, name);
+    if (!e) return PresetResult::NotFound;
+    if (!e->own) return PresetResult::FactoryPreset;
+    const auto text = readTextFile(e->path);
+    json j = json::parse(text.value_or(""), nullptr, false);
+    if (!j.is_object()) return PresetResult::Unreadable;
+    j["category"] = kPresetCategories[static_cast<std::size_t>(std::clamp(category, 0, kOtherCategory))];
+    if (!writeTextFile(e->path, textOf(j))) return PresetResult::WriteFailed;
+    scan();
+    return PresetResult::Ok;
+}
+
+PresetResult PresetStore::rename(PresetKind kind, const std::string& from, const std::string& to) {
     if (!validPresetName(to)) return PresetResult::BadName;
-    if (find(from).empty()) return PresetResult::NotFound;
-    if (!isUserPreset(from)) return PresetResult::FactoryPreset;
+    const PresetEntry* e = find(kind, from);
+    if (!e) return PresetResult::NotFound;
+    if (!e->own) return PresetResult::FactoryPreset;
     if (from == to) return PresetResult::Ok;
-    if (isUserPreset(to)) return PresetResult::AlreadyExists;
+    if (isOwn(kind, to)) return PresetResult::AlreadyExists;
+    const fs::path target = e->path.parent_path() / (to + kExtension);
     std::error_code ec;
-    fs::rename(userPath(from), userPath(to), ec);
+    if (fs::exists(target, ec)) return PresetResult::AlreadyExists;
+    fs::rename(e->path, target, ec);
     if (ec) return PresetResult::WriteFailed;
-    if (current_ == from) current_ = to;
+    if (kind == PresetKind::Setup && setup_ == from) setup_ = to;
+    for (Slot& s : slots_)
+        if (kind == PresetKind::Sound && s.name == from) s.name = to;
     scan();
     return PresetResult::Ok;
 }
 
-PresetResult PresetStore::remove(const std::string& name) {
-    if (find(name).empty()) return PresetResult::NotFound;
-    if (!isUserPreset(name)) return PresetResult::FactoryPreset;
+PresetResult PresetStore::remove(PresetKind kind, const std::string& name) {
+    const PresetEntry* e = find(kind, name);
+    if (!e) return PresetResult::NotFound;
+    if (!e->own) return PresetResult::FactoryPreset;
     std::error_code ec;
-    fs::remove(userPath(name), ec);
+    fs::remove(e->path, ec);
     if (ec) return PresetResult::WriteFailed;
-    if (current_ == name && find(name).empty()) current_ = kInit;
     scan();
+    if (kind == PresetKind::Setup && setup_ == name && !find(kind, name)) setup_.clear();
     return PresetResult::Ok;
-}
-
-PresetResult PresetStore::step(AudioEngine& eng, int offset) {
-    const int n = static_cast<int>(names_.size());
-    const int i = ((index() + offset) % n + n) % n;
-    return load(eng, names_[static_cast<std::size_t>(i)]);
 }
 
 }  // namespace synth
