@@ -94,13 +94,14 @@ Arp / Sequencer ──► note + gate
 - **Voice count is a setting (1–8).** Voices live in a fixed array of 8, preallocated at startup; changing the count only turns voices on or off, never allocates. Inactive and silent voices cost nothing.
 - **Parallel voice rendering.** Voices share nothing until the final mixer, so each block they render in parallel:
   - A pool of worker threads (up to cores − 1, at most 7) is created at startup, never during playback, and runs at real-time priority where the system allows (`SCHED_FIFO` for the `audio` group). Between blocks they sleep on an atomic, so an idle synth uses no CPU.
-  - Each block, the audio thread publishes the block's work, workers claim voices with an atomic counter, render into their voice's own buffer, and the audio thread renders voices too, then waits on an atomic counter (spin briefly, then yield). No mutexes, condition variables or allocation in this path. The job number, item count and next item share one atomic word, so a worker that wakes up late can't take work from a job it doesn't know.
+  - Each block, the audio thread publishes the block's work, workers claim voices with an atomic counter, render into their voice's own buffer, and the audio thread renders voices too, then waits on an atomic counter (spin briefly, then sleep, so that a real-time audio thread can't keep the workers off the processor). No mutexes, condition variables or allocation in this path. The job number, item count and next item share one atomic word, so a worker that wakes up late can't take work from a job it doesn't know.
   - The final mixer sums the voice buffers on the audio thread after all voices finish.
   - Below a threshold (e.g. 2 active voices or small blocks), render on the audio thread alone, since waking workers costs more than it saves.
-  - In a plugin, the DAW may already run tracks on other cores, so the worker count is a setting there (default: half the cores).
+  - In a plugin, the DAW already runs tracks on other cores, so there the synth starts no threads of its own.
   - Each voice's output is identical whether rendered serially or in parallel (tested).
 - **Block processing, exact timing.** The audio callback asks for one block. Inside it, notes, sequencer steps and arpeggiator steps start on their exact sample. Live MIDI is played one block late, which keeps the time between notes exact.
-- **A silent voice sleeps.** It renders nothing until the next note, once its envelope and tails have ended.
+- **A silent voice sleeps.** It renders nothing until the next note, once its envelope and tails have ended. When it wakes, it takes over any settings that changed meanwhile at once.
+- **Nothing clicks when a setting changes.** Continuous values glide over about 5 ms, choices (wave, distortion mode, phaser stages) crossfade, and reverb sizes glide like tape. Tests change them in mid-note and measure the largest step.
 - **A fault stays small.** If a voice ever produces an invalid number, that block is silent and the voice starts afresh.
 - **Mono, then stereo.** Oscillator → noise → mixer → filters → amp run in **mono**. At the start of the effects chain the signal is copied to two channels, and every effect is stereo in, stereo out. Each voice therefore outputs **stereo**, and the final mixer pans and sums stereo voices.
 - **No allocation, locks or system calls in the audio callback.** Preallocate every buffer (delay lines, reverb) at startup for the largest buffer size and sample rate. The GUI and MIDI threads each send notes through their own single-producer, single-consumer lock-free ring buffer that the callback drains at the start of each block.
@@ -121,11 +122,11 @@ Ranges and defaults are decisions for v1; change them here if they don't sound r
 
 | Module | Parameters |
 |---|---|
-| MIDI input (shared) | Device: one, or all that are connected (default). Routing: by MIDI channel (default; channel N → voice N, and channels without a voice are ignored) or round robin. When a device disappears, its keys and pedal are let go. |
-| Voice manager | Voice count 1–8 (default 2). Round robin prefers a silent voice, then one that is only releasing, then takes the oldest note. Pitch bend, mod wheel and pedal then act on all voices. |
+| MIDI input (shared) | Device: one, or all that are connected (default). Routing: by MIDI channel (default; channel N → voice N, and channels without a voice are ignored) or round robin. When a device disappears, its keys and pedal are let go; the other devices play on undisturbed. A change of routing lets go of all keys, because their note-offs would go elsewhere. |
+| Voice manager | Voice count 1–8 (default 2). Round robin prefers a silent voice, then one that is only releasing, then one that only the pedal holds, then takes the oldest note. Pitch bend, mod wheel and pedal then act on all voices. Voices that are switched off keep following the controllers, so they are in tune when they come back. |
 | Sequencer (per voice) | On/off; 32 steps; per step: on, note (0–127), velocity (1–127), gate (10–100% of a step); length 1–32 steps; rate 1/4, 1/8, 1/16, 1/32 (+ triplets); direction: forward, reverse, ping-pong, random; swing 0–75%; patterns saved per voice, and can be copied between voices |
 | Arpeggiator (per voice) | On/off; pattern: up, down, up-down, random, as played; rate 1/4–1/32 (+ triplets); octaves 1–4; gate 10–100%; swing 0–75%; hold (latch) |
-| Clock (shared) | Tempo 40–240 BPM (standalone: internal, with play/stop; plugin: follows the host's tempo and transport). Sequencers and arps of all voices use it. Starting the transport goes back to step 1. Arpeggiators keep running on the beat while it is stopped. |
+| Clock (shared) | Tempo 40–240 BPM (standalone: internal, with play/stop; plugin: follows the host's tempo and transport). Sequencers and arps of all voices use it. Starting the transport goes back to step 1. The step a sequencer plays depends only on the place in the song, so sequencers that start at different times agree, and a plugin plays the right step wherever the host starts. Arpeggiators keep running on the beat while the transport is stopped, and a new chord starts from its first note. |
 
 **How note sources combine (per voice):**
 
@@ -148,7 +149,8 @@ Sequencer ───┘    (both merged)       or straight through
 | Pitch bend | ±0–12 semitones (default ±2) |
 | Mod wheel (CC1) | Scales LFO 1 depth from 0 to 100% of its setting (default: when no mod wheel has been seen, LFO 1 runs at full depth) |
 | Sustain pedal (CC64) | Holds released notes in the held-note set until the pedal lifts |
-| All notes off (CC123), All sound off (CC120) | Fade the voice out within 5 ms and clear its tails. The Panic button does this for all voices and stops the transport. |
+| All notes off (CC123), All sound off (CC120) | Fade the voice out within 5 ms and clear its tails. With routing by channel, only the voice on that channel. The Panic button does this for all voices and stops the transport. |
+| Reset all controllers (CC121) | Centers pitch bend, lifts the pedal, and gives LFO 1 its full depth back |
 | Aftertouch, other CCs | Ignored in v1 |
 
 ### Sound path (per voice, mono)
@@ -177,7 +179,7 @@ The voice is **mono from the oscillator to the amp**, and **stereo from the star
 | 5 | Chorus | Rate 0.1–5 Hz; depth 0–100% (up to ±10 ms around a 15 ms delay); mix 0–100% | L/R modulated 90° apart (widens) |
 | 6 | Flanger | Rate 0.05–5 Hz; depth 0–100% (up to 5 ms); feedback −95% to +95%; mix 0–100% | L/R 90° apart |
 | 7 | Phaser | Stages 4/8/12; rate 0.05–5 Hz; depth 0–100%; feedback 0–95%; mix 0–100% | L/R 90° apart |
-| 8 | Tremolo | Shape sine/square; rate 1–20 Hz (or tempo-synced 1/4–1/32); depth 0–100% | Same on both channels |
+| 8 | Tremolo | Shape sine/square; rate 1–20 Hz (or tempo-synced 1/32–1/1 with dotted and triplet; it then pulses on the beat); depth 0–100% | Same on both channels |
 | 9 | Delay | Time: free 1 ms–2 s, or synced 1/32–1/1 with dotted and triplet; feedback 0–95%; tone 500 Hz–20 kHz (one-pole low-pass in the feedback path); ping-pong on/off; mix 0–100% | Ping-pong alternates L/R |
 | 10 | Reverb | Type room/hall/plate (presets for size and diffusion); size 0–100%; decay 0.1–20 s; damping 0–100%; pre-delay 0–200 ms; mix 0–100%. Freeverb-style to start. | Stereo (decorrelated L/R) |
 
@@ -190,7 +192,7 @@ Bypassed effects cost no CPU. Delay and reverb tails keep ringing after the note
 | Voice output (display only) | Scope, spectrum and level meter of the selected voice, before the final mixer; no controls |
 | Final mixer | For each active voice: level −inf to +6 dB (default 0; −60 dB and below is silence) and pan L–R (equal power, −3 dB in the middle); master level −inf to +6 dB; a limiter on the master output that never lets the peak past 0.98 and leaves everything below it untouched (with a "limiting" light) |
 | Audio engine | Sample rate 44.1 or 48 kHz; buffer 64–1024 samples; shows latency (buffer ÷ rate); parallel rendering on or off; shows the share of the available time that rendering takes |
-| Presets | Previous/next, a dropdown list of all presets, Save, Save as (with a name), Rename, Delete, and Init. A preset stores the voice count, routing, tempo, all eight voices (sound, effects, arp and sequencer patterns) and the final mixer. Anything a file leaves out gets its default, so no preset depends on the one before. Factory presets are read-only; saving under the same name makes a user preset that takes its place until it is deleted. |
+| Presets | Previous/next, a dropdown list of all presets, Save, Save as (with a name), Rename, Delete, and Init. A preset stores the voice count, routing, tempo, all eight voices (sound, effects, arp and sequencer patterns) and the final mixer. Anything a file leaves out gets its default, so no preset depends on the one before. Factory presets are read-only; saving under the same name makes a user preset that takes its place until it is deleted. Save lights up while there are unsaved changes. Loading another preset keeps them, and More… brings them back. |
 
 ### Panel
 
@@ -259,7 +261,7 @@ Each phase ends with something you can run and hear. Don't start the next one un
 - One Voice with oscillator (sine, saw, square), ADSR envelope and amp.
 - **GUI shell:** Dear ImGui window (SDL2 + OpenGL 3) with the top bar (engine sample rate, buffer and latency; preset area as a placeholder), the shared MIDI bar, and the voice panel with the signal-flow area.
 - **Shared widgets:** knob (with value, unit and double-click reset), on/off switch, mode buttons, graph widget (drawing a curve from a function), module card with type color, and the signal and modulation arrows (ImGui draw list).
-- **Parameter binding:** knobs are generated from each module's `params`; changes go through the change queue to the audio thread.
+- **Parameter binding:** knobs are generated from each module's `params`; each change is one lock-free write that the audio thread picks up in its next block.
 - **Panels:** oscillator (with waveform graph), envelope (with ADSR graph), amp.
 - **Output scope and level meter,** fed from the audio thread through a ring buffer, so every later phase can be checked by eye as well as by ear.
 
@@ -295,7 +297,7 @@ Each phase ends with something you can run and hear. Don't start the next one un
 - Build in this order: distortion (shaping curve), EQ (frequency curve with band handles), delay (echo taps), reverb (decay tail), compressor (transfer curve), chorus, flanger, phaser (modulation waves), tremolo (volume pulse), bitcrusher (stepped wave).
 - Profile after each one with `perf`; keep a per-module CPU budget.
 - **Parallel voice rendering** (section 3): worker pool, atomic work claiming, serial fallback.
-- **GUI:** worker-thread setting and per-core CPU load display in the audio engine area.
+- **GUI:** a switch for spreading voices over several cores, and the engine's CPU load in the top bar.
 
 **Done when:** all ten work per voice, each with its card and graph; on the ThinkPad X1 (on battery too), 8 voices running all effects at a 256-sample buffer play for 10 minutes without dropouts; and parallel output matches serial output sample for sample. If that fails, optimize the slowest effect (often reverb), or share delay and reverb after the final mixer, and note the decision.
 
@@ -304,7 +306,7 @@ Each phase ends with something you can run and hear. Don't start the next one un
 - Arpeggiator per voice.
 - 32-step sequencer per voice with per-step note, velocity and gate.
 - Shared tempo clock that both use, and the note-source merging from section 4 (keyboard + sequencer → held notes → arp or mono logic), with Retrigger/Legato and glide.
-- **Panels:** arpeggiator card (patterns, rate, octaves, gate, swing, hold) and sequencer card in the voice panel. Every sequencer setting is a real control: on/off, play/stop, BPM, length, rate, direction, swing, pattern save/load, plus the step grid with note names and the step editor (on, note, velocity, gate). Trigger mode and glide sit with the envelope.
+- **Panels:** arpeggiator card (patterns, rate, octaves, gate, swing, hold) and sequencer card in the voice panel. Every sequencer setting is a real control: on/off, play/stop, BPM, length, rate, direction, swing, pattern copy, paste and clear, plus the step grid with note names and the step editor (on, note, velocity, gate). Trigger mode and glide sit with the envelope.
 
 **Done when:** the arp and sequencer stay in time with each other for several minutes, steps can be edited while playing, and switching patterns doesn't drop notes.
 
@@ -397,7 +399,7 @@ guix package -f guix.scm      # install it into your profile
 | Aliasing on saw/square | PolyBLEP oscillators |
 | Reverb or other effects too heavy with 2 × 10 effects | Profile per module; share delay/reverb after the final mixer if needed |
 | Missing Guix packages | Check early in Phase 1; vendor what Guix lacks; package anything else that's missing |
-| Waking worker threads adds jitter, causing dropouts at small buffers | Serial fallback below a threshold; spin-then-yield waits; real-time priority for workers; measure at 64–256 samples |
-| Laptop power saving or thermal throttling | Test on battery; recommend 256-sample buffers on the laptop; per-core load display shows headroom |
+| Waking worker threads adds jitter, causing dropouts at small buffers | Serial fallback below a threshold; spin-then-sleep waits; real-time priority for workers; measure at 64–256 samples |
+| Laptop power saving or thermal throttling | Test on battery; recommend 256-sample buffers on the laptop; the CPU load in the top bar shows headroom |
 | Plugin GUI misbehaves in some hosts (resizing, focus, high-DPI) | Keep the panel's code free of SDL so DPF can host it; test in several DAWs |
 | Package build breaks while the app still runs in `guix shell` | Build the package at the end of every phase, not just at the end |

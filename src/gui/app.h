@@ -47,6 +47,8 @@ struct PanelState {
     int editStep = 0;
     std::array<std::optional<SeqStep>, kSeqSteps> copiedSteps{};
     std::string nameBuffer;
+    bool edited = false;          // the sound has changes that aren't saved; looked up twice a second
+    double editedCheck = 0.0;
     std::string message;          // shown for a few seconds after something went wrong or was saved
     double messageUntil = 0.0;
     int octave = 4;               // of the computer keyboard's lower row

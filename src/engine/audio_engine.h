@@ -6,6 +6,8 @@
 #include "notes/clock.h"
 #include "voice/voice_manager.h"
 
+#include <array>
+
 namespace synth {
 
 /// @brief The whole instrument, without any audio, MIDI or window library.
@@ -16,7 +18,6 @@ namespace synth {
 class AudioEngine {
 public:
     static constexpr int kScopeCap = 8192;
-    static constexpr int kMaxEvents = 256;
 
     void prepare(float sampleRate, int blockSize);
     void reset();
@@ -27,8 +28,8 @@ public:
     void process(float* interleavedStereo, int frames, const MidiEvent* events, int eventCount,
                  double blockTime = 0.0);
 
-    void pushMidi(const MidiEvent& ev) { panelMidi_.push(ev); }
-    void pushDeviceMidi(const MidiEvent& ev) { deviceMidi_.push(ev); }
+    void pushMidi(const MidiEvent& ev) { if (matters(ev)) panelMidi_.push(ev); }
+    void pushDeviceMidi(const MidiEvent& ev) { if (matters(ev)) deviceMidi_.push(ev); }
     /// @brief Silence everything at the start of the next block, and stop the transport so that
     /// no sequencer starts up again. Any thread.
     void panic() {
@@ -55,12 +56,15 @@ public:
 private:
     void processChunk(float* out, int frames, const MidiEvent* events, int eventCount);
 
+    int collect(const MidiEvent* events, int eventCount, int frames, double blockTime);
+
     Context ctx_{};
     Clock clock_{};
     VoiceManager voices_{};
     RingBuffer<MidiEvent, 256> panelMidi_{};
     RingBuffer<MidiEvent, 1024> deviceMidi_{};
     RingBuffer<float, kScopeCap> scope_{};
+    std::array<MidiEvent, kMaxEvents> events_{};  // this block's messages in time order
     Shared<float> sampleRate_{48000.f};
     Shared<int> blockSize_{256};
     Shared<float> peak_{0.f};

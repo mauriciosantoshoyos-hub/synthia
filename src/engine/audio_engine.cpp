@@ -19,9 +19,6 @@ int liveOffset(double time, double blockTime, int frames, float sampleRate) {
     return static_cast<int>(std::clamp(static_cast<double>(frames) - early, 0.0, static_cast<double>(frames - 1)));
 }
 
-/// Data bytes only have seven bits; anything else is not a message we can act on.
-bool wellFormed(const MidiEvent& e) { return (e.status & 0x80) && e.data1 < 128 && e.data2 < 128; }
-
 }  // namespace
 
 void AudioEngine::prepare(float sampleRate, int blockSize) {
@@ -44,36 +41,48 @@ void AudioEngine::reset() {
     panic_ = false;
 }
 
+/// Gather this block's messages from the host, the panel and the MIDI devices into events_, in time order.
+/// Returns how many there are.
+int AudioEngine::collect(const MidiEvent* events, int eventCount, int frames, double blockTime) {
+    int n = 0;
+    const auto at = [&](int i) -> MidiEvent& { return events_[static_cast<std::size_t>(i)]; };
+    const auto add = [&](MidiEvent e, int offset) {
+        if (!matters(e)) return;
+        if (n == kMaxEvents) {
+            // Too much for one block. A wheel movement can go, but a lost note-off would leave a note hanging.
+            const auto last = std::find_if(events_.rbegin(), events_.rend(), [](const MidiEvent& x) { return x.isContinuous(); });
+            if (e.isContinuous() || last == events_.rend()) return;
+            std::move(last.base(), events_.end(), last.base() - 1);
+            --n;
+        }
+        e.sampleOffset = std::clamp(offset, 0, frames - 1);
+        if (e.isNoteOn()) lastNote_ = (e.channel() << 8) | e.data1;
+        // Insert in time order; events that share a moment keep their order.
+        int i = n++;
+        for (; i > 0 && at(i - 1).sampleOffset > e.sampleOffset; --i) at(i) = at(i - 1);
+        at(i) = e;
+    };
+    for (int i = 0; events && i < eventCount; ++i) add(events[i], events[i].sampleOffset);
+    MidiEvent e{};
+    while (n < kMaxEvents && panelMidi_.pop(e)) add(e, liveOffset(e.time, blockTime, frames, ctx_.sampleRate));
+    while (n < kMaxEvents && deviceMidi_.pop(e)) add(e, liveOffset(e.time, blockTime, frames, ctx_.sampleRate));
+    return n;
+}
+
 void AudioEngine::process(float* out, int frames, const MidiEvent* events, int eventCount, double blockTime) {
     if (!out || frames <= 0) return;
     const auto began = std::chrono::steady_clock::now();
     const ScopedNoDenormals noDenormals;
     if (panic_.exchange(false)) voices_.silenceAll();
 
-    std::array<MidiEvent, kMaxEvents> all{};
-    int n = 0;
-    const auto add = [&](MidiEvent e, int offset) {
-        if (n >= kMaxEvents || !wellFormed(e)) return;
-        e.sampleOffset = std::clamp(offset, 0, frames - 1);
-        if (e.isNoteOn()) lastNote_ = (e.channel() << 8) | e.data1;
-        // Insert in time order; events that share a moment keep their order.
-        int i = n++;
-        for (; i > 0 && all[static_cast<std::size_t>(i - 1)].sampleOffset > e.sampleOffset; --i)
-            all[static_cast<std::size_t>(i)] = all[static_cast<std::size_t>(i - 1)];
-        all[static_cast<std::size_t>(i)] = e;
-    };
-    for (int i = 0; events && i < eventCount; ++i) add(events[i], events[i].sampleOffset);
-    MidiEvent e{};
-    while (n < kMaxEvents && panelMidi_.pop(e)) add(e, liveOffset(e.time, blockTime, frames, ctx_.sampleRate));
-    while (n < kMaxEvents && deviceMidi_.pop(e)) add(e, liveOffset(e.time, blockTime, frames, ctx_.sampleRate));
-
+    const int n = collect(events, eventCount, frames, blockTime);
     int first = 0;
     for (int start = 0; start < frames; start += kMaxBlock) {
         const int size = std::min(kMaxBlock, frames - start);
         int last = first;
-        for (; last < n && all[static_cast<std::size_t>(last)].sampleOffset < start + size; ++last)
-            all[static_cast<std::size_t>(last)].sampleOffset -= start;
-        processChunk(out + start * 2, size, all.data() + first, last - first);
+        for (; last < n && events_[static_cast<std::size_t>(last)].sampleOffset < start + size; ++last)
+            events_[static_cast<std::size_t>(last)].sampleOffset -= start;
+        processChunk(out + start * 2, size, events_.data() + first, last - first);
         first = last;
     }
 

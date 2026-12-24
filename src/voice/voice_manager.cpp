@@ -7,7 +7,7 @@
 namespace synth {
 
 VoiceManager::VoiceManager() {
-    for (int v = 0; v < kMaxVoices; ++v) voice(v).noise().seed(22222u + 7919u * static_cast<uint32_t>(v));
+    for (int v = 0; v < kMaxVoices; ++v) voice(v).seed(22222u + 7919u * static_cast<uint32_t>(v));
     noteOf_.fill(-1);
 }
 
@@ -15,7 +15,7 @@ void VoiceManager::prepare(float sampleRate, int maxBlock) {
     for (Voice& v : voices_) v.prepare(sampleRate, maxBlock);
     mixer_.prepare(sampleRate);
     const int cores = static_cast<int>(std::thread::hardware_concurrency());
-    const int workers = std::clamp(cores - 1, 0, kMaxVoices - 1);
+    const int workers = std::clamp(cores - 1, 0, mostWorkers_);
     if (pool_.workers() != workers) pool_.start(workers);
     reset();
 }
@@ -28,6 +28,7 @@ void VoiceManager::reset() {
     age_.fill(0);
     clock_ = 0;
     liveCount_ = count_;
+    liveRouting_ = routing();
 }
 
 void VoiceManager::setVoiceCount(int n) {
@@ -41,16 +42,27 @@ void VoiceManager::silenceAll() {
 }
 
 void VoiceManager::send(int voice, const MidiEvent& e) {
+    if (voice >= liveCount_) {
+        // A switched-off voice plays no notes, but must know where the wheels and pedal are when it comes back.
+        if (!e.isNoteOn()) voices_[static_cast<std::size_t>(voice)].handleMidi(e);
+        return;
+    }
     Inbox& box = inbox_[static_cast<std::size_t>(voice)];
     if (box.count < kEventsPerVoice) box.events[static_cast<std::size_t>(box.count++)] = e;
 }
 
-/// Choose a voice for a new round-robin note: one that is silent, else one that is only releasing,
-/// else the one with the oldest note (spec: Voice manager).
+void VoiceManager::sendToAll(const MidiEvent& e) {
+    for (int v = 0; v < kMaxVoices; ++v) send(v, e);
+}
+
+/// Choose a voice for a new round-robin note: one that is silent, else one that is only releasing, else
+/// one that only the pedal holds, else one whose key is down. Among equals, the oldest note gives way
+/// (spec: Voice manager).
 int VoiceManager::pickVoice(int note) {
     const auto busyness = [&](int v) {
         const std::size_t k = static_cast<std::size_t>(v);
-        if (noteOf_[k] >= 0) return 2;
+        if (noteOf_[k] >= 0) return 3;
+        if (voices_[k].holding()) return 2;
         return voices_[k].active() ? 1 : 0;
     };
     int best = 0;
@@ -66,15 +78,11 @@ int VoiceManager::pickVoice(int note) {
 }
 
 void VoiceManager::route(const MidiEvent& e) {
-    if (e.isSilence()) {
-        for (int v = 0; v < liveCount_; ++v) send(v, e);
-        noteOf_.fill(-1);
+    if (liveRouting_ == Routing::ByChannel) {
+        if (e.channel() < kMaxVoices) send(e.channel(), e);
         return;
     }
-    if (routing() == Routing::ByChannel) {
-        if (e.channel() < liveCount_) send(e.channel(), e);
-        return;
-    }
+    if (e.isSilence()) noteOf_.fill(-1);
     if (e.isNoteOn()) {
         send(pickVoice(e.data1), e);
     } else if (e.isNoteOff()) {
@@ -84,13 +92,12 @@ void VoiceManager::route(const MidiEvent& e) {
             send(v, e);
         }
     } else {
-        for (int v = 0; v < liveCount_; ++v) send(v, e);  // bend, wheel and pedal act on the whole keyboard
+        sendToAll(e);  // bend, wheel and pedal act on the whole keyboard
     }
 }
 
-void VoiceManager::process(float* interleavedStereo, int frames, const Context& ctx, const MidiEvent* events,
-                           int eventCount) {
-    frames = std::min(frames, kMaxBlock);
+/// Act on a voice count or routing that changed since the last block.
+void VoiceManager::followSettings() {
     const int count = count_;
     // Voices that were just switched off fade out and keep rendering until they are quiet.
     for (int v = count; v < liveCount_; ++v) {
@@ -98,6 +105,18 @@ void VoiceManager::process(float* interleavedStereo, int frames, const Context& 
         noteOf_[static_cast<std::size_t>(v)] = -1;
     }
     liveCount_ = count;
+    if (routing() == liveRouting_) return;
+    // The note-off of a key that is down now would go to another voice, and its note would never end.
+    liveRouting_ = routing();
+    for (Voice& v : voices_) v.letGoOfKeyboard();
+    noteOf_.fill(-1);
+}
+
+void VoiceManager::process(float* interleavedStereo, int frames, const Context& ctx, const MidiEvent* events,
+                           int eventCount) {
+    frames = std::min(frames, kMaxBlock);
+    followSettings();
+    const int count = liveCount_;
 
     for (Inbox& b : inbox_) b.count = 0;
     for (int i = 0; i < eventCount; ++i) route(events[i]);

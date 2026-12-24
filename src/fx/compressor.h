@@ -25,7 +25,7 @@ protected:
 
 private:
     float env_ = 0.f;
-    Smoother makeup_{};
+    Smoother makeup_{}, threshold_{}, ratio_{}, knee_{};
 };
 
 /// @brief One normalized second-order filter section.
@@ -60,7 +60,7 @@ private:
         float z1 = 0, z2 = 0;
     };
     std::array<Smoother, 7> knobs_{};
-    EqBands bands_{};
+    EqBands bands_{};  // the filters at the end of the last 32 samples
     State state_[2][3]{};
 };
 

@@ -4,6 +4,9 @@
 #include "core/dsp.h"
 #include "core/shared.h"
 
+#include <algorithm>
+#include <cmath>
+
 namespace synth {
 
 /// @brief A block's place in musical time.
@@ -18,7 +21,14 @@ struct BeatSpan {
 /// Any thread may set the tempo and transport. Only the audio thread calls advance() and syncTo().
 class Clock {
 public:
-    void setBpm(float b) { bpm_ = clampf(b, 40.f, 240.f); }
+    /// @brief Set the tempo. Anything that isn't a number is ignored.
+    void setBpm(float b) {
+        if (std::isfinite(b)) bpm_ = clampf(b, 40.f, 240.f);
+    }
+    /// @brief Follow a plugin host's tempo, which may lie outside the panel's own range.
+    void setHostBpm(double b) {
+        if (std::isfinite(b)) bpm_ = static_cast<float>(std::clamp(b, 5.0, 999.0));
+    }
     float bpm() const { return bpm_; }
     void setPlaying(bool p) { playing_ = p; }
     bool playing() const { return playing_; }
@@ -26,10 +36,14 @@ public:
     void reset() {
         beat_ = 0.0;
         wasPlaying_ = false;
+        synced_ = false;
     }
 
     /// @brief Follow a plugin host: the next block starts at `beat` quarter notes.
+    ///
+    /// Positions that no song can have are ignored. Counting steps up to them would never end.
     void syncTo(double beat) {
+        if (!(std::fabs(beat) < 1.0e8)) return;
         beat_ = beat;
         synced_ = true;
     }

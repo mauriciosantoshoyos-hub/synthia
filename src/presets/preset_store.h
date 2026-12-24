@@ -52,12 +52,25 @@ public:
     /// @brief Load the preset `offset` places further on, wrapping around.
     PresetResult step(AudioEngine& eng, int offset);
 
+    /// @brief Report whether the sound differs from the preset as it was loaded or saved.
+    bool edited(AudioEngine& eng) const;
+    /// Name of the preset whose unsaved changes were replaced by loading another one, or empty.
+    const std::string& recoverable() const { return replaced_.name; }
+    /// @brief Bring those changes back. Unsaved changes made since then trade places with them.
+    void recover(AudioEngine& eng);
+
 private:
+    struct Snapshot {
+        std::string name;
+        std::string text;
+    };
     std::filesystem::path userPath(const std::string& name) const;
     std::filesystem::path find(const std::string& name) const;
     std::filesystem::path factoryDir_, userDir_;
     std::vector<std::string> names_;
     std::string current_ = "Init";
+    std::string clean_;    // the sound as loaded or saved; empty before the first load
+    Snapshot replaced_{};
 };
 
 }  // namespace synth

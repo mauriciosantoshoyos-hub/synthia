@@ -88,6 +88,7 @@ install(TARGETS synth-render RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 enable_testing()
 add_executable(synth_tests
   tests/allocation_trap.cpp
+  tests/test_audit.cpp
   tests/test_effects.cpp
   tests/test_engine.cpp
   tests/test_gui.cpp

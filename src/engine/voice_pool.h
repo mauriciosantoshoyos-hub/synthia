@@ -53,9 +53,12 @@ public:
         wake_.fetch_add(1, std::memory_order_release);
         wake_.notify_all();
         takeItems();
-        // Whatever is left is already being rendered elsewhere, so the wait is short.
-        for (int spins = 0; remaining_.load(std::memory_order_acquire) > 0; ++spins)
-            if (spins > 200) std::this_thread::yield();
+        // Whatever is left is already being rendered elsewhere, so the wait is short. After a moment of
+        // spinning, sleep: a real-time thread that only yields never lets an ordinary worker finish when
+        // both share a core.
+        int left = remaining_.load(std::memory_order_acquire);
+        for (int spins = 0; left > 0; left = remaining_.load(std::memory_order_acquire))
+            if (++spins > 200) remaining_.wait(left, std::memory_order_acquire);
     }
 
 private:
@@ -67,7 +70,7 @@ private:
             // The claim succeeded, so this job can't end before the fetch_sub below: both reads are current.
             const auto call = call_.load(std::memory_order_relaxed);
             call(target_.load(std::memory_order_relaxed), static_cast<int>(t & 0xFFFF));
-            remaining_.fetch_sub(1, std::memory_order_acq_rel);
+            if (remaining_.fetch_sub(1, std::memory_order_acq_rel) == 1) remaining_.notify_one();
             t = ticket_.load(std::memory_order_acquire);
         }
     }

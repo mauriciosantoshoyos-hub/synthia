@@ -39,6 +39,7 @@ private:
     float glideStep_ = 0.f;   // semitones per sample
     float bend_ = 0.f;
     float phase_ = 0.f;
+    ChoiceFade wave_{};
     Smoother tune_{};         // octave + fine + bend, in semitones
     const float* pitchMod_ = nullptr;
     int pitchModN_ = 0;

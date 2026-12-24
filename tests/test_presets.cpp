@@ -111,6 +111,34 @@ TEST_CASE("the preset store protects factory presets and the user's own") {
     CHECK(s.current() == "Lead");
 }
 
+TEST_CASE("unsaved changes survive loading another preset") {
+    const TempDir user("recover");
+    PresetStore s(SYNTH_PRESET_DIR, user.path());
+    auto e = makeEngine();
+    REQUIRE(s.load(*e, "Pluck") == PresetResult::Ok);
+    CHECK_FALSE(s.edited(*e));
+    e->voices().voice(0).filters().setParam(FilterBank::PLpCut, 777.f);
+    CHECK(s.edited(*e));
+    REQUIRE(s.step(*e, 1) == PresetResult::Ok);
+    REQUIRE(s.step(*e, 1) == PresetResult::Ok);  // looking further doesn't replace what can come back
+    CHECK_FALSE(s.edited(*e));
+    CHECK(s.recoverable() == "Pluck");
+    s.recover(*e);
+    CHECK(s.current() == "Pluck");
+    CHECK(e->voices().voice(0).filters().param(FilterBank::PLpCut) == 777.f);
+    CHECK(s.edited(*e));
+    CHECK(s.recoverable().empty());
+    REQUIRE(s.save(*e, "Mine", false) == PresetResult::Ok);
+    CHECK_FALSE(s.edited(*e));
+}
+
+TEST_CASE("presets are listed without regard to case, and unusable files are left out") {
+    const TempDir user("sorting");
+    for (const char* name : {"zebra", "Yak", "apple", ".hidden", " space"})
+        REQUIRE(writeTextFile(user.path() / (std::string(name) + ".json"), "{}"));
+    CHECK(PresetStore("/nonexistent", user.path()).names() == std::vector<std::string>{"apple", "Init", "Yak", "zebra"});
+}
+
 TEST_CASE("plugin parameters are fixed, unique and have real ranges") {
     auto e = makeEngine();
     e->voices().setVoiceCount(1);

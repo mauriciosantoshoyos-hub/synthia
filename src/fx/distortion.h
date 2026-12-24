@@ -46,10 +46,11 @@ private:
     struct Channel {
         Oversampler2x os{};
         DelayLine dry{};
-        float tone = 0.f, dcIn = 0.f, dcOut = 0.f;
+        float lowpass = 0.f, dcIn = 0.f, dcOut = 0.f;
     };
     Channel ch_[2];
-    Smoother drive_{}, mix_{};
+    Smoother drive_{}, tone_{}, mix_{};
+    ChoiceFade mode_{};
 };
 
 class BitcrusherFx final : public Effect {

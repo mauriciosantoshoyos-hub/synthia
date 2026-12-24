@@ -40,10 +40,10 @@ void Voice::prepare(float sampleRate, int maxBlock) {
     reset();
 }
 
-/// Clear oscillators, filters, envelopes and effects, but keep held notes and controller positions.
+/// Clear oscillators, filters, envelopes and effects, but keep held notes, controller positions and the
+/// free-running LFOs.
 void Voice::resetSound() {
-    for (Module* m : std::initializer_list<Module*>{&osc_, &noise_, &mix_, &filters_, &env_, &amp_, &lfo1_, &lfo2_})
-        m->reset();
+    for (Module* m : std::initializer_list<Module*>{&osc_, &noise_, &mix_, &filters_, &env_, &amp_}) m->reset();
     for (Effect* fx : effects()) fx->reset();
     for (Smoother* s : {&pitchDepth_, &cutoffDepth_, &volumeDepth_, &volumeMod_}) s->reset();
     awake_ = false;
@@ -53,9 +53,14 @@ void Voice::resetSound() {
 
 void Voice::reset() {
     resetSound();
+    lfo1_.reset();
+    lfo2_.reset();
     held_ = HeldNotes{};
     seqTrack_ = StepTrack{};
     arpTrack_ = StepTrack{};
+    seqTrack_.random = seed_;
+    arpTrack_.random = nextRandom(seed_);
+    expectedBeat_ = kTied;
     seqRunning_ = false;
     seq_.setPosition(-1);
     arpWasOn_ = arp_.on();
@@ -77,8 +82,28 @@ void Voice::silence() {
     if (awake_ && fadeLeft_ == 0) fadeLeft_ = fadeLength_;
 }
 
+void Voice::seed(uint32_t s) {
+    seed_ = s;
+    noise_.seed(s);
+    seqTrack_.random = s;
+    arpTrack_.random = nextRandom(s);
+}
+
+void Voice::centerControllers() {
+    pitchBend_ = 0.f;
+    modWheel_ = 1.f;
+    pedalDown_ = false;
+}
+
+void Voice::letGoOfKeyboard() {
+    centerControllers();
+    setHeld(withoutReasons(held_, kHeldByKey | kHeldByPedal | kHeldByLatch));
+}
+
 void Voice::startNote(int note, int velocity, bool overlapping) {
-    if (fadeLeft_ > 0) resetSound();  // a panic fade must not swallow a new note
+    // A panic fade must not swallow a new note. And a voice that slept takes over settings that changed
+    // meanwhile at once: gliding there from the old sound would color the start of the note.
+    if (fadeLeft_ > 0 || !awake_) resetSound();
     const bool slide = overlapping && notes_.flag(NoteSettings::PTrigger) && env_.active();
     osc_.setNote(static_cast<float>(note), slide ? notes_.param(NoteSettings::PGlide) : 0.f);
     amp_.setVelocity(static_cast<float>(velocity) / 127.f, !env_.active());
@@ -98,7 +123,10 @@ void Voice::keyDown(uint8_t note, uint8_t velocity) {
     const bool latch = arp_.on() && arp_.flag(Arpeggiator::PHold);
     HeldNotes now = held_;
     // With Hold on, the first key of a new chord replaces the chord that was latched.
-    if (latch && !anyHeldBy(now, kHeldByKey)) now = withoutReasons(now, kHeldByLatch);
+    if (latch && !anyHeldBy(now, kHeldByKey)) {
+        now = withoutReasons(now, kHeldByLatch);
+        arpTrack_.count = 0;
+    }
     now = withNote(now, note, velocity, static_cast<uint8_t>(kHeldByKey | (latch ? kHeldByLatch : 0)));
     held_ = now;
     if (!arp_.on()) startNote(note, velocity, sounding_ >= 0);
@@ -133,6 +161,9 @@ void Voice::handleMidi(const MidiEvent& ev) {
     } else if (ev.isControl(64)) {
         pedalDown_ = ev.data2 >= 64;
         if (!pedalDown_) setHeld(withoutReasons(held_, kHeldByPedal));
+    } else if (ev.isControl(121)) {  // reset all controllers: DAWs send it when playback stops
+        centerControllers();
+        setHeld(withoutReasons(held_, kHeldByPedal));
     } else if (ev.isSilence()) {
         silence();
     }
@@ -162,11 +193,30 @@ void Voice::stopSequencer() {
     }
 }
 
+/// Keep the step tracks on the beat grid. While the song simply goes on, each track counts on by itself:
+/// hosts round the position they report, and starting over from it could play a step twice or skip one.
+void Voice::followBeat(const Context& ctx, int frames) {
+    constexpr double kRounding = 0.01;  // quarter notes; 5 ms at 120 BPM
+    const bool jumped = ctx.restarted || !(std::fabs(ctx.beatStart - expectedBeat_) <= kRounding);
+    expectedBeat_ = ctx.beatStart + ctx.beatsPerSample * frames;
+    const auto follow = [&](StepTrack& t, bool on, double length, double swing) {
+        if (jumped) t.offBeat = ctx.beatStart;  // the note's end was meant for another place in the song
+        const bool goesOn = !jumped && t.counting && t.length == length && t.swing == swing;
+        t.counting = on;
+        if (goesOn) return;
+        t.length = length;
+        t.swing = swing;
+        t.next = firstGridStep(ctx.beatStart, length, swing);
+    };
+    follow(seqTrack_, seqRunning_, kStepRateBeats[seq_.choice(Sequencer::PRate)], static_cast<double>(seq_.param(Sequencer::PSwing)));
+    follow(arpTrack_, arpWasOn_, kStepRateBeats[arp_.choice(Arpeggiator::PRate)], static_cast<double>(arp_.param(Arpeggiator::PSwing)));
+}
+
 /// Play one sequencer step. The sequencer "holds" its note like a second pair of hands.
-void Voice::stepSequencer(double beat) {
-    const double length = kStepRateBeats[seq_.choice(Sequencer::PRate)];
+void Voice::stepSequencer() {
+    const double beat = gridBeat(seqTrack_.next, seqTrack_.length, seqTrack_.swing);
     seqTrack_.random = nextRandom(seqTrack_.random);
-    const int position = seqPosition(seq_.direction(), seqTrack_.count++, seq_.length(), seqTrack_.random);
+    const int position = seqPosition(seq_.direction(), seqTrack_.next++, seq_.length(), seqTrack_.random);
     seq_.setPosition(position);
     const SeqStep s = seq_.step(position);
     const int previous = seqTrack_.note;
@@ -176,19 +226,18 @@ void Voice::stepSequencer(double beat) {
         if (previous == s.note) held_ = withoutReasons(held_, kHeldBySequencer, previous);
         held_ = withNote(held_, s.note, s.vel, kHeldBySequencer);
         seqTrack_.note = s.note;
-        seqTrack_.offBeat = s.gate >= 0.999f ? -1.0 : beat + static_cast<double>(s.gate) * length;
+        seqTrack_.offBeat = s.gate >= 0.999f ? kTied : beat + static_cast<double>(s.gate) * seqTrack_.length;
         if (!arp_.on()) startNote(s.note, s.vel, sounding_ >= 0);
     }
     if (previous >= 0 && !(s.on && previous == s.note)) setHeld(withoutReasons(held_, kHeldBySequencer, previous));
 }
 
 void Voice::stepArpeggiator(double beat) {
-    const double length = kStepRateBeats[arp_.choice(Arpeggiator::PRate)];
     arpTrack_.random = nextRandom(arpTrack_.random);
     const HeldNote n = arpNote(held_, arp_.pattern(), arp_.choice(Arpeggiator::POctaves), arpTrack_.count++,
                                arpTrack_.random);
     const float gate = arp_.param(Arpeggiator::PGate);
-    arpTrack_.offBeat = gate >= 0.999f ? -1.0 : beat + static_cast<double>(gate) * length;
+    arpTrack_.offBeat = gate >= 0.999f ? kTied : beat + static_cast<double>(gate) * arpTrack_.length;
     arpTrack_.note = n.note;
     startNote(n.note, n.velocity, sounding_ >= 0);
 }
@@ -199,41 +248,30 @@ void Voice::process(float* left, float* right, int frames, const Context& ctx, c
     if (!left || !right || frames <= 0) return;
     followSettings();
 
-    const double seqLength = kStepRateBeats[seq_.choice(Sequencer::PRate)];
-    const double seqSwing = seq_.param(Sequencer::PSwing);
-    const double arpLength = kStepRateBeats[arp_.choice(Arpeggiator::PRate)];
-    const double arpSwing = arp_.param(Arpeggiator::PSwing);
-
     if (seqRunning_ && (!ctx.playing || !seq_.on() || ctx.restarted)) stopSequencer();
-    if (!seqRunning_ && ctx.playing && seq_.on()) {
-        seqRunning_ = true;
-        seqTrack_.count = 0;
-    }
-    // After the beat jumps (transport start, or a plugin host seeking), a note must not wait for its old end.
-    if (seqTrack_.offBeat > ctx.beatStart + 2.0) seqTrack_.offBeat = ctx.beatStart;
-    if (arpTrack_.offBeat > ctx.beatStart + 2.0) arpTrack_.offBeat = ctx.beatStart;
-    seqTrack_.next = firstGridStep(ctx.beatStart, seqLength, seqSwing);
-    arpTrack_.next = firstGridStep(ctx.beatStart, arpLength, arpSwing);
+    seqRunning_ = ctx.playing && seq_.on();
+    followBeat(ctx, frames);
+    const auto nextBeat = [](const StepTrack& t) { return gridBeat(t.next, t.length, t.swing); };
 
     int pos = 0, ev = 0;
     while (pos < frames) {
         // Everything due now, in the order a player would do it: let go, then press, then arpeggiate.
         const auto due = [&](double beat) { return offsetOf(beat, ctx, frames) <= pos; };
-        if (seqTrack_.note >= 0 && seqTrack_.offBeat >= 0.0 && due(seqTrack_.offBeat)) {
+        if (seqTrack_.note >= 0 && due(seqTrack_.offBeat)) {
             const int note = seqTrack_.note;
             seqTrack_.note = -1;
             setHeld(withoutReasons(held_, kHeldBySequencer, note));
         }
-        if (arpTrack_.note >= 0 && arpTrack_.offBeat >= 0.0 && due(arpTrack_.offBeat)) {
+        if (arpTrack_.note >= 0 && due(arpTrack_.offBeat)) {
             arpTrack_.note = -1;
             stopNote();
         }
         while (ev < eventCount && events[ev].sampleOffset <= pos) handleMidi(events[ev++]);
-        while (seqRunning_ && due(gridBeat(seqTrack_.next, seqLength, seqSwing)))
-            stepSequencer(gridBeat(seqTrack_.next++, seqLength, seqSwing));
-        while (due(gridBeat(arpTrack_.next, arpLength, arpSwing))) {
-            const double beat = gridBeat(arpTrack_.next++, arpLength, arpSwing);
-            if (arp_.on() && !held_.empty()) stepArpeggiator(beat);
+        while (seqRunning_ && due(nextBeat(seqTrack_))) stepSequencer();
+        while (arpWasOn_ && due(nextBeat(arpTrack_))) {
+            const double beat = nextBeat(arpTrack_);
+            ++arpTrack_.next;
+            if (!held_.empty()) stepArpeggiator(beat);
         }
 
         int end = frames;
@@ -241,12 +279,14 @@ void Voice::process(float* left, float* right, int frames, const Context& ctx, c
             if (offset > pos) end = std::min(end, offset);
         };
         if (ev < eventCount) stopAt(events[ev].sampleOffset);
-        if (seqTrack_.note >= 0 && seqTrack_.offBeat >= 0.0) stopAt(offsetOf(seqTrack_.offBeat, ctx, frames));
-        if (arpTrack_.note >= 0 && arpTrack_.offBeat >= 0.0) stopAt(offsetOf(arpTrack_.offBeat, ctx, frames));
-        if (seqRunning_) stopAt(offsetOf(gridBeat(seqTrack_.next, seqLength, seqSwing), ctx, frames));
-        if (arp_.on()) stopAt(offsetOf(gridBeat(arpTrack_.next, arpLength, arpSwing), ctx, frames));
+        if (seqTrack_.note >= 0) stopAt(offsetOf(seqTrack_.offBeat, ctx, frames));
+        if (arpTrack_.note >= 0) stopAt(offsetOf(arpTrack_.offBeat, ctx, frames));
+        if (seqRunning_) stopAt(offsetOf(nextBeat(seqTrack_), ctx, frames));
+        if (arpWasOn_) stopAt(offsetOf(nextBeat(arpTrack_), ctx, frames));
 
-        render(left + pos, right + pos, end - pos, ctx);
+        Context part = ctx;
+        part.beatStart = ctx.beatStart + ctx.beatsPerSample * pos;
+        render(left + pos, right + pos, end - pos, part);
         pos = end;
     }
 

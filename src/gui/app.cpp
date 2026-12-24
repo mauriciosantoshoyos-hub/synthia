@@ -27,6 +27,16 @@ bool report(PanelState& state, PresetResult r, const std::string& success = {}) 
     return r == PresetResult::Ok;
 }
 
+/// Load a preset through `load`. Nothing is lost if the old sound had unsaved changes.
+template <typename Fn>
+void changePreset(PanelState& state, AudioEngine& engine, PresetStore& presets, Fn load) {
+    const std::string before = presets.current();
+    const bool edited = presets.edited(engine);
+    const bool ok = report(state, load());
+    if (ok && edited) say(state, "Your changes to \u201C" + before + "\u201D weren't saved. \u201CMore\u2026\u201D brings them back.", 10.0);
+    state.editedCheck = 0.0;
+}
+
 // --- Playing from the computer keyboard and the mouse -----------------------------------------
 
 struct TypingKey {
@@ -191,7 +201,13 @@ void savePopup(const Style& s, PanelState& state, AudioEngine& engine, PresetSto
 void managePopup(const Style& s, PanelState& state, AudioEngine& engine, PresetStore& presets) {
     if (!ImGui::BeginPopup("Manage")) return;
     const std::string current = presets.current();
-    if (ImGui::MenuItem("Start from scratch (Init)")) report(state, presets.load(engine, "Init"));
+    if (ImGui::MenuItem("Start from scratch (Init)"))
+        changePreset(state, engine, presets, [&] { return presets.load(engine, "Init"); });
+    if (!presets.recoverable().empty() &&
+        ImGui::MenuItem(("Bring back your changes to \u201C" + presets.recoverable() + "\u201D").c_str())) {
+        presets.recover(engine);
+        state.editedCheck = 0.0;
+    }
     ImGui::Separator();
     if (presets.isUserPreset(current)) {
         ImGui::TextUnformatted("Rename");
@@ -214,16 +230,18 @@ void managePopup(const Style& s, PanelState& state, AudioEngine& engine, PresetS
 
 void drawPresets(const Style& s, PanelState& state, AudioEngine& engine, PresetStore& presets) {
     const ImVec2 square(em::kRow * s.px, em::kRow * s.px);
-    if (ui::button(s, "‹", false, square)) report(state, presets.step(engine, -1));
+    if (ui::button(s, "‹", false, square))
+        changePreset(state, engine, presets, [&] { return presets.step(engine, -1); });
     ui::hint("Previous preset");
     ImGui::SameLine(0, 0.2f * s.px);
     const int picked = ui::pick("##preset", presets.names(), presets.index(), 13 * s.px);
     if (picked >= 0) {
         const std::string name = presets.names()[static_cast<std::size_t>(picked)];
-        report(state, presets.load(engine, name));
+        changePreset(state, engine, presets, [&] { return presets.load(engine, name); });
     }
     ImGui::SameLine(0, 0.2f * s.px);
-    if (ui::button(s, "›", false, square)) report(state, presets.step(engine, 1));
+    if (ui::button(s, "›", false, square))
+        changePreset(state, engine, presets, [&] { return presets.step(engine, 1); });
     ui::hint("Next preset");
 
     ui::flow(ui::buttonWidth("Save"));
@@ -232,11 +250,17 @@ void drawPresets(const Style& s, PanelState& state, AudioEngine& engine, PresetS
         state.nameBuffer = presets.current() == "Init" ? "" : presets.current();
         ImGui::OpenPopup("Save as");
     };
-    if (ui::button(s, "Save")) {
+    if (ImGui::GetTime() >= state.editedCheck) {
+        state.edited = presets.edited(engine);
+        state.editedCheck = ImGui::GetTime() + 0.5;
+    }
+    if (ui::button(s, "Save", state.edited)) {
+        state.editedCheck = 0.0;
         if (own) report(state, presets.save(engine, presets.current(), true), "Saved \u201C" + presets.current() + "\u201D.");
         else askName();
     }
-    ui::hint(own ? "Save over this preset." : "Save as a preset of your own.");
+    ui::hint(std::string(state.edited ? "There are changes that aren't saved. " : "") +
+             (own ? "Save over this preset." : "Save as a preset of your own."));
     ui::flow(ui::buttonWidth("Save as…"));
     if (ui::button(s, "Save as…")) askName();
     ui::flow(ui::buttonWidth("More…"));
@@ -392,9 +416,7 @@ void drawStatus(const Style& s, const PanelState& state, AudioEngine& engine, co
         color = s.theme.accent;
     } else {
         const int note = engine.lastNote();
-        char buf[96];
-        std::snprintf(buf, sizeof buf, "%s  ·  CPU %.0f%%", host.audioStatus.c_str(), static_cast<double>(engine.load() * 100.f));
-        text = buf;
+        text = host.audioStatus + "  ·  CPU " + std::to_string(std::lround(engine.load() * 100.f)) + "%";
         if (note >= 0) text += "  ·  " + noteName(note & 127) + " on channel " + std::to_string((note >> 8) + 1);
     }
     const float width = std::min(ImGui::CalcTextSize(text.c_str()).x, ImGui::GetContentRegionAvail().x);

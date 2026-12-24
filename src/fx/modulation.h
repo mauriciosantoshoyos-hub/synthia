@@ -56,6 +56,7 @@ private:
     };
     Channel ch_[2]{};
     Smoother depth_{}, feedback_{}, mix_{};
+    ChoiceFade stages_{};
     float phase_ = 0.f;
 };
 

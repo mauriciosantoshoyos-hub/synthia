@@ -100,6 +100,8 @@ DistortionFx::DistortionFx() : Effect(kDistParams) {}
 void DistortionFx::allocate(int /*maxBlock*/) {
     for (Channel& c : ch_) c.dry.allocate(Oversampler2x::kDelay + 1);
     drive_.prepare(sr_);
+    tone_.prepare(sr_);
+    mode_.prepare(sr_);
     mix_.prepare(sr_);
 }
 
@@ -107,34 +109,44 @@ void DistortionFx::clear() {
     for (Channel& c : ch_) {
         c.os.reset();
         c.dry.clear();
-        c.tone = c.dcIn = c.dcOut = 0.f;
+        c.lowpass = c.dcIn = c.dcOut = 0.f;
     }
     drive_.reset();
+    tone_.reset();
+    mode_.reset();
     mix_.reset();
 }
 
 void DistortionFx::render(float* l, float* r, int n, const Context&) {
-    const int mode = choice(PMode);
-    const float tone = 1.f - std::exp(-kTwoPi * param(PTone) / sr_);
+    mode_.set(choice(PMode));
+    tone_.set(1.f - std::exp(-kTwoPi * param(PTone) / sr_));
     const float dc = 1.f - kTwoPi * 10.f / sr_;
     drive_.set(driveGain(param(PDrive)));
     mix_.set(param(PMix));
     float* io[2] = {l, r};
+    float comp = 0.f, compFor = -1.f;  // costly, so worked out only when the drive moves
     for (int i = 0; i < n; ++i) {
-        const float gain = drive_.next();
-        const float comp = compensation(mode, gain);
+        const float gain = drive_.next(), tone = tone_.next();
         const float mix = mix_.next();
+        if (gain != compFor) comp = compensation(mode_.now, compFor = gain);
+        const bool fading = mode_.fading();
+        const float oldComp = fading ? compensation(mode_.before, gain) : 0.f;
+        const float fade = fading ? mode_.next() : 1.f;
+        const auto curve = [&](float v) {
+            const float y = shape(v * gain, mode_.now) * comp;
+            return fading ? lerp(shape(v * gain, mode_.before) * oldComp, y, fade) : y;
+        };
         for (int c = 0; c < 2; ++c) {
             Channel& s = ch_[c];
             const float x = io[c][i];
             const auto two = s.os.up(x);
-            const float wet = s.os.down(shape(two[0] * gain, mode), shape(two[1] * gain, mode)) * comp;
+            const float wet = s.os.down(curve(two[0]), curve(two[1]));
             s.dcOut = wet - s.dcIn + dc * s.dcOut;  // fuzz is lopsided and would leave an offset
             s.dcIn = wet;
-            s.tone += tone * (s.dcOut - s.tone);
+            s.lowpass += tone * (s.dcOut - s.lowpass);
             // Oversampling delays the wet path. Delaying the dry path too keeps the mix from hollowing out.
             s.dry.push(x);
-            io[c][i] = lerp(s.dry.read(static_cast<float>(Oversampler2x::kDelay + 1)), s.tone, mix);
+            io[c][i] = lerp(s.dry.read(static_cast<float>(Oversampler2x::kDelay + 1)), s.lowpass, mix);
         }
     }
 }

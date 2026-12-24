@@ -8,8 +8,6 @@
 namespace synth {
 
 constexpr int kMaxVoices = 8;
-/// Mixer levels at or below this count as minus infinity.
-constexpr float kSilentDb = -60.f;
 constexpr float kMaxMixDb = 6.f;
 
 /// @brief Turn a mixer level into a gain, treating kSilentDb and below as silence.

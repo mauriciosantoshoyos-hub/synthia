@@ -5,9 +5,11 @@
 
 #include <atomic>
 #include <bitset>
+#include <compare>
 #include <functional>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -30,6 +32,30 @@ private:
     std::bitset<16 * 128> keys_{};
     std::bitset<16> pedals_{};
 };
+
+/// @brief A port's address in the ALSA sequencer.
+struct MidiPort {
+    int client = 0;
+    int port = 0;
+    auto operator<=>(const MidiPort&) const = default;
+};
+struct MidiSource {
+    MidiPort address;
+    std::string name;
+};
+
+/// @brief What to change so that exactly the wanted ports are connected.
+struct ConnectionPlan {
+    std::vector<MidiPort> drop;
+    std::vector<MidiPort> add;
+};
+/// @brief Compare the connections with the ports that exist now.
+///
+/// Connections that are still right are left out, so playing one keyboard isn't interrupted when an
+/// unrelated program or device comes or goes.
+/// @param wanted Name of the only device to listen to, or empty for all of them.
+ConnectionPlan planConnections(const std::set<MidiPort>& connected, const std::vector<MidiSource>& sources,
+                               const std::string& wanted);
 
 /// @brief Reads MIDI keyboards through the ALSA sequencer on its own thread.
 ///

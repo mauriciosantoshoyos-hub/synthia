@@ -3,6 +3,7 @@
 
 #include "notes/rates.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace synth {
@@ -91,7 +92,7 @@ void FlangerFx::render(float* l, float* r, int n, const Context&) {
     for (int i = 0; i < n; ++i) {
         const float depth = depth_.next(), fb = feedback_.next(), mix = mix_.next();
         for (int c = 0; c < 2; ++c) {
-            const float wet = line_[c].read(2.f + depth * (0.5f + 0.5f * sweep(phase_, c)));
+            const float wet = line_[c].readHeld(2.f + depth * (0.5f + 0.5f * sweep(phase_, c)));
             line_[c].push(io[c][i] + wet * fb);
             io[c][i] = lerp(io[c][i], wet, mix);
         }
@@ -104,15 +105,22 @@ void PhaserFx::allocate(int /*maxBlock*/) {
     depth_.prepare(sr_, 20.f);
     feedback_.prepare(sr_);
     mix_.prepare(sr_);
+    stages_.prepare(sr_);
 }
 void PhaserFx::clear() {
     for (Channel& c : ch_) c = Channel{};
     depth_.reset();
     feedback_.reset();
     mix_.reset();
+    stages_.reset();
 }
 void PhaserFx::render(float* l, float* r, int n, const Context&) {
-    const int stages = choice(PStages);
+    const bool wasFading = stages_.fading();
+    stages_.set(choice(PStages));
+    if (!wasFading && stages_.fading() && stages_.now > stages_.before) {
+        // Stages that join in start empty. What they last held belongs to another moment.
+        for (Channel& s : ch_) std::fill(s.z + stages_.before, s.z + stages_.now, 0.f);
+    }
     const float dt = param(PRate) / sr_;
     depth_.set(param(PDepth));
     feedback_.set(param(PFb));
@@ -120,6 +128,9 @@ void PhaserFx::render(float* l, float* r, int n, const Context&) {
     float* io[2] = {l, r};
     for (int i = 0; i < n; ++i) {
         const float depth = depth_.next(), fb = feedback_.next(), mix = mix_.next();
+        const bool fading = stages_.fading();
+        const float fade = fading ? stages_.next() : 1.f;
+        const int stages = fading ? std::max(stages_.before, stages_.now) : stages_.now;
         for (int c = 0; c < 2; ++c) {
             Channel& s = ch_[c];
             // The notches sweep three octaves up from 200 Hz.
@@ -128,11 +139,15 @@ void PhaserFx::render(float* l, float* r, int n, const Context&) {
             const float a = (w - 1.f) / (w + 1.f);
             // Each stage passes every frequency at gain 1, so feedback below 1 can't run away.
             float x = io[c][i] + s.last * fb;
+            float tap[2] = {};  // the sound after the old and the new number of stages
             for (int k = 0; k < stages; ++k) {
                 const float y = a * x + s.z[k];
                 s.z[k] = x - a * y;
                 x = y;
+                if (k + 1 == stages_.before) tap[0] = x;
+                if (k + 1 == stages_.now) tap[1] = x;
             }
+            x = fading ? lerp(tap[0], tap[1], fade) : tap[1];
             s.last = x;
             io[c][i] = lerp(io[c][i], x, mix);
         }
@@ -156,6 +171,8 @@ void TremoloFx::render(float* l, float* r, int n, const Context& ctx) {
     const float depth = param(PDepth);
     const double beats = kSyncBeats[choice(PSync)];
     const float hz = beats > 0.0 ? static_cast<float>(ctx.bpm / (60.0 * beats)) : param(PRate);
+    // A synced tremolo pulses on the beat, not just at its speed.
+    if (beats > 0.0) phase_ = static_cast<float>(ctx.beatStart / beats - std::floor(ctx.beatStart / beats));
     for (int i = 0; i < n; ++i) {
         gain_.set(tremoloGain(shape, phase_, depth));  // 1 ms of slope takes the click out of a square
         const float g = gain_.next();

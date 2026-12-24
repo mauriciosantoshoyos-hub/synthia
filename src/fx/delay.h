@@ -28,8 +28,8 @@ protected:
 
 private:
     DelayLine line_[2];
-    float tone_[2]{};
-    Smoother time_{}, feedback_{}, mix_{}, cross_{};
+    float lowpass_[2]{};
+    Smoother time_{}, tone_{}, feedback_{}, mix_{}, cross_{};
 };
 
 class ReverbFx final : public Effect {
@@ -44,17 +44,35 @@ protected:
     void render(float* l, float* r, int n, const Context& ctx) override;
 
 private:
-    /// A buffer with an adjustable length, for the comb and all-pass filters.
+    /// A value that takes 60 ms to follow its target. It is worked out once per chunk of samples and moves in
+    /// a straight line in between, because the reverb has dozens of them.
+    struct Glide {
+        Smoother smooth{};
+        float at = 0.f, step = 0.f;
+        void set(float target);
+        void beginChunk(int frames);
+        float next() { return at += step; }
+    };
+    /// A ring of past samples with an adjustable length, for the comb and all-pass filters.
     struct Loop {
         std::vector<float> data;
-        int pos = 0;
+        std::size_t pos = 0;
         float lowpass = 0.f;
+        Glide length{}, feedback{};
         void clear();
+        float next();  // the sample from `length` ago
+        void write(float x);
     };
+    template <typename Fn>
+    void forEachGlide(Fn&& fn);
+    void aim();
+
     Loop comb_[2][8];
     Loop allpass_[2][4];
+    Glide damping_{}, diffusion_{}, level_{};
     DelayLine pre_;
     Smoother mix_{}, preDelay_{};
+    bool used_ = false;  // whether the loops hold anything to clear
 };
 
 }  // namespace synth

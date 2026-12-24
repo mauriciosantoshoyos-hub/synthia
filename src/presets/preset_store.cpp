@@ -5,6 +5,7 @@
 #include "nlohmann/json.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <set>
 #include <system_error>
@@ -29,7 +30,8 @@ const json& member(const json& o, const char* key) {
 /// Read a number. Booleans count, because older presets store switches that way.
 float number(const json& v, float fallback) {
     if (v.is_boolean()) return v.get<bool>() ? 1.f : 0.f;
-    return v.is_number() ? v.get<float>() : fallback;
+    // Numbers that no float can hold would be undefined behavior to convert.
+    return v.is_number() ? static_cast<float>(std::clamp(v.get<double>(), -1.0e30, 1.0e30)) : fallback;
 }
 
 int integer(const json& v, int fallback, int lo, int hi) {
@@ -171,9 +173,15 @@ void PresetStore::scan() {
     for (const fs::path& dir : {factoryDir_, userDir_}) {
         std::error_code ec;
         for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec))
-            if (it->path().extension() == kExtension) found.insert(it->path().stem().string());
+            if (it->path().extension() == kExtension && validPresetName(it->path().stem().string()))
+                found.insert(it->path().stem().string());
     }
     names_.assign(found.begin(), found.end());
+    std::stable_sort(names_.begin(), names_.end(), [](const std::string& a, const std::string& b) {
+        return std::lexicographical_compare(a.begin(), a.end(), b.begin(), b.end(), [](unsigned char x, unsigned char y) {
+            return std::tolower(x) < std::tolower(y);
+        });
+    });
 }
 
 int PresetStore::index() const {
@@ -198,6 +206,7 @@ fs::path PresetStore::find(const std::string& name) const {
 PresetResult PresetStore::load(AudioEngine& eng, const std::string& name) {
     const fs::path path = find(name);
     if (path.empty() && name != kInit) return PresetResult::NotFound;
+    const Snapshot before = edited(eng) ? Snapshot{current_, dumpPreset(eng, current_)} : replaced_;
     if (path.empty()) {
         applyDefaults(eng);
     } else {
@@ -205,7 +214,20 @@ PresetResult PresetStore::load(AudioEngine& eng, const std::string& name) {
         if (!text || !applyPreset(eng, *text)) return PresetResult::Unreadable;
     }
     current_ = name;
+    clean_ = dumpPreset(eng);
+    replaced_ = before;
     return PresetResult::Ok;
+}
+
+bool PresetStore::edited(AudioEngine& eng) const { return !clean_.empty() && dumpPreset(eng) != clean_; }
+
+void PresetStore::recover(AudioEngine& eng) {
+    if (replaced_.name.empty()) return;
+    const Snapshot back = replaced_;
+    replaced_ = edited(eng) ? Snapshot{current_, dumpPreset(eng, current_)} : Snapshot{};
+    applyPreset(eng, back.text);
+    current_ = back.name;
+    clean_ = "changed";  // no real preset looks like this, so the sound counts as edited until it is saved
 }
 
 PresetResult PresetStore::save(AudioEngine& eng, const std::string& name, bool replace) {
@@ -213,6 +235,7 @@ PresetResult PresetStore::save(AudioEngine& eng, const std::string& name, bool r
     if (!replace && isUserPreset(name)) return PresetResult::AlreadyExists;
     if (!writeTextFile(userPath(name), dumpPreset(eng, name))) return PresetResult::WriteFailed;
     current_ = name;
+    clean_ = dumpPreset(eng);
     scan();
     return PresetResult::Ok;
 }

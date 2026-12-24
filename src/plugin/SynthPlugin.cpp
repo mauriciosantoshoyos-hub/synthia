@@ -43,9 +43,9 @@ class SynthiaPlugin : public Plugin {
 public:
     SynthiaPlugin()
         : Plugin(parameterCount(), 0, 1), engine_(std::make_unique<synth::AudioEngine>()), params_(*engine_) {
+        // Hosts already spread their tracks over the processor's cores, so start no threads of our own.
+        engine_->voices().limitWorkers(0);
         engine_->prepare(static_cast<float>(getSampleRate()), static_cast<int>(getBufferSize()));
-        // Hosts already spread their tracks over the processor's cores.
-        engine_->voices().setParallel(false);
     }
 
 protected:
@@ -81,13 +81,14 @@ protected:
         if (std::strcmp(key, "preset") == 0 && value[0]) params_.restoreJson(value);
     }
 
+    void activate() override { engine_->reset(); }  // no echoes from before the host paused us
     void sampleRateChanged(double rate) override { engine_->prepare(static_cast<float>(rate), engine_->blockSize()); }
 
     void run(const float**, float** outputs, uint32_t frames, const MidiEvent* midi, uint32_t midiCount) override {
         const TimePosition& t = getTimePosition();
         engine_->clock().setPlaying(t.playing);
         if (t.bbt.valid) {
-            engine_->clock().setBpm(static_cast<float>(t.bbt.beatsPerMinute));
+            engine_->clock().setHostBpm(t.bbt.beatsPerMinute);
             if (t.playing) engine_->clock().syncTo(hostBeat(t));
         }
         // The engine writes interleaved stereo, hosts want one buffer per side.
@@ -97,10 +98,9 @@ protected:
             int count = 0;
             for (; next < midiCount && midi[next].frame < start + n; ++next) {
                 const MidiEvent& e = midi[next];
-                if (e.size < 2 || e.size > 3 || count == static_cast<int>(events_.size())) continue;
-                events_[static_cast<std::size_t>(count++)] = {e.data[0], e.data[1],
-                                                              e.size > 2 ? e.data[2] : static_cast<uint8_t>(0),
-                                                              static_cast<int>(e.frame - start), 0.0};
+                if (e.size != 3 || count == static_cast<int>(events_.size())) continue;  // the engine uses no others
+                const synth::MidiEvent message{e.data[0], e.data[1], e.data[2], static_cast<int>(e.frame - start), 0.0};
+                if (synth::matters(message)) events_[static_cast<std::size_t>(count++)] = message;
             }
             engine_->process(mix_.data(), static_cast<int>(n), events_.data(), count);
             for (uint32_t i = 0; i < n; ++i) {
@@ -121,7 +121,7 @@ private:
     std::unique_ptr<synth::AudioEngine> engine_;
     synth::PluginParams params_;
     std::array<float, synth::kMaxBlock * 2> mix_{};
-    std::array<synth::MidiEvent, synth::AudioEngine::kMaxEvents> events_{};
+    std::array<synth::MidiEvent, synth::kMaxEvents> events_{};
 
     DISTRHO_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SynthiaPlugin)
 };

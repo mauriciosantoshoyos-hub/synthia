@@ -40,22 +40,27 @@ inline SeqStep unpackStep(uint32_t w) {
 
 enum class SeqDirection { Forward, Reverse, PingPong, Random };
 
-/// @brief Return the pattern position that the `count`-th step since the start plays.
-/// @param length Steps in the pattern (1-32).
-/// @param random Generator state; only the Random direction uses it.
-inline int seqPosition(SeqDirection dir, uint32_t count, int length, uint32_t random) {
-    const uint32_t n = static_cast<uint32_t>(std::clamp(length, 1, kSeqSteps));
+/// @brief Return the pattern position that a step of the beat grid plays.
+///
+/// It depends only on the place in the song. So sequencers that start at different times agree, and a
+/// plugin plays the same steps wherever the host starts.
+/// @param gridStep Step number, counted from beat 0. Negative during a host's count-in.
+/// @param length   Steps in the pattern (1-32).
+/// @param random   Generator state; only the Random direction uses it.
+inline int seqPosition(SeqDirection dir, int64_t gridStep, int length, uint32_t random) {
+    const int n = std::clamp(length, 1, kSeqSteps);
+    const auto within = [&](int cycle) { return static_cast<int>(((gridStep % cycle) + cycle) % cycle); };
     switch (dir) {
-        case SeqDirection::Reverse: return static_cast<int>(n - 1 - count % n);
+        case SeqDirection::Reverse: return n - 1 - within(n);
         case SeqDirection::PingPong: {
             if (n < 2) return 0;
-            const uint32_t k = count % (2 * n - 2);
-            return static_cast<int>(k < n ? k : 2 * n - 2 - k);
+            const int k = within(2 * n - 2);
+            return k < n ? k : 2 * n - 2 - k;
         }
-        case SeqDirection::Random: return randomIndex(random, static_cast<int>(n));
+        case SeqDirection::Random: return randomIndex(random, n);
         case SeqDirection::Forward: break;
     }
-    return static_cast<int>(count % n);
+    return within(n);
 }
 
 inline constexpr const char* kSeqDirectionNames[] = {"Forward", "Reverse", "Ping-pong", "Random"};

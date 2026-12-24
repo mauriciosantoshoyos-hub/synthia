@@ -21,7 +21,15 @@ struct MidiEvent {
     bool isControl(int cc) const { return type() == 0xB0 && data1 == cc; }
     /// All sound off (120) or all notes off (123).
     bool isSilence() const { return isControl(120) || isControl(123); }
+    /// A knob-like message that is sent in floods. Losing one matters little, because the next one replaces it.
+    bool isContinuous() const { return type() == 0xE0 || isControl(1); }
 };
+
+/// @brief Report whether the synth acts on `e`. Damaged messages and unused controllers don't count.
+inline bool matters(const MidiEvent& e) {
+    if (!(e.status & 0x80) || e.data1 > 127 || e.data2 > 127) return false;
+    return e.isNoteOn() || e.isNoteOff() || e.isContinuous() || e.isControl(64) || e.isControl(121) || e.isSilence();
+}
 
 inline MidiEvent noteOnEvent(int channel, int note, int velocity) {
     return {static_cast<uint8_t>(0x90 | (channel & 15)), static_cast<uint8_t>(note & 127),

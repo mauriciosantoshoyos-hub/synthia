@@ -6,12 +6,11 @@
 namespace synth {
 namespace {
 constexpr const char* kWaves[] = {"Sine", "Tri", "Square"};
-const std::array<ParamInfo, Lfo::PCount> kPitchParams{{
+const std::array<ParamInfo, Lfo::PCount - 1> kPitchParams{{  // no volume control
     {"lfo.on", "On", 0, 1, 0, "", ParamCurve::Linear, false, 1},
     {"lfo.wave", "Wave", 0, 2, 0, "", ParamCurve::Linear, false, 1, kWaves, 3},
     {"lfo.rate", "Rate", 0.1f, 20, 5, "Hz", ParamCurve::Log},
     {"lfo.depth", "Depth", 0, 1200, 10, "ct"},
-    {"lfo.vol", "Volume", 0, 1, 0, "%"},
 }};
 const std::array<ParamInfo, Lfo::PCount> kCutoffParams{{
     {"lfo.on", "On", 0, 1, 0, "", ParamCurve::Linear, false, 1},
@@ -20,6 +19,11 @@ const std::array<ParamInfo, Lfo::PCount> kCutoffParams{{
     {"lfo.depth", "Cutoff", 0, 4, 0, "oct"},
     {"lfo.vol", "Volume", 0, 1, 0, "%"},
 }};
+
+std::span<const ParamInfo> paramsFor(Lfo::Target target) {
+    if (target == Lfo::Target::Pitch) return kPitchParams;
+    return kCutoffParams;
+}
 }  // namespace
 
 float lfoValue(int wave, float phase) {
@@ -28,7 +32,7 @@ float lfoValue(int wave, float phase) {
     return phase < 0.5f ? 1.f : -1.f;
 }
 
-Lfo::Lfo(Target target) : Module(target == Target::Pitch ? kPitchParams : kCutoffParams) {}
+Lfo::Lfo(Target target) : Module(paramsFor(target)) {}
 
 void Lfo::prepare(float sampleRate, int /*maxBlock*/) {
     sr_ = sampleRate;

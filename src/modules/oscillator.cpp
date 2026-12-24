@@ -24,6 +24,7 @@ Oscillator::Oscillator() : Module(kParams) {}
 void Oscillator::prepare(float sampleRate, int /*maxBlock*/) {
     sr_ = sampleRate;
     tune_.prepare(sampleRate);
+    wave_.prepare(sampleRate);
     reset();
 }
 
@@ -33,6 +34,7 @@ void Oscillator::reset() {
     glideStep_ = 0.f;
     bend_ = 0.f;
     tune_.reset();
+    wave_.reset();
     pitchMod_ = nullptr;
     pitchModN_ = 0;
 }
@@ -47,7 +49,7 @@ void Oscillator::setNote(float midiNote, float glideSec) {
 void Oscillator::process(AudioBlock& io, const Context& /*ctx*/) {
     float* out = io.mono();
     if (!out) return;
-    const int wave = choice(PWave);
+    wave_.set(choice(PWave));
     tune_.set(param(POctave) * 12.f + param(PFine) * 0.01f + bend_);
 
     float lastSemis = 1.0e9f;
@@ -66,7 +68,8 @@ void Oscillator::process(AudioBlock& io, const Context& /*ctx*/) {
             lastSemis = semis;
             dt = clampf(midiToHz(semis), 20.f, std::min(20000.f, sr_ * 0.45f)) / sr_;
         }
-        out[i] = oscillatorSample(wave, phase_, dt);
+        out[i] = oscillatorSample(wave_.now, phase_, dt);
+        if (wave_.fading()) out[i] = lerp(oscillatorSample(wave_.before, phase_, dt), out[i], wave_.next());
         phase_ = wrap01(phase_ + dt);
     }
 }

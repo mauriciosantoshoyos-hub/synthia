@@ -31,6 +31,10 @@ Biquad normalized(float b0, float b1, float b2, float a0, float a1, float a2) {
     return {b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0};
 }
 
+Biquad blend(const Biquad& a, const Biquad& b, float t) {
+    return {lerp(a.b0, b.b0, t), lerp(a.b1, b.b1, t), lerp(a.b2, b.b2, t), lerp(a.a1, b.a1, t), lerp(a.a2, b.a2, t)};
+}
+
 struct Corner {
     float A, c, s;
 };
@@ -70,23 +74,26 @@ float compressorGainDb(float levelDb, float threshold, float ratio, float knee) 
 }
 
 CompressorFx::CompressorFx() : Effect(kCompParams) {}
-void CompressorFx::allocate(int /*maxBlock*/) { makeup_.prepare(sr_); }
+void CompressorFx::allocate(int /*maxBlock*/) {
+    for (Smoother* s : {&makeup_, &threshold_, &ratio_, &knee_}) s->prepare(sr_);
+}
 void CompressorFx::clear() {
     env_ = 0.f;
-    makeup_.reset();
+    for (Smoother* s : {&makeup_, &threshold_, &ratio_, &knee_}) s->reset();
 }
 
 void CompressorFx::render(float* l, float* r, int n, const Context&) {
     const float attack = 1.f - std::exp(-1.f / (param(PAttack) * sr_));
     const float release = 1.f - std::exp(-1.f / (param(PRelease) * sr_));
-    const float threshold = param(PThresh), ratio = param(PRatio), knee = param(PKnee);
-    const float kneeStart = dbToLin(threshold - 0.5f * knee);
+    threshold_.set(param(PThresh));
+    ratio_.set(param(PRatio));
+    knee_.set(param(PKnee));
     makeup_.set(dbToLin(param(PMakeup)));
     for (int i = 0; i < n; ++i) {
         const float in = std::max(std::fabs(l[i]), std::fabs(r[i]));
         env_ += (in > env_ ? attack : release) * (in - env_);
-        float g = makeup_.next();
-        if (env_ > kneeStart) g *= dbToLin(compressorGainDb(linToDb(env_), threshold, ratio, knee));
+        const float threshold = threshold_.next(), ratio = ratio_.next(), knee = knee_.next();
+        const float g = makeup_.next() * dbToLin(compressorGainDb(linToDb(env_), threshold, ratio, knee));
         l[i] *= g;
         r[i] *= g;
     }
@@ -129,19 +136,26 @@ void EqFx::render(float* l, float* r, int n, const Context&) {
     float* io[2] = {l, r};
     for (int start = 0; start < n; start += 32) {
         const bool moving = std::any_of(knobs_.begin(), knobs_.end(), [](const Smoother& k) { return !k.settled(); });
+        const EqBands from = bands_;
         if (moving || fresh) {
             bands_ = designEq({knobs_[0].next(), knobs_[1].next(), knobs_[2].next(), knobs_[3].next(),
                                knobs_[4].next(), knobs_[5].next(), knobs_[6].next()},
                               sr_);
-            fresh = false;
         }
+        const bool glide = moving && !fresh;
+        fresh = false;
         const int end = std::min(n, start + 32);
+        const float share = 1.f / static_cast<float>(end - start);
         for (int c = 0; c < 2; ++c) {
             for (int b = 0; b < 3; ++b) {
-                const Biquad q = bands_[static_cast<std::size_t>(b)];
+                const Biquad to = bands_[static_cast<std::size_t>(b)];
+                const Biquad old = from[static_cast<std::size_t>(b)];
+                Biquad q = to;
                 State s = state_[c][b];
                 for (int i = start; i < end; ++i) {
                     const float x = io[c][i];
+                    // Between two stable filters every point in between is stable too.
+                    if (glide) q = blend(old, to, share * static_cast<float>(i + 1 - start));
                     const float y = q.b0 * x + s.z1;
                     s.z1 = q.b1 * x - q.a1 * y + s.z2;
                     s.z2 = q.b2 * x - q.a2 * y;

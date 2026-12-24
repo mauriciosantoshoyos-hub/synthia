@@ -59,7 +59,7 @@ void valueActions(const Style& s, const Value& v, const std::string& shown) {
         if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
         const std::string now = paramText(v.info, v.value);
         if (ImGui::InputTextWithHint("##value", now.c_str(), text, sizeof text, ImGuiInputTextFlags_EnterReturnsTrue)) {
-            if (const auto typed = parseParamText(v.info, text)) v.set(*typed);
+            if (const auto typed = parseParamText(v.info, text, v.value)) v.set(*typed);
             ImGui::CloseCurrentPopup();
         }
         ImGui::EndPopup();
@@ -256,7 +256,10 @@ void slider(const Style& s, const Value& v, float width, const std::string& text
         dl->AddRectFilled(ImVec2(p.x, p.y + size.y * 0.84f), ImVec2(p.x + size.x * std::min(level, 1.f), p.y + size.y),
                           packColor(t.modulation), round, ImDrawFlags_RoundCornersBottom);
     const float edge = std::clamp(x - line * 0.5f, p.x, p.x + size.x - line);
-    dl->AddRectFilled(ImVec2(edge, p.y), ImVec2(edge + line, p.y + size.y), packColor(t.accent));
+    // Two notches mark the position. A line all the way down would cut through the text.
+    const float notch = std::max(2.f, (size.y - s.small->FontSize) * 0.42f);
+    dl->AddRectFilled(ImVec2(edge, p.y), ImVec2(edge + line, p.y + notch), packColor(t.accent));
+    dl->AddRectFilled(ImVec2(edge, p.y + size.y - notch), ImVec2(edge + line, p.y + size.y), packColor(t.accent));
     textAt(s.small, ImVec2(p.x + 0.5f * s.px, p.y + (size.y - s.small->FontSize) * 0.5f), size.x - s.px, 0.f,
            packColor(t.text), text);
     valueActions(s, v, text);

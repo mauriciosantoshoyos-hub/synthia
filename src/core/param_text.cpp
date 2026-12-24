@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "core/param_text.h"
 
-#include "engine/final_mixer.h"
-
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
@@ -39,6 +37,11 @@ std::string lowered(std::string s) {
     return s;
 }
 
+std::string replaced(std::string s, const std::string& from, const std::string& to) {
+    for (std::size_t at = 0; (at = s.find(from, at)) != std::string::npos; at += to.size()) s.replace(at, from.size(), to);
+    return s;
+}
+
 }  // namespace
 
 std::string decibelText(float db) {
@@ -64,30 +67,42 @@ std::string paramText(const ParamInfo& p, float v) {
     return p.unit[0] ? number + " " + p.unit : number;
 }
 
-std::optional<float> parseParamText(const ParamInfo& p, const std::string& raw) {
+std::optional<float> parseParamText(const ParamInfo& p, const std::string& raw, float current) {
     std::string text = lowered(raw);
     if (p.choices) {
         for (int i = 0; i < p.choiceCount; ++i)
             if (lowered(p.choices[i]) == text) return p.min + p.step * static_cast<float>(i);
     }
-    const std::string minus = "\u2212";
-    if (const auto at = text.find(minus); at != std::string::npos) text.replace(at, minus.size(), "-");
+    text = replaced(replaced(replaced(text, "\u2212", "-"), "\u221E", "inf"), ",", ".");
     char* end = nullptr;
-    double v = std::strtod(text.c_str(), &end);
-    if (end == text.c_str() || !std::isfinite(v)) return std::nullopt;
+    const double number = std::strtod(text.c_str(), &end);
+    if (end == text.c_str() || std::isnan(number)) return std::nullopt;
+    if (std::isinf(number)) return number < 0.0 && unitIs(p, "dB") ? std::optional(p.min) : std::nullopt;
     std::string suffix;
     for (const char* c = end; *c; ++c)
         if (!std::isspace(static_cast<unsigned char>(*c))) suffix += *c;
-    if (unitIs(p, "%")) {
-        v /= 100.0;
-    } else if (unitIs(p, "Hz")) {
-        if (!suffix.empty() && suffix[0] == 'k') v *= 1000.0;
-    } else if (unitIs(p, "s")) {
-        // A bare number means whatever the knob shows: milliseconds for short times.
-        const bool ms = suffix == "ms" || (suffix.empty() && v > static_cast<double>(p.max));
-        if (ms) v /= 1000.0;
+
+    /// Take a bare number in the unit on display if that is in range, else in the other one.
+    const auto bare = [&](double shownUnit, double otherUnit) {
+        const auto fits = [&](double unit) {
+            const double v = number * unit;
+            return v >= static_cast<double>(p.min) * 0.999 && v <= static_cast<double>(p.max) * 1.001;
+        };
+        return fits(shownUnit) || !fits(otherUnit) ? shownUnit : otherUnit;
+    };
+    double unit = 1.0;
+    if (unitIs(p, "%")) unit = 0.01;
+    if (unitIs(p, "Hz")) {
+        const bool showsKilo = paramText(p, current).find("kHz") != std::string::npos;
+        if (suffix.empty()) unit = showsKilo ? bare(1000.0, 1.0) : bare(1.0, 1000.0);
+        else if (suffix[0] == 'k') unit = 1000.0;
     }
-    return sanitizeParam(p, static_cast<float>(v));
+    if (unitIs(p, "s")) {
+        const bool showsMs = paramText(p, current).find("ms") != std::string::npos;
+        if (suffix.empty()) unit = showsMs ? bare(0.001, 1.0) : bare(1.0, 0.001);
+        else if (suffix[0] == 'm') unit = 0.001;
+    }
+    return sanitizeParam(p, static_cast<float>(number * unit));
 }
 
 float paramToKnob(const ParamInfo& p, float v) {

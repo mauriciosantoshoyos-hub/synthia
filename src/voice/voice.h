@@ -20,6 +20,7 @@
 
 #include <array>
 #include <cstdint>
+#include <limits>
 
 namespace synth {
 
@@ -51,6 +52,12 @@ public:
     void handleMidi(const MidiEvent& ev);
     /// @brief Fade out within 5 ms, then forget every note, echo and reverb tail.
     void silence();
+    /// @brief Let go of everything a keyboard holds, and center its controllers.
+    ///
+    /// For when messages from that keyboard will no longer arrive here. A sequencer keeps playing.
+    void letGoOfKeyboard();
+    /// @brief Choose where the random generators start, so that voices don't all throw the same dice.
+    void seed(uint32_t s);
 
     Oscillator& osc() { return osc_; }
     Noise& noise() { return noise_; }
@@ -101,6 +108,8 @@ public:
     }
 
     bool active() const { return env_.active(); }
+    /// True while a note is held, by a key, the pedal or the sequencer. Audio thread only.
+    bool holding() const { return sounding_ >= 0; }
     /// True while the voice still makes sound, tails included.
     bool awake() const { return awake_; }
     /// Loudest output sample of the last block, for the panel's meter.
@@ -112,19 +121,26 @@ private:
     /// Where a step-based note source is on the beat grid.
     struct StepTrack {
         int64_t next = 0;         // grid step that fires next
-        double offBeat = -1.0;    // when the current note ends; negative = when the next step arrives
+        bool counting = false;    // whether `next` was kept up to date in the last block
+        double length = 0.0;      // the grid that `next` counts on
+        double swing = 0.0;
+        double offBeat = kTied;   // when the current note ends
         int note = -1;            // the note it holds now
         uint32_t count = 0;       // steps played since it started
         uint32_t random = 1;
     };
+    /// The note lasts until the next step arrives.
+    static constexpr double kTied = std::numeric_limits<double>::infinity();
 
     void resetSound();
     void keyDown(uint8_t note, uint8_t velocity);
     void setHeld(const HeldNotes& now);
     void startNote(int note, int velocity, bool overlapping);
     void stopNote();
+    void centerControllers();
     void followSettings();
-    void stepSequencer(double beat);
+    void followBeat(const Context& ctx, int frames);
+    void stepSequencer();
     void stepArpeggiator(double beat);
     void stopSequencer();
     bool fxRinging() const;
@@ -156,6 +172,8 @@ private:
     float sr_ = 48000.f;
     HeldNotes held_;
     StepTrack seqTrack_, arpTrack_;
+    double expectedBeat_ = kTied;  // where the next block starts if the song just goes on
+    uint32_t seed_ = 1;
     bool seqRunning_ = false;
     bool arpWasOn_ = false;
     bool pedalDown_ = false;

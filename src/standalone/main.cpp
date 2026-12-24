@@ -119,6 +119,7 @@ int run(const std::string& presetName) {
     const auto engine = std::make_unique<AudioEngine>();
     engine->prepare(static_cast<float>(panel.prefs.sampleRate), panel.prefs.bufferSize);
     PresetStore presets(factoryPresetDir(), userPresetDir());
+    presets.load(*engine, "Init");
     if (!presetName.empty()) {
         const PresetResult r = presets.load(*engine, presetName);
         if (r != PresetResult::Ok) {
@@ -148,6 +149,8 @@ int run(const std::string& presetName) {
             if (ev.type == SDL_QUIT) running = false;
             if (ev.type == SDL_AUDIODEVICEADDED || ev.type == SDL_AUDIODEVICEREMOVED) panel.refreshDevices = true;
             if (ev.type == SDL_AUDIODEVICEREMOVED && !ev.adevice.iscapture && audio.uses(ev.adevice.which)) reopenAudio = true;
+            // Start as soon as there is a sound card at all.
+            if (ev.type == SDL_AUDIODEVICEADDED && !ev.adevice.iscapture && !audio.running()) reopenAudio = true;
             // Pick the chosen device up again when it is plugged back in.
             if (ev.type == SDL_AUDIODEVICEADDED && !ev.adevice.iscapture && !panel.prefs.audioDevice.empty()) {
                 const char* name = SDL_GetAudioDeviceName(static_cast<int>(ev.adevice.which), 0);
@@ -198,6 +201,9 @@ int run(const std::string& presetName) {
         if (!(flags & (SDL_WINDOW_MAXIMIZED | SDL_WINDOW_MINIMIZED)))
             SDL_GetWindowSize(window.get(), &panel.prefs.windowWidth, &panel.prefs.windowHeight);
         if (flags & SDL_WINDOW_MINIMIZED) SDL_Delay(50);  // hidden windows don't wait for the display
+        // Some drivers don't wait for the display at all, and would redraw as fast as a whole core can.
+        const Uint64 spent = (SDL_GetPerformanceCounter() - now) * 1000 / SDL_GetPerformanceFrequency();
+        if (spent < 4) SDL_Delay(static_cast<Uint32>(8 - spent));
 
         // Save half a second after the last change, so dragging a window doesn't write a file per frame.
         const double time = ImGui::GetTime();

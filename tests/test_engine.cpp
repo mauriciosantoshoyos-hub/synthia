@@ -5,6 +5,7 @@
 #include "helpers.h"
 
 #include <atomic>
+#include <chrono>
 #include <thread>
 
 using namespace synth;
@@ -142,6 +143,21 @@ TEST_CASE("the worker pool runs every item exactly once") {
     auto job = [&](int i) { ++hits[static_cast<std::size_t>(i)]; };
     for (int round = 0; round < 20000; ++round) pool.run(1 + round % 8, job);
     for (int i = 0; i < 8; ++i) CHECK(hits[static_cast<std::size_t>(i)] == 20000 / 8 * (8 - i));
+}
+
+TEST_CASE("the worker pool finishes while its threads are often interrupted") {
+    // The caller must sleep, not spin, while it waits: on a busy machine it would keep the workers from finishing.
+    VoicePool pool;
+    pool.start(3);
+    std::atomic<int> done{0};
+    auto job = [&](int i) {
+        if (i % 2) std::this_thread::sleep_for(std::chrono::microseconds(200));
+        ++done;
+    };
+    for (int round = 0; round < 200; ++round) {
+        pool.run(8, job);
+        CHECK(done == 8 * (round + 1));
+    }
 }
 
 TEST_CASE("panic silences notes, echoes and sequencers without a click") {

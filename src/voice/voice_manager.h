@@ -11,6 +11,9 @@
 
 namespace synth {
 
+/// Most MIDI messages that one block can hold.
+constexpr int kMaxEvents = 512;
+
 enum class Routing { ByChannel, RoundRobin };
 
 /// @brief Owns the eight voices: sends them notes, renders them and mixes them.
@@ -33,6 +36,8 @@ public:
     void setSelected(int i) { selected_ = std::clamp(i, 0, voiceCount() - 1); }
     int selectedIndex() const { return selected_; }
     void setParallel(bool on) { parallel_ = on; }
+    /// @brief Limit how many threads prepare() starts. 0 renders everything on the calling thread.
+    void limitWorkers(int most) { mostWorkers_ = std::clamp(most, 0, kMaxVoices - 1); }
     bool parallel() const { return parallel_; }
 
     Voice& voice(int i) { return voices_[static_cast<std::size_t>(std::clamp(i, 0, kMaxVoices - 1))]; }
@@ -45,7 +50,8 @@ public:
     const float* selectedRight() const { return right_[static_cast<std::size_t>(selected_.get())].data(); }
 
 private:
-    static constexpr int kEventsPerVoice = 128;
+    /// Round robin may add a note-off to every note-on, hence twice.
+    static constexpr int kEventsPerVoice = 2 * kMaxEvents;
     struct Inbox {
         std::array<MidiEvent, kEventsPerVoice> events{};
         int count = 0;
@@ -54,6 +60,8 @@ private:
     void route(const MidiEvent& e);
     int pickVoice(int note);
     void send(int voice, const MidiEvent& e);
+    void sendToAll(const MidiEvent& e);
+    void followSettings();
 
     std::array<Voice, kMaxVoices> voices_;
     std::array<Inbox, kMaxVoices> inbox_{};
@@ -65,7 +73,9 @@ private:
     Shared<int> selected_{0};
     Shared<int> routing_{0};
     Shared<bool> parallel_{true};
-    int liveCount_ = 2;                     // voice count that the audio thread last acted on
+    int mostWorkers_ = kMaxVoices - 1;
+    int liveCount_ = 2;                     // voice count and routing that the audio thread last acted on
+    Routing liveRouting_ = Routing::ByChannel;
     std::array<int, kMaxVoices> noteOf_{};  // round robin: the key each voice plays, or -1
     std::array<uint32_t, kMaxVoices> age_{};
     uint32_t clock_ = 0;

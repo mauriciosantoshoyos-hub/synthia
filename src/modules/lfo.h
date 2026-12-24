@@ -14,6 +14,7 @@ float lfoValue(int wave, float phase);
 class Lfo final : public Module {
 public:
     enum Wave { Sine = 0, Tri = 1, Square = 2 };
+    /// PVolDepth exists only when the target is CutoffAndVolume.
     enum Param { POn, PWave, PRate, PDepth, PVolDepth, PCount };
     enum class Target { Pitch, CutoffAndVolume };
 

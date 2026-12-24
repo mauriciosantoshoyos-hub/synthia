@@ -5,7 +5,9 @@
 #include "core/shared.h"
 
 #include <array>
+#include <cassert>
 #include <cmath>
+#include <span>
 
 namespace synth {
 
@@ -42,10 +44,10 @@ class ParamOwner {
 public:
     static constexpr int kMaxParams = 12;
 
-    template <std::size_t N>
-    explicit ParamOwner(const std::array<ParamInfo, N>& table)
-        : table_(table.data()), count_(static_cast<int>(N)) {
-        static_assert(N <= kMaxParams, "raise ParamOwner::kMaxParams");
+    /// @param table Must outlive the owner, and hold at most kMaxParams entries.
+    explicit ParamOwner(std::span<const ParamInfo> table)
+        : table_(table.data()), count_(static_cast<int>(table.size())) {
+        assert(count_ > 0 && count_ <= kMaxParams);
         resetParams();
     }
 

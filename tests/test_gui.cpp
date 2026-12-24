@@ -103,18 +103,27 @@ TEST_CASE("values read naturally") {
 }
 
 TEST_CASE("typed values are understood") {
-    CHECK(parseParamText(kCutoff, "2.4k") == 2400.f);
-    CHECK(parseParamText(kCutoff, "2.4 kHz") == 2400.f);
-    CHECK(parseParamText(kCutoff, "500") == 500.f);
-    CHECK(parseParamText(kCutoff, "99999999") == 20000.f);
-    CHECK(*parseParamText(kPercent, "35%") == doctest::Approx(0.35f));
-    CHECK(*parseParamText(kPercent, "35") == doctest::Approx(0.35f));
-    CHECK(*parseParamText(kTime, "250 ms") == doctest::Approx(0.25f));
-    CHECK(*parseParamText(kTime, "1.5s") == doctest::Approx(1.5f));
-    CHECK(*parseParamText(kTime, "250") == doctest::Approx(0.25f));
-    CHECK(parseParamText(kGain, "\u22126") == -6.f);
-    CHECK_FALSE(parseParamText(kGain, "loud"));
-    CHECK_FALSE(parseParamText(kGain, ""));
+    CHECK(parseParamText(kCutoff, "2.4k", 500.f) == 2400.f);
+    CHECK(parseParamText(kCutoff, "2.4 kHz", 500.f) == 2400.f);
+    CHECK(parseParamText(kCutoff, "500", 500.f) == 500.f);
+    CHECK(parseParamText(kCutoff, "99999999", 500.f) == 20000.f);
+    CHECK(*parseParamText(kPercent, "35%", 0.5f) == doctest::Approx(0.35f));
+    CHECK(*parseParamText(kPercent, "35", 0.5f) == doctest::Approx(0.35f));
+    CHECK(*parseParamText(kTime, "250 ms", 0.012f) == doctest::Approx(0.25f));
+    CHECK(*parseParamText(kTime, "1.5s", 0.012f) == doctest::Approx(1.5f));
+    CHECK(*parseParamText(kTime, "250", 0.012f) == doctest::Approx(0.25f));
+    // A bare number means the unit on display, unless only the other unit makes sense.
+    CHECK(*parseParamText(kTime, "5", 0.012f) == doctest::Approx(0.005f));
+    CHECK(*parseParamText(kTime, "2", 1.5f) == doctest::Approx(2.f));
+    CHECK(*parseParamText(kTime, "0.5", 0.012f) == doctest::Approx(0.5f));
+    CHECK(*parseParamText(kCutoff, "3", 2400.f) == doctest::Approx(3000.f));
+    CHECK(*parseParamText(kCutoff, "800", 2400.f) == doctest::Approx(800.f));
+    CHECK(*parseParamText(kTime, "1,5 s", 0.012f) == doctest::Approx(1.5f));
+    for (const char* silence : {"-inf", "\u2212\u221E", "\u2212\u221E dB"}) CHECK(parseParamText(kGain, silence, 0.f) == kGain.min);
+    CHECK_FALSE(parseParamText(kGain, "nan", 0.f));
+    CHECK(parseParamText(kGain, "\u22126", 0.f) == -6.f);
+    CHECK_FALSE(parseParamText(kGain, "loud", 0.f));
+    CHECK_FALSE(parseParamText(kGain, "", 0.f));
 }
 
 TEST_CASE("the text shown for a value can be typed back in") {
@@ -126,7 +135,7 @@ TEST_CASE("the text shown for a value can be typed back in") {
                 const float v = knobToParam(p, t);
                 CAPTURE(std::string(p.id));
                 CAPTURE(paramText(p, v));
-                const auto back = parseParamText(p, paramText(p, v));
+                const auto back = parseParamText(p, paramText(p, v), p.min);
                 REQUIRE(back);
                 CHECK(std::fabs(paramToKnob(p, *back) - paramToKnob(p, v)) < 0.03f);
             }

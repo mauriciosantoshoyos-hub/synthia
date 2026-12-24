@@ -28,7 +28,7 @@ cmake --build build -j
 
 - **MIDI keyboard:** plug it in; it works at once. *Settings* has the choice of device, and whether notes go to voices by channel or to the next free voice (for chords).
 - **Computer keyboard:** `Z` to `M` and `Q` to `U` are two octaves of piano keys, with the black keys in the row above. `,` and `.` change the octave. `Space` starts and stops the sequencers. `Esc` silences everything.
-- **Knobs:** drag, with `Shift` for fine steps. Double-click resets. Right-click types a value.
+- **Knobs:** drag, with `Shift` for fine steps. Double-click resets. Right-click types a value. "5" means the unit on display; "5 ms", "2.4k" and "-inf" work too.
 - **Size:** `Ctrl` with `+`, `-` and `0`, or the A− and A+ buttons.
 
 Your presets are in `~/.local/share/synth/presets`, and settings in `~/.config/synth/ui.json`.

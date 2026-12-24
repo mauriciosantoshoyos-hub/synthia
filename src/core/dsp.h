@@ -11,6 +11,9 @@ inline float clampf(float v, float lo, float hi) {
     return v < lo ? lo : (v > hi ? hi : v);
 }
 
+/// Mixer levels at or below this count as minus infinity.
+constexpr float kSilentDb = -60.f;
+
 inline float midiToHz(float note) {
     return 440.f * std::pow(2.f, (note - 69.f) / 12.f);
 }

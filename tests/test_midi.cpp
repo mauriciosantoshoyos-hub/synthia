@@ -40,6 +40,21 @@ TEST_CASE("ALSA events become MIDI messages") {
     CHECK_FALSE(fromAlsa(event(SND_SEQ_EVENT_SYSEX)));
 }
 
+TEST_CASE("only connections that must change are touched") {
+    const MidiSource keys{{20, 0}, "Keystation"}, pads{{24, 0}, "Pads"}, pads2{{24, 1}, "Pads"};
+    const auto all = planConnections({}, {keys, pads}, "");
+    CHECK(all.add == std::vector<MidiPort>{{20, 0}, {24, 0}});
+    CHECK(all.drop.empty());
+    // Another device arrives while the first one is being played.
+    const auto more = planConnections({{20, 0}}, {keys, pads, pads2}, "");
+    CHECK(more.add == std::vector<MidiPort>{{24, 0}, {24, 1}});
+    CHECK(more.drop.empty());
+    const auto one = planConnections({{20, 0}, {24, 0}}, {keys, pads, pads2}, "Pads");
+    CHECK(one.add == std::vector<MidiPort>{{24, 1}});
+    CHECK(one.drop == std::vector<MidiPort>{{20, 0}});
+    CHECK(planConnections({{20, 0}}, {}, "").drop.size() == 1);
+}
+
 TEST_CASE("unplugging a keyboard lets go of its keys and pedal") {
     HeldKeys h;
     h.track(noteOnEvent(0, 60, 100));
