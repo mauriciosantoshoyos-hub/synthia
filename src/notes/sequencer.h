@@ -95,9 +95,31 @@ public:
     int position() const { return position_; }
     void setPosition(int p) { position_ = p; }
 
+    /// Whether the keys that are played fill the steps. It isn't part of a preset.
+    bool recording() const { return recording_; }
+    /// @brief Start or stop recording. While the sequencer stands still, it starts at step 1.
+    void setRecording(bool on) {
+        if (on && !recording_) cursor_ = 0;
+        recording_ = on;
+    }
+    /// The step that the next key fills while the sequencer stands still.
+    int cursor() const { return std::min<int>(cursor_, length() - 1); }
+    void setCursor(int i) { cursor_ = std::clamp(i, 0, kSeqSteps - 1); }
+    /// @brief Go on to the next step, and from the last one back to the first.
+    void advanceCursor() { cursor_ = (cursor() + 1) % length(); }
+    /// @brief Make the step at the cursor silent and go on to the next one.
+    void enterRest() {
+        SeqStep s = step(cursor());
+        s.on = false;
+        setStep(cursor(), s);
+        advanceCursor();
+    }
+
 private:
     std::array<Shared<uint32_t>, kSeqSteps> steps_{};
     Shared<int> position_{-1};
+    Shared<bool> recording_{false};
+    Shared<int> cursor_{0};
 };
 
 }  // namespace synth

@@ -257,3 +257,114 @@ TEST_CASE("removing a voice in the middle leaves the others as they were") {
     CHECK(s.current(3) == "Pluck");
     CHECK(e->voices().voice(3).looper().note(0).note == 61);
 }
+
+TEST_CASE("steps are recorded one after the other while the sequencer stands still") {
+    auto e = makeEngine();
+    e->clock().setPlaying(false);
+    Sequencer& seq = e->voices().voice(0).seq();
+    seq.setParam(Sequencer::PLength, 4.f);
+    seq.setStep(1, {true, 33, 100, 0.9f});
+    seq.setStep(2, {true, 34, 100, 0.9f});
+    render(*e, 256, {noteOnEvent(0, 40, 100), noteOffEvent(0, 40)});
+    CHECK_FALSE(seq.step(0).on);  // not recording yet
+    e->recordSteps(0, true);
+    CHECK(seq.cursor() == 0);
+    render(*e, 256, {noteOnEvent(0, 60, 111)});
+    render(*e, 48000, {noteOffEvent(0, 60), noteOnEvent(0, 62, 50)});
+    CHECK(seq.cursor() == 2);
+    seq.enterRest();
+    render(*e, 256, {noteOffEvent(0, 62), noteOnEvent(0, 64, 70)});
+    CHECK(seq.cursor() == 0);  // from the last step to the first
+    CHECK(seq.step(0).on);
+    CHECK(seq.step(0).note == 60);
+    CHECK(seq.step(0).vel == 111);
+    CHECK(seq.step(1).note == 62);
+    CHECK(seq.step(1).gate == doctest::Approx(0.9f));  // step by step, the gate stays as it was set
+    CHECK_FALSE(seq.step(2).on);
+    CHECK(seq.step(3).note == 64);
+    CHECK(e->voices().voice(0).soundingNote() == 64);  // and every key is heard
+    e->recordSteps(0, false);
+    render(*e, 256, {noteOffEvent(0, 64), noteOnEvent(0, 70, 70)});
+    CHECK(seq.step(0).note == 60);
+    seq.setParam(Sequencer::PLength, 1.f);  // a shorter pattern must not leave the cursor outside
+    CHECK(seq.cursor() == 0);
+}
+
+TEST_CASE("while the sequencer plays, notes go to the nearest step and are heard once") {
+    constexpr int kStep = kBeat / 4;
+    auto e = makeEngine();
+    Sequencer& seq = e->voices().voice(0).seq();
+    e->recordSteps(0, true);
+    CHECK(seq.on());
+    render(*e, 2 * kStep + 1500);  // a little after step 3
+    render(*e, kStep * 3 / 4, {noteOnEvent(0, 60, 90)});
+    render(*e, 6 * kStep - 1500 - (2 * kStep + 1500 + kStep * 3 / 4), {noteOffEvent(0, 60)});
+    // A little before step 7. It is heard now, and not again when the step arrives.
+    render(*e, 32, {noteOnEvent(0, 67, 80)});
+    render(*e, 256, {noteOffEvent(0, 67)});
+    CHECK(onsets(*e, 2 * kStep).empty());
+    CHECK(seq.step(2).on);
+    CHECK(seq.step(2).note == 60);
+    CHECK(seq.step(2).vel == 90);
+    CHECK(seq.step(2).gate == doctest::Approx(0.75f).epsilon(0.03));
+    CHECK(seq.step(6).on);
+    CHECK(seq.step(6).note == 67);
+    CHECK(seq.step(6).gate == doctest::Approx(0.1f));
+    int on = 0;
+    for (int i = 0; i < kSeqSteps; ++i) on += seq.step(i).on;
+    CHECK(on == 2);
+    e->recordSteps(0, false);
+    CHECK(seq.on());
+    render(*e, 16 * kStep - (8 * kStep - 1500 + 288));
+    const auto heard = onsets(*e, 16 * kStep);
+    REQUIRE(heard.size() == 2);  // from the next round on, both are played
+    CHECK(heard[0].second == 60);
+    CHECK(std::abs(heard[0].first - 2 * kStep) <= 64);
+    CHECK(heard[1].second == 67);
+    CHECK(std::abs(heard[1].first - 6 * kStep) <= 64);
+}
+
+TEST_CASE("a long note fills one whole step, and every order records where it plays") {
+    constexpr int kStep = kBeat / 4;
+    for (int order = 0; order < 4; ++order) {
+        CAPTURE(order);
+        auto e = makeEngine();
+        Sequencer& seq = e->voices().voice(0).seq();
+        seq.setParam(Sequencer::PLength, 8.f);
+        seq.setParam(Sequencer::PDirection, static_cast<float>(order));
+        e->recordSteps(0, true);
+        render(*e, 3 * kStep + 1000);
+        const int playing = seq.position();
+        render(*e, 3 * kStep, {noteOnEvent(0, 55, 100)});
+        render(*e, 256, {noteOffEvent(0, 55)});
+        CHECK(seq.step(playing).on);
+        CHECK(seq.step(playing).note == 55);
+        CHECK(seq.step(playing).gate == 1.f);
+    }
+}
+
+TEST_CASE("recording steps takes all keys, and nothing hangs when it ends") {
+    for (const Routing routing : {Routing::ByChannel, Routing::RoundRobin, Routing::Layered, Routing::Selected}) {
+        CAPTURE(static_cast<int>(routing));
+        auto e = makeEngine();
+        e->clock().setPlaying(false);
+        e->voices().setVoiceCount(3);
+        e->voices().setRouting(routing);
+        e->recordSteps(1, true);
+        CHECK(e->voices().selectedIndex() == 1);
+        render(*e, 256);
+        render(*e, 256, {noteOnEvent(0, 60, 100)});
+        render(*e, 256, {noteOffEvent(0, 60)});
+        render(*e, 256, {noteOnEvent(0, 62, 100)});
+        CHECK(e->voices().voice(1).seq().step(0).note == 60);
+        CHECK(e->voices().voice(1).seq().step(1).note == 62);
+        CHECK_FALSE(e->voices().voice(0).seq().step(0).on);
+        e->recordSteps(1, false);
+        render(*e, 256);
+        render(*e, 256, {noteOffEvent(0, 62)});
+        for (int v = 0; v < 3; ++v) CHECK(e->voices().voice(v).soundingNote() == -1);
+        e->recordSteps(1, true);
+        e->voices().setSelected(2);
+        CHECK_FALSE(e->voices().voice(1).seq().recording());
+    }
+}

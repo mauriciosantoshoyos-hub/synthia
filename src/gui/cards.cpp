@@ -48,8 +48,12 @@ void arpeggiatorCard(const Style& s, ImVec2 origin, const Box& box, Arpeggiator&
     endCard();
 }
 
+/// Report whether keys fill the steps one after the other now, because the sequencer stands still.
+bool enteringSteps(const Sequencer& seq) { return seq.recording() && seq.position() < 0; }
+
 void stepButton(const Style& s, PanelState& state, Sequencer& seq, int voice, int i, ImVec2 size) {
     const Theme& t = s.theme;
+    const bool entering = enteringSteps(seq);
     SeqStep step = seq.step(i);
     const ImVec2 p = ImGui::GetCursorScreenPos();
     ImGui::PushID(i);
@@ -58,6 +62,7 @@ void stepButton(const Style& s, PanelState& state, Sequencer& seq, int voice, in
     const ImGuiID id = ImGui::GetItemID();
     if (ImGui::IsItemActivated()) {
         state.editStep = i;
+        seq.setCursor(i);
         store->SetInt(id, step.note);
     }
     // Dragging a step up or down changes its note. A click without dragging switches it.
@@ -69,13 +74,14 @@ void stepButton(const Style& s, PanelState& state, Sequencer& seq, int voice, in
     } else if (ImGui::IsItemDeactivated() && ImGui::IsItemHovered() &&
                std::fabs(ImGui::GetIO().MouseDragMaxDistanceSqr[0]) < ImGui::GetIO().MouseDragThreshold *
                                                                           ImGui::GetIO().MouseDragThreshold) {
-        step.on = !step.on;
+        if (!entering) step.on = !step.on;
         seq.setStep(i, step);
     }
     if (ImGui::IsItemHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) state.editStep = i;
     const bool hot = ImGui::IsItemHovered() || ImGui::IsItemActive();
     hint("Step " + std::to_string(i + 1) + (step.on ? ": " + noteName(step.note) : ": rest") +
-         "\n\nClick: on or off\nDrag up or down: change the note\nRight-click: select without changing it");
+         (entering ? "\n\nClick: record from here on\nDrag up or down: change the note"
+                   : "\n\nClick: on or off\nDrag up or down: change the note\nRight-click: select without changing it"));
 
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 q(p.x + size.x, p.y + size.y);
@@ -96,7 +102,8 @@ void stepButton(const Style& s, PanelState& state, Sequencer& seq, int voice, in
                std::to_string(i + 1));
     }
     if (seq.position() == i) dl->AddRect(p, q, packColor(t.text), round, 0, std::max(2.f, 0.16f * s.px));
-    else if (state.editStep == i) dl->AddRect(p, q, packColor(t.modulation), round, 0, std::max(1.5f, 0.12f * s.px));
+    else if (state.editStep == i) dl->AddRect(p, q, packColor(entering ? t.record : t.modulation), round, 0,
+                                                std::max(1.5f, (entering ? 0.18f : 0.12f) * s.px));
     mappable(s, "voice" + std::to_string(voice + 1) + ".steps." + std::to_string(i + 1), p, q);
     ImGui::PopID();
 }
@@ -161,11 +168,31 @@ void playButton(const Style& s, AudioEngine& engine, Sequencer& seq, int voice) 
     hint(playing ? "Stop this sequencer. Other voices play on." : "Play this sequencer.");
 }
 
+/// Record keys into the steps: in rhythm while the sequencer plays, and else one step after the other.
+void recordSteps(const Style& s, AudioEngine& engine, Sequencer& seq, int voice) {
+    const std::string id = "voice" + std::to_string(voice + 1) + ".steps.";
+    if (litButton(s, "● Rec##steps", seq.recording(), s.theme.record, s.theme.onRecord)) engine.recordSteps(voice, !seq.recording());
+    hint(!seq.recording()       ? "Record what you play into the steps.\n\nWhile it plays: each note goes to the nearest step.\n"
+                                  "While it is stopped: each key fills one step and moves on to the next."
+         : enteringSteps(seq) ? "Recording step by step. Press a key for the marked step, or Rest to leave it silent. "
+                                "Press Play to record in rhythm. Click to stop recording."
+                              : "Recording. Each note you play goes to the nearest step. Click to stop recording; the pattern plays on.");
+    mappable(s, id + "record");
+    if (!enteringSteps(seq)) return;
+    ImGui::SameLine(0, 0.2f * s.px);
+    if (button(s, "Rest")) seq.enterRest();
+    hint("Leave this step silent and go on to the next.");
+    mappable(s, id + "rest");
+}
+
 void sequencerCard(const Style& s, PanelState& state, ImVec2 origin, const Box& box, int columns, Sequencer& seq,
                    AudioEngine& engine, int voice) {
     beginCard(s, "seq", origin, box, CardKind::Note, "Sequencer", seq.on());
     ImGui::SameLine(0, 0.8f * s.px);
     playButton(s, engine, seq, voice);
+    ImGui::SameLine(0, 0.2f * s.px);
+    recordSteps(s, engine, seq, voice);
+    if (enteringSteps(seq)) state.editStep = seq.cursor();
     powerSwitch(s, seq);
 
     const ParamInfo& length = seq.paramInfo(Sequencer::PLength);

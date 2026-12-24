@@ -142,6 +142,12 @@ void ControlTargets::addVoice(const std::string& prefix, const std::string& labe
               [e](int v, bool on) { e->loop(v, on); });
     addAction(".loop.clear", "Clear the loop", "red", [e, voice] { e->voices().voice(voice()).looper().clear(); },
               [e](int v) { return e->voices().voice(v).looper().size() > 0; });
+    addSwitch(".steps.record", "Record steps", "red", [e](int v) { return e->voices().voice(v).seq().recording(); },
+              [e](int v, bool on) { e->recordSteps(v, on); });
+    addAction(".steps.rest", "Enter a rest", "white", [e, voice] {
+        Sequencer& seq = e->voices().voice(voice()).seq();
+        if (seq.recording()) seq.enterRest();
+    }, [e](int v) { return e->voices().voice(v).seq().recording(); });
     addAction(".preset.next", "Next preset", "white", {}, [](int) { return false; });
     addAction(".preset.previous", "Previous preset", "white", {}, [](int) { return false; });
     if (prefix != "selected") {

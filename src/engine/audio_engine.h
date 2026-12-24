@@ -48,6 +48,16 @@ public:
         voices_.setRecording(voice, on);
         if (on && voices_.voice(voice).looper().filling()) clock_.setPlaying(true);
     }
+    /// @brief Start or stop recording keys into a voice's sequencer steps. Starting also selects the voice.
+    ///
+    /// While the transport runs, the sequencer is switched on, so that the keys follow its rhythm. While it
+    /// stands still, they fill one step after the other.
+    void recordSteps(int voice, bool on) {
+        if (on) voices_.setSelected(voice);
+        Sequencer& seq = voices_.voice(voice).seq();
+        if (on && clock_.playing()) seq.setParam(Sequencer::POn, 1.f);
+        seq.setRecording(on);
+    }
     /// @brief Start or stop a voice's loop. Starting also starts the transport.
     void loop(int voice, bool on) {
         voices_.setLooping(voice, on);

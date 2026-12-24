@@ -406,6 +406,7 @@ void PresetStore::clear(AudioEngine& eng) {
     eng.voices().setRouting(Routing::Selected);
     slots_ = Slots{};
     setup_.clear();
+    eng.voices().voice(0).seq().setRecording(false);
     voicesReplaced(eng);
 }
 
@@ -431,6 +432,7 @@ void PresetStore::removeVoice(AudioEngine& eng, int voice) {
     FinalMixer& mix = vm.mixer();
     const int last = vm.voiceCount() - 1;
     if (last < 1 || voice < 0 || voice > last) return;
+    for (int i = 0; i < kMaxVoices; ++i) vm.voice(i).seq().setRecording(false);  // keys must not fill another track
     struct Track {
         json voice, loop;
         float level, pan;

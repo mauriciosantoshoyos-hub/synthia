@@ -192,6 +192,7 @@ private:
     void stopLoop();
     double nextLoopBeat() const;
     void record(const MidiEvent& ev);
+    void recordStep(const MidiEvent& ev);
     void finishRecording(int index);
     void finishAllRecording();
     bool fxRinging() const;
@@ -233,6 +234,15 @@ private:
 
     std::array<LoopHeld, 16> loopHeld_{};
     int loopHeldCount_ = 0;
+    /// The key that filled a step last. How long it is held becomes the step's gate.
+    struct StepKey {
+        int note = -1;
+        int position = 0;
+        double beat = 0.0;
+    };
+    StepKey stepKey_{};
+    int64_t skippedStep_ = kNoStep;  // heard live already, because its key came a little early
+    static constexpr int64_t kNoStep = std::numeric_limits<int64_t>::min();
     std::array<Recorded, 16> recorded_{};
     int recordedCount_ = 0;
     std::array<double, Looper::kCapacity> notBefore_{};  // when a new loop note may sound for the first time

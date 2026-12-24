@@ -206,6 +206,7 @@ void Voice::setHeld(const HeldNotes& now) {
 
 void Voice::handleMidi(const MidiEvent& ev) {
     if (recording_) record(ev);
+    if (seq_.recording()) recordStep(ev);
     if (ev.type() == 0xE0 || ev.isControl(1)) {
         (ev.isControl(1) ? wheel_ : bend_) = ev;
         note(ev);
@@ -245,6 +246,8 @@ void Voice::followSettings() {
 
 void Voice::stopSequencer() {
     seqRunning_ = false;
+    skippedStep_ = kNoStep;
+    stepKey_.note = -1;
     seq_.setPosition(-1);
     if (seqTrack_.note >= 0) {
         const int note = seqTrack_.note;
@@ -278,9 +281,11 @@ bool Voice::followBeat(const Context& ctx, int frames) {
 void Voice::stepSequencer() {
     const double beat = gridBeat(seqTrack_.next, seqTrack_.length, seqTrack_.swing);
     seqTrack_.random = nextRandom(seqTrack_.random);
-    const int position = seqPosition(seq_.direction(), seqTrack_.next++, seq_.length(), seqTrack_.random);
+    const int64_t gridStep = seqTrack_.next++;
+    const int position = seqPosition(seq_.direction(), gridStep, seq_.length(), seqTrack_.random);
     seq_.setPosition(position);
-    const SeqStep s = seq_.step(position);
+    SeqStep s = seq_.step(position);
+    if (gridStep == skippedStep_) s.on = false;
     const int previous = seqTrack_.note;
     seqTrack_.note = -1;
     // A tied step (gate 100%) lets go of the old note only after the new one starts, which makes legato work.
@@ -292,6 +297,39 @@ void Voice::stepSequencer() {
         if (!arp_.on()) startNote(s.note, s.vel, sounding_ >= 0);
     }
     if (previous >= 0 && !(s.on && previous == s.note)) setHeld(withoutReasons(held_, kHeldBySequencer, previous));
+}
+
+/// Take a key into the pattern. While the sequencer plays, the key goes to the nearest step. While it stands
+/// still, each key fills the step at the cursor and the cursor moves on.
+void Voice::recordStep(const MidiEvent& ev) {
+    if (ev.isNoteOff() && ev.data1 == stepKey_.note) {
+        SeqStep s = seq_.step(stepKey_.position);
+        const double held = nowBeat_ - stepKey_.beat;
+        if (s.on && s.note == ev.data1 && held >= 0.0 && seqTrack_.length > 0.0) {
+            s.gate = static_cast<float>(std::min(1.0, held / seqTrack_.length));
+            seq_.setStep(stepKey_.position, s);
+        }
+        stepKey_.note = -1;
+    }
+    if (!ev.isNoteOn()) return;
+    if (!seqRunning_) {
+        SeqStep s = seq_.step(seq_.cursor());
+        s.on = true;
+        s.note = ev.data1;
+        s.vel = ev.data2;
+        seq_.setStep(seq_.cursor(), s);
+        seq_.advanceCursor();
+        return;
+    }
+    const auto beatOf = [&](int64_t step) { return gridBeat(step, seqTrack_.length, seqTrack_.swing); };
+    // In random order nobody knows which step comes next, so the key belongs to the one that plays now.
+    const bool random = seq_.direction() == SeqDirection::Random;
+    const bool early = !random && beatOf(seqTrack_.next) - nowBeat_ < nowBeat_ - beatOf(seqTrack_.next - 1);
+    const int64_t gridStep = early ? seqTrack_.next : seqTrack_.next - 1;
+    if (early) skippedStep_ = gridStep;
+    const int position = random ? std::max(0, seq_.position()) : seqPosition(seq_.direction(), gridStep, seq_.length(), 0);
+    seq_.setStep(position, {true, ev.data1, ev.data2, 0.5f});
+    stepKey_ = {ev.data1, position, nowBeat_};
 }
 
 // --- The loop ----------------------------------------------------------------------------------

@@ -135,9 +135,11 @@ void VoiceManager::followSettings() {
         if (liveRouting_ == Routing::Selected) voice(liveSelected_).handleMidi(MidiEvent{0xE0, 0, 64});
         liveSelected_ = selected_;
     }
-    if (routing() == liveRouting_) return;
+    // Who records steps wants all keys to go there, whatever the channel or the order of voices.
+    const Routing wanted = voice(liveSelected_).seq().recording() ? Routing::Selected : routing();
+    if (wanted == liveRouting_) return;
     // The note-off of a key that is down now would go to another voice, and its note would never end.
-    liveRouting_ = routing();
+    liveRouting_ = wanted;
     for (Voice& v : voices_) v.letGoOfKeyboard();
     noteOf_.fill(-1);
 }

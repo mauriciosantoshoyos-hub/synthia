@@ -39,7 +39,13 @@ public:
     int voiceCount() const { return count_; }
     void setRouting(Routing r) { routing_ = static_cast<int>(r); }
     Routing routing() const { return static_cast<Routing>(routing_.get()); }
-    void setSelected(int i) { selected_ = std::clamp(i, 0, voiceCount() - 1); }
+    /// @brief Select a voice. The others stop recording steps, because the keys don't go there any more.
+    void setSelected(int i) {
+        const int now = std::clamp(i, 0, voiceCount() - 1);
+        selected_ = now;
+        for (int v = 0; v < kMaxVoices; ++v)
+            if (v != now) voice(v).seq().setRecording(false);
+    }
     int selectedIndex() const { return selected_; }
     /// @brief Start or stop recording into a voice's loop. Voices that share a keyboard record together.
     void setRecording(int voice, bool on);

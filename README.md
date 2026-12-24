@@ -30,6 +30,7 @@ cmake --build build -j
 - **Voices:** each one is a track with its preset, mute, solo and a loop. *Add a voice* makes another track, × takes one away, and neither changes the others. Click a track's number to see its sound below and to play it.
 - **Loops:** press *Rec* on a track and play. What you played comes back on every round, and you can add more on top. *Click* helps to keep time.
 - **Play** (or `Space`) starts all loops and sequencers together. The sequencer has a Play button of its own.
+- **Sequencer:** click steps on and drag them up or down, or press *Rec* on its card and play. While it runs, each note goes to the nearest step. While it is stopped, each key fills one step and moves on to the next, and *Rest* leaves one silent.
 - **Presets:** choosing one changes only that voice. **Setups…** loads or saves all voices together, and has complete grooves to start from.
 - **Computer keyboard:** `Z` to `M` and `Q` to `U` are two octaves of piano keys, with the black keys in the row above. `,` and `.` change the octave. `Esc` silences everything.
 - **Knobs:** drag, with `Shift` for fine steps. Double-click resets. Right-click types a value. "5" means the unit on display; "5 ms", "2.4k" and "-inf" work too.
