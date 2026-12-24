@@ -26,7 +26,7 @@ cmake --build build -j
 
 ## Play
 
-- **MIDI keyboard:** plug it in; it works at once. *Settings* has the choice of device, and whether notes go to voices by channel, to the next free voice (for chords) or to all voices at once.
+- **MIDI keyboard:** plug it in; it works at once. To play from another program, choose it in *Settings*. *Settings* has the choice of device, and whether notes go to voices by channel, to the next free voice (for chords) or to all voices at once.
 - **Presets:** every voice has its own. Pick a voice's tab, then its preset; the other voices stay as they are. **Setups…** loads or saves all voices together, and has complete grooves to start from.
 - **Computer keyboard:** `Z` to `M` and `Q` to `U` are two octaves of piano keys, with the black keys in the row above. `,` and `.` change the octave. `Space` starts and stops the sequencers. `Esc` silences everything.
 - **Knobs:** drag, with `Shift` for fine steps. Double-click resets. Right-click types a value. "5" means the unit on display; "5 ms", "2.4k" and "-inf" work too.

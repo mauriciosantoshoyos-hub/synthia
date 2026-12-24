@@ -28,6 +28,7 @@ std::vector<MidiSource> findSources(snd_seq_t* seq) {
     snd_seq_client_info_set_client(client, -1);
     while (snd_seq_query_next_client(seq, client) >= 0) {
         const int id = snd_seq_client_info_get_client(client);
+        const bool hardware = snd_seq_client_info_get_type(client) == SND_SEQ_KERNEL_CLIENT;
         const std::string clientName = snd_seq_client_info_get_name(client);
         if (id == SND_SEQ_CLIENT_SYSTEM || id == snd_seq_client_id(seq) || clientName == "Midi Through") continue;
         snd_seq_port_info_set_client(port, id);
@@ -37,7 +38,7 @@ std::vector<MidiSource> findSources(snd_seq_t* seq) {
             if ((snd_seq_port_info_get_capability(port) & need) != need) continue;
             const std::string portName = snd_seq_port_info_get_name(port);
             const bool repeats = portName.compare(0, clientName.size(), clientName) == 0;
-            out.push_back({{id, snd_seq_port_info_get_port(port)}, repeats ? portName : clientName + " " + portName});
+            out.push_back({{id, snd_seq_port_info_get_port(port)}, repeats ? portName : clientName + " " + portName, hardware});
         }
     }
     return out;
@@ -97,7 +98,7 @@ ConnectionPlan planConnections(const std::set<MidiPort>& connected, const std::v
                                const std::string& wanted) {
     std::set<MidiPort> target;
     for (const MidiSource& s : sources)
-        if (wanted.empty() || s.name == wanted) target.insert(s.address);
+        if (wanted.empty() ? s.hardware : s.name == wanted) target.insert(s.address);
     ConnectionPlan plan;
     std::set_difference(connected.begin(), connected.end(), target.begin(), target.end(), std::back_inserter(plan.drop));
     std::set_difference(target.begin(), target.end(), connected.begin(), connected.end(), std::back_inserter(plan.add));

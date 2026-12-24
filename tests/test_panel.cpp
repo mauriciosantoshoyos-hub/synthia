@@ -139,3 +139,29 @@ TEST_CASE("Escape closes a menu first, and only then stops everything") {
     escape();
     CHECK_FALSE(p.engine->clock().playing());
 }
+
+TEST_CASE("the sequencer's Play button switches it on and starts at step 1, and Stop stops it") {
+    Panel p(1300, 900);
+    p.frame();
+    Sequencer& seq = p.engine->voices().voice(0).seq();
+    render(*p.engine, 40000);  // the transport runs from the start, so it is somewhere in the middle by now
+    const auto press = [&] {
+        for (const Spot& c : sweep(p, ImRect(300, 60, 1300, 160), 1.f)) {
+            const bool on = seq.on(), playing = p.engine->clock().playing();
+            p.point(c.x, c.y);
+            if (std::string(GImGui->HoveredWindow ? GImGui->HoveredWindow->Name : "").find("seq") == std::string::npos) continue;
+            if (c.id != GImGui->HoveredWindow->GetID(on && playing ? "■ Stop##play" : "▶ Play##play")) continue;
+            p.click();
+            return true;
+        }
+        return false;
+    };
+    REQUIRE(press());
+    CHECK(seq.on());
+    CHECK(p.engine->clock().playing());
+    render(*p.engine, 256);
+    CHECK(seq.position() == 0);
+    REQUIRE(press());
+    CHECK(seq.on());
+    CHECK_FALSE(p.engine->clock().playing());
+}

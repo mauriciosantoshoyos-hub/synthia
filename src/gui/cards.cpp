@@ -135,8 +135,29 @@ void stepEditor(const Style& s, PanelState& state, Sequencer& seq) {
     ImGui::PopID();
 }
 
-void sequencerCard(const Style& s, PanelState& state, ImVec2 origin, const Box& box, int columns, Sequencer& seq) {
+/// Play or stop, for the sequencers of all voices.
+void playButton(const Style& s, AudioEngine& engine, Sequencer& seq) {
+    Clock& clock = engine.clock();
+    // The transport may run while this sequencer is off. Then nothing plays here, so the button says Play.
+    const bool playing = clock.playing() && seq.on();
+    if (button(s, playing ? "■ Stop##play" : "▶ Play##play", playing, s.size(5.2f, em::kRow))) {
+        // Join the other sequencers where they are, or else begin at step 1.
+        bool othersPlay = false;
+        for (int v = 0; v < engine.voices().voiceCount(); ++v) othersPlay |= engine.voices().voice(v).seq().on();
+        seq.setParam(Sequencer::POn, 1.f);
+        if (playing) clock.setPlaying(false);
+        else if (othersPlay) clock.setPlaying(true);
+        else clock.restart();
+    }
+    hint(playing ? "Stop the sequencers of all voices (space bar)."
+                 : "Play this sequencer, together with those of the other voices that are on (space bar starts and stops them).");
+}
+
+void sequencerCard(const Style& s, PanelState& state, ImVec2 origin, const Box& box, int columns, Sequencer& seq,
+                   AudioEngine& engine) {
     beginCard(s, "seq", origin, box, CardKind::Note, "Sequencer", seq.on());
+    ImGui::SameLine(0, 0.8f * s.px);
+    playButton(s, engine, seq);
     powerSwitch(s, seq);
 
     const ParamInfo& length = seq.paramInfo(Sequencer::PLength);
@@ -144,7 +165,7 @@ void sequencerCard(const Style& s, PanelState& state, ImVec2 origin, const Box& 
     flow(6.8f * s.px);
     choiceMenu(s, "Rate", seq, Sequencer::PRate, 4.6f);
     flow(9.f * s.px);
-    choiceMenu(s, "Play", seq, Sequencer::PDirection, 6.8f);
+    choiceMenu(s, "Order", seq, Sequencer::PDirection, 6.8f);
     flow(7.f * s.px);
     const ParamInfo& swing = seq.paramInfo(Sequencer::PSwing);
     slider(s, valueOf(seq, Sequencer::PSwing), 6.5f * s.px, "Swing " + paramText(swing, seq.param(Sequencer::PSwing)));
@@ -567,11 +588,11 @@ constexpr std::array<EffectShape, kFxCount> kEffectShapes{{{18.5f, 3, true},
 
 }  // namespace
 
-void drawNotes(const Style& s, PanelState& state, Voice& v) {
+void drawNotes(const Style& s, PanelState& state, AudioEngine& engine, Voice& v) {
     const NotesLayout l = notesLayout(ImGui::GetContentRegionAvail().x, s.px, v.seq().length());
     const ImVec2 origin = ImGui::GetCursorScreenPos();
     arpeggiatorCard(s, origin, l.arpeggiator, v.arp());
-    sequencerCard(s, state, origin, l.sequencer, l.stepColumns, v.seq());
+    sequencerCard(s, state, origin, l.sequencer, l.stepColumns, v.seq(), engine);
     ImGui::SetCursorScreenPos(origin);
     ImGui::Dummy(ImVec2(1, l.height));
 }

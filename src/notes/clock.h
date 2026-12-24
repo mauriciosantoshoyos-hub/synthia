@@ -5,6 +5,7 @@
 #include "core/shared.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 
 namespace synth {
@@ -32,6 +33,11 @@ public:
     float bpm() const { return bpm_; }
     void setPlaying(bool p) { playing_ = p; }
     bool playing() const { return playing_; }
+    /// @brief Play from beat 0, even if the transport is running already.
+    void restart() {
+        restart_ = true;
+        playing_ = true;
+    }
 
     void reset() {
         beat_ = 0.0;
@@ -54,7 +60,7 @@ public:
     /// Starting the transport goes back to beat 0, unless a host has just said where it is.
     BeatSpan advance(int frames, float sampleRate) {
         const bool now = playing_;
-        const bool restarted = now && !wasPlaying_;
+        const bool restarted = (restart_.exchange(false) || !wasPlaying_) && now;
         wasPlaying_ = now;
         if (restarted && !synced_) beat_ = 0.0;
         synced_ = false;
@@ -67,6 +73,7 @@ public:
 private:
     Shared<float> bpm_{120.f};
     Shared<bool> playing_{true};
+    std::atomic<bool> restart_{false};
     double beat_ = 0.0;
     bool wasPlaying_ = false;
     bool synced_ = false;

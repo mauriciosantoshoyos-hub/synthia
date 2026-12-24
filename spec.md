@@ -125,7 +125,7 @@ Ranges and defaults are decisions for v1; change them here if they don't sound r
 
 | Module | Parameters |
 |---|---|
-| MIDI input (shared) | Device: one, or all that are connected (default). Routing: by MIDI channel (default; channel N → voice N, and channels without a voice are ignored) round robin, or layered (every voice plays every note, so that sounds stack up). When a device disappears, its keys and pedal are let go; the other devices play on undisturbed. A change of routing lets go of all keys, because their note-offs would go elsewhere. |
+| MIDI input (shared) | Device: one, or all connected hardware (default). Ports of other programs are only heard when chosen, because some send notes that aren't meant as music, such as Lampboard's, which light a controller's buttons. Routing: by MIDI channel (default; channel N → voice N, and channels without a voice are ignored) round robin, or layered (every voice plays every note, so that sounds stack up). When a device disappears, its keys and pedal are let go; the other devices play on undisturbed. A change of routing lets go of all keys, because their note-offs would go elsewhere. |
 | Voice manager | Voice count 1–8 (default 2). Round robin prefers a silent voice, then one that is only releasing, then one that only the pedal holds, then takes the oldest note. Pitch bend, mod wheel and pedal then act on all voices. Voices that are switched off keep following the controllers, so they are in tune when they come back. |
 | Sequencer (per voice) | On/off; 32 steps; per step: on, note (0–127), velocity (1–127), gate (10–100% of a step); length 1–32 steps; rate 1/4, 1/8, 1/16, 1/32 (+ triplets); direction: forward, reverse, ping-pong, random; swing 0–75%; patterns saved per voice, and can be copied between voices |
 | Arpeggiator (per voice) | On/off; pattern: up, down, up-down, random, as played; rate 1/4–1/32 (+ triplets); octaves 1–4; gate 10–100%; swing 0–75%; hold (latch) |
@@ -211,6 +211,7 @@ Bypassed effects cost no CPU. Delay and reverb tails keep ringing after the note
 - **Sequencer steps:** click for on or off, drag up or down for the note, right-click to select without changing.
 - **The computer keyboard and the on-screen piano play the selected voice.** A key lets go even if it is released in a text field or another window.
 - **Remembered between launches:** text size, theme, window size, open sections, audio and MIDI device, sample rate and buffer.
+- **Play and Stop are on the sequencer card,** because they only drive the sequencers. Play switches the card's own sequencer on and starts those of all voices that are on; Stop stops them all. The tempo stays in the top bar, because arpeggiators and synced effects follow it too.
 - **Problems are shown in the top bar** in plain words: no sound card, a preset that can't be saved, and so on.
 
 ---

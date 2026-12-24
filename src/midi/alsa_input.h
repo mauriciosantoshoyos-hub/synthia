@@ -42,6 +42,7 @@ struct MidiPort {
 struct MidiSource {
     MidiPort address;
     std::string name;
+    bool hardware = true;  // false for a port that belongs to another program
 };
 
 /// @brief What to change so that exactly the wanted ports are connected.
@@ -53,7 +54,9 @@ struct ConnectionPlan {
 ///
 /// Connections that are still right are left out, so playing one keyboard isn't interrupted when an
 /// unrelated program or device comes or goes.
-/// @param wanted Name of the only device to listen to, or empty for all of them.
+/// @param wanted Name of the only device to listen to, or empty for all hardware. Other programs are only heard
+///               when they are chosen: one that drives a controller's lights does it with notes, which would
+///               sound here as keys that are never let go.
 ConnectionPlan planConnections(const std::set<MidiPort>& connected, const std::vector<MidiSource>& sources,
                                const std::string& wanted);
 
@@ -75,7 +78,7 @@ public:
     bool start(Sink sink);
     const std::string& error() const { return error_; }
 
-    /// @brief Listen to the device with this name, or to all of them if `name` is empty.
+    /// @brief Listen to the device with this name, or to all hardware if `name` is empty.
     void select(const std::string& name);
     std::vector<std::string> devices() const;
 

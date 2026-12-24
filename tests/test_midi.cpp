@@ -55,6 +55,14 @@ TEST_CASE("only connections that must change are touched") {
     CHECK(planConnections({{20, 0}}, {}, "").drop.size() == 1);
 }
 
+TEST_CASE("another program's port is only heard when it is chosen") {
+    // Lampboard lights a controller's buttons with note-ons. Listening to them left a tone sounding from the start.
+    const MidiSource pads{{24, 0}, "APC mini mk2 Contr"}, lights{{129, 0}, "Lampboard out", false};
+    CHECK(planConnections({}, {pads, lights}, "").add == std::vector<MidiPort>{{24, 0}});
+    CHECK(planConnections({{24, 0}, {129, 0}}, {pads, lights}, "").drop == std::vector<MidiPort>{{129, 0}});
+    CHECK(planConnections({}, {pads, lights}, "Lampboard out").add == std::vector<MidiPort>{{129, 0}});
+}
+
 TEST_CASE("unplugging a keyboard lets go of its keys and pedal") {
     HeldKeys h;
     h.track(noteOnEvent(0, 60, 100));

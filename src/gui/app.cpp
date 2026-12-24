@@ -451,12 +451,9 @@ void drawSetups(const Style& s, PanelState& state, AudioEngine& engine, PresetSt
     ImGui::EndPopup();
 }
 
-void drawTransport(const Style& s, AudioEngine& engine) {
+/// The tempo is up here, because arpeggiators, echoes and tremolos follow it too. Play is with the sequencer.
+void drawTempo(const Style& s, AudioEngine& engine) {
     static const ParamInfo tempo{"bpm", "Tempo", 40, 240, 120, "BPM", ParamCurve::Linear, false, 1};
-    const bool playing = engine.clock().playing();
-    ui::flow(6.f * s.px);
-    if (ui::button(s, playing ? "■ Stop" : "▶ Play", playing, ImVec2(5.2f * s.px, 0))) engine.clock().setPlaying(!playing);
-    ui::hint("Start or stop the sequencers (space bar).");
     ui::flow(8.f * s.px);
     ui::slider(s, {tempo, engine.clock().bpm(), [&](float v) { engine.clock().setBpm(v); }}, 8.f * s.px,
                paramText(tempo, engine.clock().bpm()));
@@ -531,6 +528,7 @@ void settingsPopup(const Style& s, PanelState& state, AudioEngine& engine, const
     label("Keyboard");
     if (host.midiProblem.empty()) {
         devicePicker("##midi", "All connected devices", host.midiDevices, p.midiDevice);
+        ui::hint("Other programs that send MIDI are only heard when you choose them here.");
     } else {
         ImGui::TextWrapped("Not available: %s", host.midiProblem.c_str());
     }
@@ -628,7 +626,7 @@ void drawTopBar(const Style& s, PanelState& state, AudioEngine& engine, PresetSt
     ImGui::PopFont();
     ImGui::SameLine();
     drawSetups(s, state, engine, presets);
-    drawTransport(s, engine);
+    drawTempo(s, engine);
     ui::flow(ui::buttonWidth("A−"));
     if (ui::button(s, "A−")) state.prefs = withFontChange(state.prefs, -1);
     ui::hint("Make everything smaller (Ctrl and minus). Ctrl and 0 resets.");
@@ -754,7 +752,7 @@ void drawPanel(PanelState& state, AudioEngine& engine, PresetStore& presets, con
 
     const std::string notesOn = std::string(voice.arp().on() ? "Arpeggiator on" : "Arpeggiator off") +
                                 (voice.seq().on() ? ", sequencer on" : ", sequencer off");
-    if (sectionHeader(s, "Arpeggiator and sequencer", notesOn, state.prefs.showNotes)) ui::drawNotes(s, state, voice);
+    if (sectionHeader(s, "Arpeggiator and sequencer", notesOn, state.prefs.showNotes)) ui::drawNotes(s, state, engine, voice);
     if (sectionHeader(s, "Sound", "Solid arrows carry sound, dashed arrows move a setting", state.prefs.showSound))
         ui::drawSound(s, state, engine, voice);
     int effectsOn = 0;
