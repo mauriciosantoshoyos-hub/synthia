@@ -1,140 +1,118 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include "theme.h"
-
-#include "gui/prefs.h"
-
-#include "implot.h"
+#include "gui/theme.h"
 
 #include <algorithm>
+#include <cmath>
+#include <cstdint>
 
-namespace synth::theme {
+namespace synth {
 namespace {
 
-Colors g_colors;
-bool g_dark = true;
-int g_font = UiPrefs::kFontDefault;
-
-Colors darkPalette() {
-    Colors c;
-    return c;
+constexpr ImVec4 rgb(uint32_t hex) {
+    return {static_cast<float>((hex >> 16) & 255u) / 255.f, static_cast<float>((hex >> 8) & 255u) / 255.f,
+            static_cast<float>(hex & 255u) / 255.f, 1.f};
 }
 
-Colors lightPalette() {
-    // Solarized Light (Schoonover): cream paper, not white.
-    const ImVec4 base3{253 / 255.f, 246 / 255.f, 227 / 255.f, 1.f};
-    const ImVec4 base2{238 / 255.f, 232 / 255.f, 213 / 255.f, 1.f};
-    const ImVec4 base1{147 / 255.f, 161 / 255.f, 161 / 255.f, 1.f};
-    const ImVec4 base0{131 / 255.f, 148 / 255.f, 150 / 255.f, 1.f};
-    const ImVec4 base01{88 / 255.f, 110 / 255.f, 117 / 255.f, 1.f};
-    const ImVec4 yellow{181 / 255.f, 137 / 255.f, 0 / 255.f, 1.f};
-    const ImVec4 orange{203 / 255.f, 75 / 255.f, 22 / 255.f, 1.f};
-    const ImVec4 red{220 / 255.f, 50 / 255.f, 47 / 255.f, 1.f};
-    const ImVec4 violet{108 / 255.f, 113 / 255.f, 196 / 255.f, 1.f};
-    const ImVec4 cyan{42 / 255.f, 161 / 255.f, 152 / 255.f, 1.f};
-    const ImVec4 green{133 / 255.f, 153 / 255.f, 0 / 255.f, 1.f};
-    const ImVec4 blue{38 / 255.f, 139 / 255.f, 210 / 255.f, 1.f};
-    auto tint = [&](ImVec4 a) {
-        return ImVec4(base2.x * 0.72f + a.x * 0.28f, base2.y * 0.72f + a.y * 0.28f,
-                      base2.z * 0.72f + a.z * 0.28f, 1.f);
-    };
-    Colors c;
-    c.bg = base3;
-    c.panel = base2;
-    c.bar = {232 / 255.f, 226 / 255.f, 207 / 255.f, 1.f};
-    c.osc = tint(yellow);
-    c.env = tint(green);
-    c.amp = tint(orange);
-    c.note = tint(blue);
-    c.filter = tint(cyan);
-    c.fx = tint(violet);
-    c.accent = orange;
-    c.gold = yellow;
-    c.mod = green;
-    c.text = base01;
-    c.muted = base0;
-    c.onAccent = base3;
-    c.button = base2;
-    c.buttonOff = {0.86f, 0.82f, 0.72f, 1.f};
-    c.frame = {0.90f, 0.86f, 0.76f, 1.f};
-    c.border = {base1.x, base1.y, base1.z, 0.55f};
-    c.popup = {base3.x, base3.y, base3.z, 0.98f};
-    c.plotBg = {base3.x, base3.y, base3.z, 0.65f};
-    c.error = red;
-    return c;
+constexpr Theme kDark{
+    true,
+    rgb(0x0E1013), rgb(0x191C21), rgb(0x343A43),
+    rgb(0xF0EEE9), rgb(0xA9AFB8),
+    rgb(0xF2A33A), rgb(0x1D1405),
+    rgb(0x2B3038), rgb(0x3B424D),
+    rgb(0x3A4048), rgb(0x565E69),
+    rgb(0x0B0D10), rgb(0x2C323A),
+    rgb(0xF2A33A), rgb(0x7FD491),
+    rgb(0x7A2630), rgb(0xFFE9EA),
+    {
+        {rgb(0x2A2119), rgb(0x5B4630), rgb(0xF3BC85)},   // sources
+        {rgb(0x272519), rgb(0x524D33), rgb(0xE8DDA9)},   // levels
+        {rgb(0x182430), rgb(0x35506A), rgb(0x9CCBF7)},   // filters
+        {rgb(0x18281F), rgb(0x365A44), rgb(0x9FE0B2)},   // modulators
+        {rgb(0x261F33), rgb(0x4F4168), rgb(0xCDB2F5)},   // effects
+        {rgb(0x162829), rgb(0x31595B), rgb(0x8EDADA)},   // note input
+    },
+};
+
+// Warm paper after Solarized Light, with darker inks: the original's grays are too faint for small text.
+constexpr Theme kLight{
+    false,
+    rgb(0xFDF6E3), rgb(0xF1EAD5), rgb(0xCBC3AB),
+    rgb(0x0F2E37), rgb(0x46595F),
+    rgb(0xB4470C), rgb(0xFFFFFF),
+    rgb(0xE2DAC3), rgb(0xD3CAB0),
+    rgb(0xFFFDF6), rgb(0xB9B097),
+    rgb(0xFFFCF2), rgb(0xDDD5BE),
+    rgb(0xB4470C), rgb(0x24702F),
+    rgb(0xA8232B), rgb(0xFFFFFF),
+    {
+        {rgb(0xF8E6CC), rgb(0xD9B98C), rgb(0x7A3E05)},
+        {rgb(0xF3ECC9), rgb(0xCFC28A), rgb(0x5C4D00)},
+        {rgb(0xDCEAF3), rgb(0x9FC0D6), rgb(0x0F4C75)},
+        {rgb(0xDFF0DC), rgb(0xA3CBA0), rgb(0x1B5A28)},
+        {rgb(0xEBE3F4), rgb(0xC0ADD8), rgb(0x54308A)},
+        {rgb(0xDBF0EC), rgb(0x99CCC4), rgb(0x0B544F)},
+    },
+};
+
+float luminance(ImVec4 c) {
+    const auto linear = [](float v) { return v <= 0.04045f ? v / 12.92f : std::pow((v + 0.055f) / 1.055f, 2.4f); };
+    return 0.2126f * linear(c.x) + 0.7152f * linear(c.y) + 0.0722f * linear(c.z);
 }
+
+ImVec4 faded(ImVec4 c, float alpha) { return {c.x, c.y, c.z, alpha}; }
 
 }  // namespace
 
-const Colors& colors() { return g_colors; }
-bool dark() { return g_dark; }
-int fontSize() { return g_font; }
+Theme makeTheme(bool dark) { return dark ? kDark : kLight; }
 
-void apply(bool darkTheme, int fontPx) {
-    g_dark = darkTheme;
-    g_font = std::clamp(fontPx, UiPrefs::kFontMin, UiPrefs::kFontMax);
-    g_colors = g_dark ? darkPalette() : lightPalette();
-
-    ImGuiStyle& s = ImGui::GetStyle();
-    const float sc = std::clamp(static_cast<float>(g_font) / static_cast<float>(UiPrefs::kFontDefault), 0.5f, 2.f);
-    s.WindowRounding = 0.f;
-    s.ChildRounding = 10.f;
-    s.FrameRounding = 5.f;
-    s.GrabRounding = 5.f;
-    s.PopupRounding = 8.f;
-    s.ScrollbarRounding = 8.f;
-    s.WindowPadding = ImVec2(16.f * sc, 12.f * sc);
-    s.FramePadding = ImVec2(8.f * sc, 4.f * sc);
-    s.ItemSpacing = ImVec2(8.f * sc, 6.f * sc);
-    s.ItemInnerSpacing = ImVec2(6.f * sc, 4.f * sc);
-    s.ScrollbarSize = std::max(10.f, 10.f * sc);
-    s.GrabMinSize = std::max(10.f, 10.f * sc);
-    s.ChildBorderSize = 1.f;
-
-    const auto& g = g_colors;
-    ImVec4* c = s.Colors;
-    c[ImGuiCol_WindowBg] = g.bg;
-    c[ImGuiCol_ChildBg] = g.panel;
-    c[ImGuiCol_PopupBg] = g.popup;
-    c[ImGuiCol_Text] = g.text;
-    c[ImGuiCol_TextDisabled] = g.muted;
-    c[ImGuiCol_Border] = g.border;
-    c[ImGuiCol_Button] = g.button;
-    c[ImGuiCol_ButtonHovered] = ImVec4(g.accent.x, g.accent.y, g.accent.z, 0.55f);
-    c[ImGuiCol_ButtonActive] = g.accent;
-    c[ImGuiCol_FrameBg] = g.frame;
-    c[ImGuiCol_FrameBgHovered] = g.button;
-    c[ImGuiCol_FrameBgActive] = ImVec4(g.accent.x, g.accent.y, g.accent.z, 0.35f);
-    c[ImGuiCol_Header] = g.button;
-    c[ImGuiCol_HeaderHovered] = ImVec4(g.accent.x, g.accent.y, g.accent.z, 0.35f);
-    c[ImGuiCol_HeaderActive] = g.accent;
-    c[ImGuiCol_SliderGrab] = g.accent;
-    c[ImGuiCol_SliderGrabActive] = g.gold;
-    c[ImGuiCol_CheckMark] = g.accent;
-    c[ImGuiCol_Separator] = g.border;
-    c[ImGuiCol_TitleBg] = g.bg;
-    c[ImGuiCol_TitleBgActive] = g.bg;
-    c[ImGuiCol_ScrollbarBg] = ImVec4(0, 0, 0, 0);
-    c[ImGuiCol_ScrollbarGrab] = ImVec4(g.text.x, g.text.y, g.text.z, 0.22f);
-    c[ImGuiCol_Tab] = g.button;
-    c[ImGuiCol_TabHovered] = ImVec4(g.accent.x, g.accent.y, g.accent.z, 0.55f);
-    c[ImGuiCol_TabSelected] = g.accent;
-    c[ImGuiCol_ResizeGrip] = ImVec4(g.accent.x, g.accent.y, g.accent.z, 0.25f);
-    c[ImGuiCol_ResizeGripHovered] = g.accent;
-
-    ImPlotStyle& p = ImPlot::GetStyle();
-    p.PlotPadding = ImVec2(4, 4);
-    p.PlotBorderSize = 0.f;
-    p.LineWeight = 1.8f;
-    p.Colors[ImPlotCol_Line] = g.gold;
-    p.Colors[ImPlotCol_Fill] = ImVec4(g.gold.x, g.gold.y, g.gold.z, 0.35f);
-    p.Colors[ImPlotCol_FrameBg] = ImVec4(g.plotBg.x, g.plotBg.y, g.plotBg.z, 0.35f);
-    p.Colors[ImPlotCol_PlotBg] = g.plotBg;
-    p.Colors[ImPlotCol_PlotBorder] = ImVec4(0, 0, 0, 0);
-    p.Colors[ImPlotCol_AxisBg] = ImVec4(0, 0, 0, 0);
-    p.Colors[ImPlotCol_LegendBg] = ImVec4(0, 0, 0, 0);
-    p.Colors[ImPlotCol_AxisText] = g.muted;
+float contrastRatio(ImVec4 a, ImVec4 b) {
+    const float x = luminance(a), y = luminance(b);
+    return (std::max(x, y) + 0.05f) / (std::min(x, y) + 0.05f);
 }
 
-void apply() { apply(g_dark, g_font); }
+ImU32 packColor(ImVec4 c, float alpha) { return ImGui::ColorConvertFloat4ToU32(faded(c, c.w * alpha)); }
 
-}  // namespace synth::theme
+void applyStyle(const Theme& t, float em) {
+    ImGuiStyle s;
+    s.WindowRounding = 0.f;
+    s.WindowBorderSize = 0.f;
+    s.ChildRounding = 0.5f * em;
+    s.PopupRounding = 0.5f * em;
+    s.FrameRounding = 0.3f * em;
+    s.GrabRounding = 0.3f * em;
+    s.ScrollbarRounding = 0.5f * em;
+    s.WindowPadding = ImVec2(0.75f * em, 0.6f * em);
+    s.FramePadding = ImVec2(0.6f * em, 0.32f * em);
+    s.ItemSpacing = ImVec2(0.5f * em, 0.45f * em);
+    s.ItemInnerSpacing = ImVec2(0.4f * em, 0.3f * em);
+    s.ScrollbarSize = 0.8f * em;
+    s.GrabMinSize = 0.8f * em;
+    s.HoverStationaryDelay = 0.35f;
+
+    ImVec4* c = s.Colors;
+    c[ImGuiCol_Text] = t.text;
+    c[ImGuiCol_TextDisabled] = t.muted;
+    c[ImGuiCol_WindowBg] = t.background;
+    c[ImGuiCol_ChildBg] = ImVec4(0, 0, 0, 0);
+    c[ImGuiCol_PopupBg] = t.bar;
+    c[ImGuiCol_Border] = t.border;
+    c[ImGuiCol_FrameBg] = t.control;
+    c[ImGuiCol_FrameBgHovered] = c[ImGuiCol_FrameBgActive] = t.controlHover;
+    c[ImGuiCol_Button] = t.control;
+    c[ImGuiCol_ButtonHovered] = c[ImGuiCol_ButtonActive] = t.controlHover;
+    c[ImGuiCol_Header] = faded(t.accent, 0.35f);
+    c[ImGuiCol_HeaderHovered] = t.controlHover;
+    c[ImGuiCol_HeaderActive] = t.controlHover;
+    c[ImGuiCol_CheckMark] = t.accent;
+    c[ImGuiCol_SliderGrab] = c[ImGuiCol_SliderGrabActive] = t.accent;
+    c[ImGuiCol_Separator] = t.border;
+    c[ImGuiCol_ScrollbarBg] = ImVec4(0, 0, 0, 0);
+    c[ImGuiCol_ScrollbarGrab] = faded(t.muted, 0.45f);
+    c[ImGuiCol_ScrollbarGrabHovered] = faded(t.muted, 0.7f);
+    c[ImGuiCol_ScrollbarGrabActive] = t.muted;
+    c[ImGuiCol_TextSelectedBg] = faded(t.accent, 0.4f);
+    c[ImGuiCol_ModalWindowDimBg] = ImVec4(0, 0, 0, 0.45f);
+    ImGui::GetStyle() = s;
+}
+
+}  // namespace synth

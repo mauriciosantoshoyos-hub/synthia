@@ -2,8 +2,11 @@
 #pragma once
 
 #include "core/context.h"
-#include "core/dsp.h"
 #include "engine/midi_event.h"
+#include "fx/compressor.h"
+#include "fx/delay.h"
+#include "fx/distortion.h"
+#include "fx/modulation.h"
 #include "modules/amp.h"
 #include "modules/envelope.h"
 #include "modules/lfo.h"
@@ -11,12 +14,8 @@
 #include "modules/noise.h"
 #include "modules/oscillator.h"
 #include "modules/svf_filter.h"
-#include "fx/compressor.h"
-#include "fx/delay.h"
-#include "fx/distortion.h"
-#include "fx/modulation.h"
 #include "notes/arpeggiator.h"
-#include "notes/clock.h"
+#include "notes/held_notes.h"
 #include "notes/sequencer.h"
 
 #include <array>
@@ -25,15 +24,33 @@
 namespace synth {
 
 constexpr int kMaxBlock = 1024;
+constexpr int kFxCount = 10;
 
+/// @brief How the voice turns held notes into one sounding note.
+class NoteSettings final : public ParamOwner {
+public:
+    enum Param { PTrigger, PGlide, PBend, PCount };
+    NoteSettings();
+};
+
+/// @brief One complete mono synth with its own note sources, sound and stereo effects.
+///
+/// The accessors that return modules are for reading and changing parameters, from any thread.
+/// Everything else belongs to the thread that renders the voice.
 class Voice {
 public:
-    Voice() : lfo1_(0.f, 1200.f, 10.f, "ct"), lfo2_(0.f, 4.f, 0.f, "oct") {}
-
+    Voice();
     void prepare(float sampleRate, int maxBlock);
+    /// @brief Stop every sound at once. Parameters stay as they are.
     void reset();
-    void process(float* left, float* right, int frames, const Context& ctx);
+    /// @brief Render a block of stereo.
+    /// @param events MIDI for this voice, in time order. Each one takes effect at its sampleOffset.
+    void process(float* left, float* right, int frames, const Context& ctx, const MidiEvent* events = nullptr,
+                 int eventCount = 0);
+    /// @brief Act on one MIDI message now.
     void handleMidi(const MidiEvent& ev);
+    /// @brief Fade out within 5 ms, then forget every note, echo and reverb tail.
+    void silence();
 
     Oscillator& osc() { return osc_; }
     Noise& noise() { return noise_; }
@@ -55,26 +72,73 @@ public:
     ReverbFx& reverb() { return reverb_; }
     Arpeggiator& arp() { return arp_; }
     Sequencer& seq() { return seq_; }
-    void setLegato(bool v) { legato_ = v; }
-    bool legato() const { return legato_; }
-    void setGlide(float sec) { glideSec_ = clampf(sec, 0.f, 2.f); }
-    float glideSec() const { return glideSec_; }
+    NoteSettings& notes() { return notes_; }
+    /// The effects in the order the sound passes through them.
+    std::array<Effect*, kFxCount> effects() {
+        return {&dist_, &crush_, &comp_, &eq_, &chorus_, &flanger_, &phaser_, &tremolo_, &delay_, &reverb_};
+    }
+
+    /// @brief Call `fn(name, owner)` for every parameter group, in a fixed order.
+    ///
+    /// The names are the preset file's keys and part of the plugin's parameter ids, so they never change.
+    template <typename Fn>
+    void forEachGroup(Fn&& fn) {
+        fn("osc", static_cast<ParamOwner&>(osc_));
+        fn("noise", static_cast<ParamOwner&>(noise_));
+        fn("mix", static_cast<ParamOwner&>(mix_));
+        fn("filters", static_cast<ParamOwner&>(filters_));
+        fn("env", static_cast<ParamOwner&>(env_));
+        fn("amp", static_cast<ParamOwner&>(amp_));
+        fn("lfo1", static_cast<ParamOwner&>(lfo1_));
+        fn("lfo2", static_cast<ParamOwner&>(lfo2_));
+        constexpr const char* names[kFxCount] = {"dist",    "crush",  "comp",    "eq",    "chorus",
+                                                 "flanger", "phaser", "tremolo", "delay", "reverb"};
+        const auto fx = effects();
+        for (std::size_t i = 0; i < fx.size(); ++i) fn(names[i], static_cast<ParamOwner&>(*fx[i]));
+        fn("notes", static_cast<ParamOwner&>(notes_));
+        fn("arp", static_cast<ParamOwner&>(arp_));
+        fn("seq", static_cast<ParamOwner&>(seq_));
+    }
 
     bool active() const { return env_.active(); }
+    /// True while the voice still makes sound, tails included.
+    bool awake() const { return awake_; }
+    /// Loudest output sample of the last block, for the panel's meter.
     float peak() const { return peak_; }
-    void setBendRange(float semis) { bendRange_ = clampf(semis, 0.f, 12.f); }
-    float bendRange() const { return bendRange_; }
-    void setModWheel(float v01);
+    /// The note being played, or -1. For the panel.
+    int soundingNote() const { return shownNote_; }
 
 private:
+    /// Where a step-based note source is on the beat grid.
+    struct StepTrack {
+        int64_t next = 0;         // grid step that fires next
+        double offBeat = -1.0;    // when the current note ends; negative = when the next step arrives
+        int note = -1;            // the note it holds now
+        uint32_t count = 0;       // steps played since it started
+        uint32_t random = 1;
+    };
+
+    void resetSound();
+    void keyDown(uint8_t note, uint8_t velocity);
+    void setHeld(const HeldNotes& now);
+    void startNote(int note, int velocity, bool overlapping);
+    void stopNote();
+    void followSettings();
+    void stepSequencer(double beat);
+    void stepArpeggiator(double beat);
+    void stopSequencer();
+    bool fxRinging() const;
+    void render(float* left, float* right, int frames, const Context& ctx);
+    void renderModulation(int frames, const Context& ctx);
+
     Oscillator osc_;
     Noise noise_;
     Mixer mix_;
     FilterBank filters_;
     Envelope env_;
     Amp amp_;
-    Lfo lfo1_;
-    Lfo lfo2_;
+    Lfo lfo1_{Lfo::Target::Pitch};
+    Lfo lfo2_{Lfo::Target::CutoffAndVolume};
     DistortionFx dist_;
     BitcrusherFx crush_;
     CompressorFx comp_;
@@ -87,28 +151,26 @@ private:
     ReverbFx reverb_;
     Arpeggiator arp_;
     Sequencer seq_;
-    bool legato_ = false;
-    float glideSec_ = 0.f;
-    std::array<float, kMaxBlock> oscBuf_{};
-    std::array<float, kMaxBlock> noiseBuf_{};
-    std::array<float, kMaxBlock> envBuf_{};
-    std::array<float, kMaxBlock> lfo1Buf_{};
-    std::array<float, kMaxBlock> lfo2Buf_{};
-    std::array<float, kMaxBlock> centsBuf_{};
-    std::array<float, kMaxBlock> octBuf_{};
-    std::array<float, kMaxBlock> volBuf_{};
-    float peak_ = 0.f;
-    int heldNote_ = -1;
-    int heldCount_ = 0;
-    uint8_t heldNotes_[16]{};
-    uint8_t heldVels_[16]{};
-    bool sustain_ = false;
-    uint8_t sustained_[16]{};
-    int sustainedCount_ = 0;
-    float bendRange_ = 2.f;
+    NoteSettings notes_;
+
+    float sr_ = 48000.f;
+    HeldNotes held_;
+    StepTrack seqTrack_, arpTrack_;
+    bool seqRunning_ = false;
+    bool arpWasOn_ = false;
+    bool pedalDown_ = false;
+    int sounding_ = -1;
     float pitchBend_ = 0.f;  // -1..1
-    float modWheel_ = 1.f;
-    bool modSeen_ = false;
+    float modWheel_ = 1.f;   // full LFO 1 depth until a mod wheel has been moved (spec: MIDI expression)
+    bool awake_ = false;
+    int quietFrames_ = 0;
+    int fadeLeft_ = 0;       // samples left of a silence() fade
+    int fadeLength_ = 240;
+    Smoother pitchDepth_{}, cutoffDepth_{}, volumeDepth_{}, volumeMod_{};
+    Shared<float> peak_{0.f};
+    Shared<int> shownNote_{-1};
+
+    std::array<float, kMaxBlock> buf_{}, noiseBuf_{}, envBuf_{}, lfoBuf_{}, centsBuf_{}, octBuf_{}, volBuf_{};
 };
 
 }  // namespace synth

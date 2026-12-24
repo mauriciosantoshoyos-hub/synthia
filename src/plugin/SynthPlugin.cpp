@@ -1,89 +1,131 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// DPF front end. Built only when SYNTH_WITH_DPF is defined and DPF headers exist.
-#ifdef SYNTH_WITH_DPF
+// The plugin around the engine, for VST3, CLAP and LV2 hosts. Built with -DSYNTH_WITH_DPF=ON.
 #include "DistrhoPlugin.hpp"
-#include "DistrhoPluginInfo.h"
+
 #include "engine/audio_engine.h"
 #include "plugin/plugin_params.h"
 
+#include <algorithm>
+#include <array>
+#include <cstring>
+#include <memory>
+
 START_NAMESPACE_DISTRHO
 
-class SynthPlugin : public Plugin {
+namespace {
+
+/// The parameter list is fixed, but DPF wants its length before the plugin exists.
+uint32_t parameterCount() {
+    static const uint32_t count = [] {
+        const auto engine = std::make_unique<synth::AudioEngine>();
+        return static_cast<uint32_t>(synth::PluginParams(*engine).count());
+    }();
+    return count;
+}
+
+uint32_t hintsFor(const synth::ParamInfo& p) {
+    uint32_t hints = kParameterIsAutomatable;
+    if (p.curve == synth::ParamCurve::Log) hints |= kParameterIsLogarithmic;
+    if (p.step == 1.f) hints |= p.min == 0.f && p.max == 1.f ? kParameterIsBoolean | kParameterIsInteger : kParameterIsInteger;
+    return hints;
+}
+
+/// Symbols may only hold letters, digits and underscores.
+String symbolFor(const std::string& id) {
+    std::string s = id;
+    std::replace(s.begin(), s.end(), '.', '_');
+    return String(s.c_str());
+}
+
+}  // namespace
+
+class SynthiaPlugin : public Plugin {
 public:
-    SynthPlugin() : Plugin(params_.count() > 0 ? 1 : 1, 0, 1) {
-        eng_.prepare(getSampleRate() > 0 ? static_cast<float>(getSampleRate()) : 48000.f, 256);
-        params_.bind(eng_);
+    SynthiaPlugin()
+        : Plugin(parameterCount(), 0, 1), engine_(std::make_unique<synth::AudioEngine>()), params_(*engine_) {
+        engine_->prepare(static_cast<float>(getSampleRate()), static_cast<int>(getBufferSize()));
+        // Hosts already spread their tracks over the processor's cores.
+        engine_->voices().setParallel(false);
     }
 
 protected:
-    const char* getLabel() const override { return "Synth"; }
-    const char* getDescription() const override { return "1–8 voice software synthesizer"; }
-    const char* getMaker() const override { return "Synth"; }
+    const char* getLabel() const override { return "Synthia"; }
+    const char* getDescription() const override { return "Multitimbral synthesizer with one to eight voices"; }
+    const char* getMaker() const override { return DISTRHO_PLUGIN_BRAND; }
     const char* getLicense() const override { return "GPL-3.0-or-later"; }
-    uint32_t getVersion() const override { return d_version(0, 8, 0); }
-    int64_t getUniqueId() const override { return d_cconst('S', 'y', 'n', '1'); }
+    uint32_t getVersion() const override { return d_version(0, 9, 0); }
 
-    void initParameter(uint32_t index, Parameter& parameter) override {
-        if (static_cast<int>(index) >= params_.count()) return;
-        parameter.hints = kParameterIsAutomatable;
-        parameter.name = params_.id(static_cast<int>(index)).c_str();
-        parameter.symbol = params_.id(static_cast<int>(index)).c_str();
-        parameter.ranges.min = 0.f;
-        parameter.ranges.max = 1.f;
-        parameter.ranges.def = params_.get(static_cast<int>(index));
+    void initParameter(uint32_t index, Parameter& p) override {
+        const int i = static_cast<int>(index);
+        const synth::ParamInfo& info = params_.info(i);
+        p.hints = hintsFor(info);
+        p.name = params_.name(i).c_str();
+        p.symbol = symbolFor(params_.id(i));
+        p.unit = std::strcmp(info.unit, "%") == 0 ? "" : info.unit;  // hosts see 0..1, not percent
+        p.ranges.min = info.min;
+        p.ranges.max = info.max;
+        p.ranges.def = info.defaultValue;
     }
+    float getParameterValue(uint32_t index) const override { return params_.get(static_cast<int>(index)); }
+    void setParameterValue(uint32_t index, float value) override { params_.set(static_cast<int>(index), value); }
 
-    float getParameterValue(uint32_t index) const override {
-        return params_.get(static_cast<int>(index));
-    }
-    void setParameterValue(uint32_t index, float value) override {
-        params_.set(static_cast<int>(index), value);
-    }
-
-    void initState(uint32_t index, State& state) override {
-        if (index == 0) {
-            state.key = "preset";
-            state.defaultValue = "{}";
-        }
+    void initState(uint32_t, State& state) override {
+        state.key = "preset";
+        state.defaultValue = "";
+        state.hints = kStateIsOnlyForDSP;
     }
     String getState(const char* key) const override {
-        if (std::string(key) == "preset") return String(params_.stateJson().c_str());
-        return String();
+        return std::strcmp(key, "preset") == 0 ? String(params_.stateJson().c_str()) : String();
     }
     void setState(const char* key, const char* value) override {
-        if (std::string(key) == "preset" && value) params_.restoreJson(value);
+        if (std::strcmp(key, "preset") == 0 && value[0]) params_.restoreJson(value);
     }
 
+    void sampleRateChanged(double rate) override { engine_->prepare(static_cast<float>(rate), engine_->blockSize()); }
+
     void run(const float**, float** outputs, uint32_t frames, const MidiEvent* midi, uint32_t midiCount) override {
-        synth::MidiEvent evs[64];
-        int n = 0;
-        for (uint32_t i = 0; i < midiCount && n < 64; ++i) {
-            if (midi[i].size < 1) continue;
-            evs[n].status = midi[i].data[0];
-            evs[n].data1 = midi[i].size > 1 ? midi[i].data[1] : 0;
-            evs[n].data2 = midi[i].size > 2 ? midi[i].data[2] : 0;
-            ++n;
-        }
-        TimePosition t = getTimePosition();
+        const TimePosition& t = getTimePosition();
+        engine_->clock().setPlaying(t.playing);
         if (t.bbt.valid) {
-            eng_.clock().setBpm(static_cast<float>(t.bbt.beatsPerMinute));
-            eng_.clock().setPlaying(t.playing);
+            engine_->clock().setBpm(static_cast<float>(t.bbt.beatsPerMinute));
+            if (t.playing) engine_->clock().syncTo(hostBeat(t));
         }
-        eng_.process(outputs[0] ? outputs[0] : mix_, static_cast<int>(frames), evs, n);
-        if (outputs[0] && outputs[1] && outputs[0] != outputs[1]) {
-            // process writes interleaved stereo; deinterleave
+        // The engine writes interleaved stereo, hosts want one buffer per side.
+        uint32_t next = 0;
+        for (uint32_t start = 0; start < frames; start += synth::kMaxBlock) {
+            const uint32_t n = std::min<uint32_t>(synth::kMaxBlock, frames - start);
+            int count = 0;
+            for (; next < midiCount && midi[next].frame < start + n; ++next) {
+                const MidiEvent& e = midi[next];
+                if (e.size < 2 || e.size > 3 || count == static_cast<int>(events_.size())) continue;
+                events_[static_cast<std::size_t>(count++)] = {e.data[0], e.data[1],
+                                                              e.size > 2 ? e.data[2] : static_cast<uint8_t>(0),
+                                                              static_cast<int>(e.frame - start), 0.0};
+            }
+            engine_->process(mix_.data(), static_cast<int>(n), events_.data(), count);
+            for (uint32_t i = 0; i < n; ++i) {
+                outputs[0][start + i] = mix_[2 * i];
+                outputs[1][start + i] = mix_[2 * i + 1];
+            }
         }
-        (void)outputs;
     }
 
 private:
-    mutable synth::AudioEngine eng_;
-    mutable synth::PluginParams params_;
-    float mix_[4096]{};
+    /// Return the host's position in quarter notes.
+    static double hostBeat(const TimePosition& t) {
+        const double perBar = static_cast<double>(t.bbt.beatsPerBar);
+        const double beats = (t.bbt.bar - 1) * perBar + (t.bbt.beat - 1) + t.bbt.tick / t.bbt.ticksPerBeat;
+        return beats * 4.0 / static_cast<double>(t.bbt.beatType);
+    }
+
+    std::unique_ptr<synth::AudioEngine> engine_;
+    synth::PluginParams params_;
+    std::array<float, synth::kMaxBlock * 2> mix_{};
+    std::array<synth::MidiEvent, synth::AudioEngine::kMaxEvents> events_{};
+
+    DISTRHO_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SynthiaPlugin)
 };
 
-Plugin* createPlugin() { return new SynthPlugin(); }
+Plugin* createPlugin() { return new SynthiaPlugin(); }
 
 END_NAMESPACE_DISTRHO
-
-#endif

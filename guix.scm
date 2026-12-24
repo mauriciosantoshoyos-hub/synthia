@@ -23,7 +23,7 @@
 
 (package
   (name "synth")
-  (version "0.7.0")
+  (version "0.9.0")
   (source (local-file %source-dir
                       "synth-checkout"
                       #:recursive? #t
@@ -37,12 +37,13 @@
   (inputs (list sdl2 mesa glu alsa-lib
                 libx11 libxext libxrandr libxcursor libxi
                 libxinerama libxxf86vm))
-  (home-page "https://localhost/synth")
+  (home-page "https://github.com/mauriciosantoshoyos-hub/synthia")
   (synopsis "Multitimbral software synthesizer")
   (description
-   "Synth is a 1–8 voice software synthesizer for GNU/Linux with
-oscillator, filters, effects, arpeggiator, sequencer, JSON presets,
-an offline renderer, and an optional SDL2/OpenGL panel.  Starter
-presets install to share/synth/presets.")
+   "Synthia is a software synthesizer with one to eight voices, each with its
+own oscillator, filters, ten effects, arpeggiator and sequencer.  It plays from
+ALSA MIDI keyboards, the computer keyboard or the mouse, and can render to WAV
+files without a sound card.")
   (license (list license:gpl3+
-                 license:expat)))  ; Dear ImGui, ImPlot, nlohmann/json, doctest
+                 license:expat            ; Dear ImGui, nlohmann/json, doctest
+                 license:silofl1.1)))     ; the Inter font

@@ -1,0 +1,153 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The parts of the panel that need no window.
+#include "core/param_text.h"
+#include "doctest.h"
+#include "gui/analysis.h"
+#include "gui/layout.h"
+#include "gui/theme.h"
+#include "helpers.h"
+
+using namespace synth;
+using namespace test;
+
+namespace {
+bool overlap(const Box& a, const Box& b) {
+    constexpr float slack = 0.5f;
+    return a.x + slack < b.right() && b.x + slack < a.right() && a.y + slack < b.bottom() && b.y + slack < a.bottom();
+}
+void checkBoxes(const std::vector<Box>& boxes, float width, float height) {
+    for (std::size_t i = 0; i < boxes.size(); ++i) {
+        CHECK(boxes[i].w > 0);
+        CHECK(boxes[i].h > 0);
+        CHECK(boxes[i].x >= 0);
+        CHECK(boxes[i].right() <= width + 1);
+        CHECK(boxes[i].bottom() <= height + 1);
+        for (std::size_t j = i + 1; j < boxes.size(); ++j) CHECK_FALSE(overlap(boxes[i], boxes[j]));
+    }
+}
+const ParamInfo kCutoff{"c", "Cutoff", 20, 20000, 2400, "Hz", ParamCurve::Log};
+const ParamInfo kPercent{"p", "Mix", 0, 1, 0, "%"};
+const ParamInfo kTime{"t", "Attack", 0.001f, 5, 0.01f, "s", ParamCurve::Log};
+const ParamInfo kGain{"g", "Gain", -12, 12, 0, "dB"};
+}  // namespace
+
+TEST_CASE("cards never overlap or leave the window, at any width and font size") {
+    for (const float px : {8.f, 13.f, 16.f, 24.f, 32.f, 64.f}) {
+        for (float width = 24 * px; width < 260 * px; width += 3.7f * px) {
+            CAPTURE(px);
+            CAPTURE(width);
+            const SoundLayout s = soundLayout(width, px);
+            checkBoxes(s.cards(), width, s.height);
+            for (const Box& f : s.filters) {
+                CHECK(f.x >= s.filterFrame.x);
+                CHECK(f.right() <= s.filterFrame.right() + 1);
+                CHECK(f.bottom() <= s.filterFrame.bottom() + 1);
+            }
+            CHECK(s.envelope.w >= (2 * em::kPad + 5 * em::kKnobW) * px - 1);  // five knobs in one row
+            const NotesLayout n = notesLayout(width, px, 32);
+            checkBoxes({n.arpeggiator, n.sequencer}, width, n.height);
+        }
+    }
+}
+
+TEST_CASE("the layout scales in proportion to the font") {
+    const SoundLayout a = soundLayout(1600, 16), b = soundLayout(3200, 32);
+    CHECK(a.diagram);
+    CHECK(b.diagram);
+    CHECK(b.height == doctest::Approx(2 * a.height).epsilon(0.001));
+    CHECK_FALSE(soundLayout(900, 16).diagram);
+}
+
+TEST_CASE("knob rows") {
+    CHECK(knobRows(5, 2 * em::kPad + 5 * em::kKnobW) == 1);
+    CHECK(knobRows(6, 2 * em::kPad + 5 * em::kKnobW) == 2);
+    CHECK(knobRows(3, 1.f) == 3);
+}
+
+TEST_CASE("both themes are easy to read") {
+    for (const bool dark : {true, false}) {
+        const Theme t = makeTheme(dark);
+        CAPTURE(dark);
+        for (const ImVec4& back : {t.background, t.bar, t.control, t.graph}) {
+            CHECK(contrastRatio(t.text, back) >= 7.f);
+            CHECK(contrastRatio(t.muted, back) >= 4.5f);
+        }
+        CHECK(contrastRatio(t.onAccent, t.accent) >= 4.5f);
+        CHECK(contrastRatio(t.onDanger, t.danger) >= 4.5f);
+        CHECK(contrastRatio(t.signal, t.graph) >= 3.f);
+        CHECK(contrastRatio(t.modulation, t.graph) >= 3.f);
+        CHECK(contrastRatio(t.signal, t.background) >= 3.f);
+        CHECK(contrastRatio(t.modulation, t.background) >= 3.f);
+        for (const CardColors& c : t.cards) {
+            CHECK(contrastRatio(t.text, c.fill) >= 7.f);
+            CHECK(contrastRatio(t.muted, c.fill) >= 4.5f);
+            CHECK(contrastRatio(c.title, c.fill) >= 4.5f);
+        }
+    }
+}
+
+TEST_CASE("values read naturally") {
+    CHECK(paramText(kCutoff, 440.f) == "440 Hz");
+    CHECK(paramText(kCutoff, 2400.f) == "2.40 kHz");
+    CHECK(paramText(kCutoff, 12000.f) == "12.0 kHz");
+    CHECK(paramText(kPercent, 0.8f) == "80%");
+    CHECK(paramText(kTime, 0.012f) == "12 ms");
+    CHECK(paramText(kTime, 1.5f) == "1.50 s");
+    CHECK(paramText(kGain, 3.f) == "+3.0 dB");
+    CHECK(paramText(kGain, -3.f) == "\u22123.0 dB");
+    CHECK(paramText(kGain, -0.001f) == "0.0 dB");
+    CHECK(decibelText(-60.f) == "\u2212\u221E dB");
+    CHECK(noteName(60) == "C4");
+    CHECK(noteName(61) == "C#4");
+    CHECK(noteName(0) == "C\u22121");
+}
+
+TEST_CASE("typed values are understood") {
+    CHECK(parseParamText(kCutoff, "2.4k") == 2400.f);
+    CHECK(parseParamText(kCutoff, "2.4 kHz") == 2400.f);
+    CHECK(parseParamText(kCutoff, "500") == 500.f);
+    CHECK(parseParamText(kCutoff, "99999999") == 20000.f);
+    CHECK(*parseParamText(kPercent, "35%") == doctest::Approx(0.35f));
+    CHECK(*parseParamText(kPercent, "35") == doctest::Approx(0.35f));
+    CHECK(*parseParamText(kTime, "250 ms") == doctest::Approx(0.25f));
+    CHECK(*parseParamText(kTime, "1.5s") == doctest::Approx(1.5f));
+    CHECK(*parseParamText(kTime, "250") == doctest::Approx(0.25f));
+    CHECK(parseParamText(kGain, "\u22126") == -6.f);
+    CHECK_FALSE(parseParamText(kGain, "loud"));
+    CHECK_FALSE(parseParamText(kGain, ""));
+}
+
+TEST_CASE("the text shown for a value can be typed back in") {
+    auto e = makeEngine();
+    e->voices().voice(0).forEachGroup([](const char*, ParamOwner& m) {
+        for (int i = 0; i < m.paramCount(); ++i) {
+            const ParamInfo& p = m.paramInfo(i);
+            for (const float t : {0.f, 0.21f, 0.5f, 0.83f, 1.f}) {
+                const float v = knobToParam(p, t);
+                CAPTURE(std::string(p.id));
+                CAPTURE(paramText(p, v));
+                const auto back = parseParamText(p, paramText(p, v));
+                REQUIRE(back);
+                CHECK(std::fabs(paramToKnob(p, *back) - paramToKnob(p, v)) < 0.03f);
+            }
+        }
+    });
+}
+
+TEST_CASE("the scope starts on a rising edge") {
+    const auto x = sine(300.f, 4096);
+    const auto w = scopeWindow(x, 1024);
+    REQUIRE(w.size() == 1024);
+    CHECK(w[0] >= 0.f);
+    CHECK(w[0] < 0.05f);
+    CHECK(w[10] > w[0]);
+    CHECK(scopeWindow(std::vector<float>(10, 1.f), 64).size() == 64);
+}
+
+TEST_CASE("the spectrum finds a tone at its level") {
+    const auto db = spectrumDb(sine(1000.f, 4096, 0.5f), kRate, 30, 20.f, 20000.f);
+    const auto top = std::max_element(db.begin(), db.end());
+    CHECK(std::abs(static_cast<float>(top - db.begin()) - 30 * logUnlerp(20.f, 20000.f, 1000.f)) <= 1.f);
+    CHECK(*top == doctest::Approx(-6.f).epsilon(0.2));
+    CHECK(spectrumDb({}, kRate, 8, 20.f, 20000.f).size() == 8);
+}

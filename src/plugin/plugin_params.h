@@ -2,9 +2,6 @@
 #pragma once
 
 #include "engine/audio_engine.h"
-#include "core/module.h"
-#include "engine/final_mixer.h"
-#include "fx/effect.h"
 
 #include <cstdint>
 #include <string>
@@ -12,31 +9,40 @@
 
 namespace synth {
 
-// Curated, fixed host-parameter list (all 8 voices always).
+/// @brief The fixed list of parameters that a plugin host can automate.
+///
+/// It always covers all eight voices, so the list never changes. Ids look like `v0.lp.cutoff` and
+/// must stay the same once a plugin is released, because projects store automation by id.
 class PluginParams {
 public:
-    void bind(AudioEngine& eng);
+    explicit PluginParams(AudioEngine& eng);
+
     int count() const { return static_cast<int>(slots_.size()); }
-    const std::string& id(int i) const { return slots_.at(static_cast<size_t>(i)).id; }
+    const std::string& id(int i) const { return slot(i).id; }
+    /// The name a host shows, such as "Voice 1 Low-pass cutoff".
+    const std::string& name(int i) const { return slot(i).name; }
+    /// Range, default and curve.
+    const ParamInfo& info(int i) const { return slot(i).info; }
+    /// A fixed number for formats that identify parameters by integer.
     uint32_t hash(int i) const;
     float get(int i) const;
     void set(int i, float value);
-    std::string stateJson();
+
+    std::string stateJson() const;
     bool restoreJson(const std::string& jsonText);
 
 private:
+    enum class Kind { Module, VoiceLevel, VoicePan, Master };
     struct Slot {
-        std::string id;
-        Module* mod = nullptr;
-        Effect* fx = nullptr;
-        FinalMixer* mix = nullptr;
+        std::string id, name;
+        ParamInfo info;
+        Kind kind = Kind::Module;
+        ParamOwner* owner = nullptr;
         int index = 0;
-        int mixKind = -1;  // 0 level, 1 pan, 2 master
         int voice = 0;
     };
-    void addMod(int voice, const char* prefix, Module& m);
-    void addFx(int voice, Effect& fx);
-    AudioEngine* eng_ = nullptr;
+    const Slot& slot(int i) const { return slots_.at(static_cast<std::size_t>(i)); }
+    AudioEngine* eng_;
     std::vector<Slot> slots_;
 };
 

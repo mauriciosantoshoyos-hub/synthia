@@ -1,26 +1,36 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include "envelope.h"
-
-#include "core/dsp.h"
+#include "modules/envelope.h"
 
 #include <cmath>
 
 namespace synth {
-
 namespace {
-const ParamInfo kEnvParams[] = {
-    {"env.attack", "Attack", 0.001f, 5.f, 0.012f, "s", ParamCurve::Log, true},
-    {"env.decay", "Decay", 0.001f, 5.f, 0.24f, "s", ParamCurve::Log, true},
-    {"env.sustain", "Sustain", 0.f, 1.f, 0.7f, "%", ParamCurve::Linear, true},
-    {"env.release", "Release", 0.001f, 10.f, 0.8f, "s", ParamCurve::Log, true},
-};
+const std::array<ParamInfo, Envelope::PCount> kParams{{
+    {"env.attack", "Attack", 0.001f, 5, 0.012f, "s", ParamCurve::Log},
+    {"env.decay", "Decay", 0.001f, 5, 0.24f, "s", ParamCurve::Log},
+    {"env.sustain", "Sustain", 0, 1, 0.7f, "%"},
+    {"env.release", "Release", 0.001f, 10, 0.8f, "s", ParamCurve::Log},
+}};
 
-float poleToward(float timeSec, float sr) {
-    timeSec = std::max(timeSec, 0.0005f);
-    // ~95% of the way in `timeSec`.
-    return 1.f - std::exp(-3.f / (timeSec * sr));
-}
+// The attack heads for 1.2 and stops at 1, which gives the slightly convex rise of an analog envelope.
+constexpr float kAttackTarget = 1.2f;
+constexpr float kAttackShape = 1.791759f;  // ln 6: reaches 1 exactly when the attack time is up
+constexpr float kFallShape = 3.f;          // decay and release are 95% done in their time
+constexpr float kSilence = 1.0e-4f;        // -80 dB
+
+float approach(float shape, float seconds, float sr) { return 1.f - std::exp(-shape / (seconds * sr)); }
 }  // namespace
+
+float envelopeLevel(float t, float heldFor, float attack, float decay, float sustain, float release) {
+    const auto whileHeld = [&](float u) {
+        if (u < attack) return kAttackTarget * (1.f - std::exp(-kAttackShape * u / attack));
+        return sustain + (1.f - sustain) * std::exp(-kFallShape * (u - attack) / decay);
+    };
+    if (t <= heldFor) return whileHeld(t);
+    return whileHeld(heldFor) * std::exp(-kFallShape * (t - heldFor) / release);
+}
+
+Envelope::Envelope() : Module(kParams) {}
 
 void Envelope::prepare(float sampleRate, int /*maxBlock*/) {
     sr_ = sampleRate;
@@ -41,85 +51,36 @@ void Envelope::noteOff() {
 void Envelope::process(AudioBlock& io, const Context& /*ctx*/) {
     float* out = io.mono();
     if (!out) return;
-    const float a = poleToward(attack_, sr_);
-    const float d = poleToward(decay_, sr_);
-    const float r = poleToward(release_, sr_);
-    const float sus = clampf(sustain_, 0.f, 1.f);
-    // Slightly convex attack: approach an overshoot target and clip at 1.
-    const float attackTarget = 1.2f;
+    const float attack = approach(kAttackShape, param(PAttack), sr_);
+    const float decay = approach(kFallShape, param(PDecay), sr_);
+    const float release = approach(kFallShape, param(PRelease), sr_);
+    const float follow = approach(1.f, 0.005f, sr_);  // the Sustain knob moves a held note smoothly
+    const float sustain = param(PSustain);
 
     for (int i = 0; i < io.numFrames; ++i) {
         switch (stage_) {
             case Stage::Attack:
-                level_ += (attackTarget - level_) * a;
+                level_ += (kAttackTarget - level_) * attack;
                 if (level_ >= 1.f) {
                     level_ = 1.f;
                     stage_ = Stage::Decay;
                 }
                 break;
             case Stage::Decay:
-                level_ += (sus - level_) * d;
-                if (std::fabs(level_ - sus) < 1.0e-4f || (sus < level_ && level_ <= sus + 1.0e-4f) ||
-                    (level_ <= sus)) {
-                    level_ = sus;
-                    stage_ = Stage::Sustain;
-                }
+                level_ += (sustain - level_) * decay;
+                if (std::fabs(level_ - sustain) < kSilence) stage_ = Stage::Sustain;
                 break;
             case Stage::Sustain:
-                level_ = sus;
+                level_ += (sustain - level_) * follow;
                 break;
             case Stage::Release:
-                level_ += (0.f - level_) * r;
-                if (level_ < 1.0e-5f) {
-                    level_ = 0.f;
-                    stage_ = Stage::Idle;
-                }
+                level_ -= level_ * release;
+                if (level_ < kSilence) reset();
                 break;
             case Stage::Idle:
-            default:
-                level_ = 0.f;
                 break;
         }
         out[i] = level_;
-    }
-}
-
-const ParamInfo* Envelope::paramTable(int& count) const {
-    count = PCount;
-    return kEnvParams;
-}
-
-void Envelope::setParam(int index, float value) {
-    switch (index) {
-        case PAttack:
-            attack_ = clampf(value, 0.001f, 5.f);
-            break;
-        case PDecay:
-            decay_ = clampf(value, 0.001f, 5.f);
-            break;
-        case PSustain:
-            sustain_ = clampf(value, 0.f, 1.f);
-            break;
-        case PRelease:
-            release_ = clampf(value, 0.001f, 10.f);
-            break;
-        default:
-            break;
-    }
-}
-
-float Envelope::param(int index) const {
-    switch (index) {
-        case PAttack:
-            return attack_;
-        case PDecay:
-            return decay_;
-        case PSustain:
-            return sustain_;
-        case PRelease:
-            return release_;
-        default:
-            return 0.f;
     }
 }
 

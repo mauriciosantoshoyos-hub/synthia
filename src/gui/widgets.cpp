@@ -1,208 +1,410 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include "widgets.h"
+#include "gui/widgets.h"
 
-#include "core/dsp.h"
-#include "imgui-knobs.h"
-#include "theme.h"
+#include "core/param_text.h"
 
+#include <algorithm>
 #include <cmath>
-#include <cstdio>
 #include <cstring>
 
 namespace synth::ui {
 namespace {
 
-ImVec2 g_cardScreen;
-ImVec2 g_cardSize;
+constexpr float kKnobStart = 0.75f * 3.14159265f;  // the lower left
+constexpr float kKnobSweep = 1.5f * 3.14159265f;
 
-void formatValue(char* out, int n, const ParamInfo& p, float v) {
-    if (p.unit && std::strcmp(p.unit, "Hz") == 0) {
-        if (v >= 1000.f)
-            std::snprintf(out, n, "%.1f kHz", static_cast<double>(v / 1000.f));
-        else
-            std::snprintf(out, n, "%.0f Hz", static_cast<double>(v));
-        return;
+ImVec2 onCircle(ImVec2 c, float r, float angle) { return ImVec2(c.x + r * std::cos(angle), c.y + r * std::sin(angle)); }
+
+void arc(ImDrawList* dl, ImVec2 c, float r, float from, float to, ImU32 color, float thickness) {
+    if (std::fabs(to - from) < 0.01f) return;
+    dl->PathArcTo(c, r, std::min(from, to), std::max(from, to), 32);
+    dl->PathStroke(color, 0, thickness);
+}
+
+/// Turn mouse movement into a new value. The raw position lives in ImGui's storage while dragging,
+/// so slow drags also move parameters that only take whole steps.
+void turn(const Style& s, const Value& v, ImGuiID id, float travel) {
+    ImGuiStorage* store = ImGui::GetStateStorage();
+    if (ImGui::IsItemActivated()) store->SetFloat(id, paramToKnob(v.info, v.value));
+    if (!ImGui::IsItemActive()) return;
+    const ImVec2 d = ImGui::GetIO().MouseDelta;
+    if (d.x == 0.f && d.y == 0.f) return;
+    const float fine = ImGui::GetIO().KeyShift ? 0.1f : 1.f;
+    const float raw = clampf(store->GetFloat(id) + (d.x - d.y) * fine / (travel * s.px), 0.f, 1.f);
+    store->SetFloat(id, raw);
+    v.set(knobToParam(v.info, raw));
+}
+
+/// Double-click, right-click and the tooltip: the same for every control that holds a value.
+void valueActions(const Style& s, const Value& v, const std::string& shown) {
+    ImGuiStorage* store = ImGui::GetStateStorage();
+    const ImGuiID id = ImGui::GetItemID();
+    if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0)) {
+        v.set(v.info.defaultValue);
+        store->SetFloat(id, paramToKnob(v.info, v.info.defaultValue));
     }
-    if (p.unit && (std::strcmp(p.unit, "s") == 0 || std::strcmp(p.unit, "ms") == 0)) {
-        if (std::strcmp(p.unit, "s") == 0 && v < 1.f)
-            std::snprintf(out, n, "%.0f ms", static_cast<double>(v * 1000.f));
-        else
-            std::snprintf(out, n, "%.2f %s", static_cast<double>(v), p.unit);
-        return;
+    if (ImGui::IsItemActive()) {
+        ImGui::SetTooltip("%s", shown.c_str());
+    } else {
+        hint(std::string(v.info.name) + ": " + shown + "\n" + paramText(v.info, v.info.min) + " to " +
+             paramText(v.info, v.info.max) +
+             "\n\nDrag to change, Shift for fine steps\nDouble-click: back to " +
+             paramText(v.info, v.info.defaultValue) + "\nRight-click: type a value");
     }
-    std::snprintf(out, n, "%.2f %s", static_cast<double>(v), p.unit ? p.unit : "");
+    if (ImGui::IsItemHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) ImGui::OpenPopup("type");
+    if (ImGui::BeginPopup("type")) {
+        char text[32]{};
+        ImGui::TextUnformatted(v.info.name);
+        ImGui::SetNextItemWidth(8 * s.px);
+        if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
+        const std::string now = paramText(v.info, v.value);
+        if (ImGui::InputTextWithHint("##value", now.c_str(), text, sizeof text, ImGuiInputTextFlags_EnterReturnsTrue)) {
+            if (const auto typed = parseParamText(v.info, text)) v.set(*typed);
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
+}
+
+void drawKnob(const Style& s, ImVec2 c, float r, const Value& v, bool hot, bool enabled) {
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const Theme& t = s.theme;
+    const float at = kKnobStart + kKnobSweep * paramToKnob(v.info, v.value);
+    // A control that goes both ways lights up from its center.
+    const bool twoSided = v.info.min < 0.f && v.info.max > 0.f;
+    const float zero = kKnobStart + kKnobSweep * (twoSided ? paramToKnob(v.info, 0.f) : 0.f);
+    const float line = std::max(1.5f, r * 0.17f);
+    const ImU32 lit = packColor(enabled ? t.accent : t.muted);
+    dl->AddCircleFilled(c, r * 0.74f, packColor(hot ? t.controlHover : t.knobFace), 32);
+    arc(dl, c, r - line * 0.5f, kKnobStart, kKnobStart + kKnobSweep, packColor(t.knobTrack), line);
+    arc(dl, c, r - line * 0.5f, zero, at, lit, line);
+    dl->AddLine(onCircle(c, r * 0.28f, at), onCircle(c, r * 0.66f, at), packColor(t.text), std::max(1.5f, r * 0.13f));
 }
 
 }  // namespace
 
-bool knob(const char* label, float* value, float min, float max, const char* fmt, bool logScale,
-          float size) {
-    if (!value) return false;
-    const int flags = ImGuiKnobFlags_NoInput;
-    if (logScale) {
-        float t = logUnlerp(min, max, *value);
-        const bool ch =
-            ImGuiKnobs::Knob(label, &t, 0.f, 1.f, 0.f, fmt, ImGuiKnobVariant_WiperDot, size, flags);
-        if (ch) *value = logLerp(min, max, t);
-        return ch;
-    }
-    return ImGuiKnobs::Knob(label, value, min, max, 0.f, fmt, ImGuiKnobVariant_WiperDot, size, flags);
+void hint(const std::string& text) {
+    if (!ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled)) return;
+    ImGui::BeginTooltip();
+    ImGui::PushTextWrapPos(24.f * ImGui::GetFontSize());
+    ImGui::TextUnformatted(text.c_str());
+    ImGui::PopTextWrapPos();
+    ImGui::EndTooltip();
 }
 
-bool modeButtons(const char* id, int* current, const char* const* labels, int count) {
-    bool changed = false;
-    ImGui::PushID(id);
-    const auto& col = theme::colors();
-    for (int i = 0; i < count; ++i) {
-        if (i) ImGui::SameLine(0, 4);
-        const bool sel = (*current == i);
-        if (sel) {
-            ImGui::PushStyleColor(ImGuiCol_Button, col.accent);
-            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, col.gold);
-            ImGui::PushStyleColor(ImGuiCol_Text, col.onAccent);
-        }
-        const float h = ImGui::GetFrameHeight();
-        const ImVec2 sz(ImGui::CalcTextSize(labels[i]).x + ImGui::GetStyle().FramePadding.x * 2.f + 8.f, h);
-        if (ImGui::Button(labels[i], sz)) {
-            *current = i;
-            changed = true;
-        }
-        if (sel) ImGui::PopStyleColor(3);
+void textAt(ImFont* font, ImVec2 pos, float maxWidth, float align, ImU32 color, const std::string& full) {
+    const auto width = [&](const std::string& t) {
+        return font->CalcTextSizeA(font->FontSize, FLT_MAX, 0.f, t.c_str(), t.c_str() + t.size()).x;
+    };
+    std::string text = full;
+    while (!text.empty() && width(text) > maxWidth + 0.5f) {
+        const auto keep = [](char c) { return (static_cast<unsigned char>(c) & 0xC0) == 0x80; };
+        std::string cut = text;
+        if (cut.size() >= 3 && cut.compare(cut.size() - 3, 3, "…") == 0) cut.resize(cut.size() - 3);
+        while (!cut.empty() && keep(cut.back())) cut.pop_back();
+        if (!cut.empty()) cut.pop_back();
+        text = cut.empty() ? cut : cut + "…";
     }
-    ImGui::PopID();
-    return changed;
+    const ImVec2 at(std::floor(pos.x + (maxWidth - width(text)) * align), std::floor(pos.y));
+    ImGui::GetWindowDrawList()->AddText(font, font->FontSize, at, color, text.c_str());
 }
 
-void moduleCard(const char* title, ImVec4 color, ImVec2 size) {
-    beginCard(title, size, color);
-    cardTitle(title, nullptr);
+void flow(float nextWidth, float gap) {
+    const float space = gap < 0.f ? ImGui::GetStyle().ItemSpacing.x : gap;
+    const float right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+    if (ImGui::GetItemRectMax().x + space + nextWidth <= right + 0.5f) ImGui::SameLine(0, space);
 }
 
-bool toggle(const char* label, bool* on) { return onOff(label, on); }
+float buttonWidth(const char* label) {
+    return ImGui::CalcTextSize(label, nullptr, true).x + 2 * ImGui::GetStyle().FramePadding.x;
+}
 
-bool onOff(const char* id, bool* on) {
-    const auto& col = theme::colors();
-    ImGui::PushID(id);
-    const bool sel = on && *on;
-    if (sel) {
-        ImGui::PushStyleColor(ImGuiCol_Button, col.accent);
-        ImGui::PushStyleColor(ImGuiCol_Text, col.onAccent);
-    } else {
-        ImGui::PushStyleColor(ImGuiCol_Button, col.buttonOff);
-        ImGui::PushStyleColor(ImGuiCol_Text, col.muted);
+bool button(const Style& s, const char* label, bool active, ImVec2 size) {
+    if (active) {
+        ImGui::PushStyleColor(ImGuiCol_Button, s.theme.accent);
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, s.theme.accent);
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, s.theme.accent);
+        ImGui::PushStyleColor(ImGuiCol_Text, s.theme.onAccent);
     }
-    const float h = ImGui::GetFrameHeight();
-    const bool hit = ImGui::Button(sel ? "On" : "Off", ImVec2(ImGui::CalcTextSize("Off").x + 16.f, h));
-    ImGui::PopStyleColor(2);
-    if (hit && on) *on = !*on;
-    ImGui::PopID();
+    const bool hit = ImGui::Button(label, size);
+    if (active) ImGui::PopStyleColor(4);
     return hit;
 }
 
-void beginCard(const char* id, ImVec2 pos, ImVec2 size, ImVec4 bg) {
-    ImGui::SetCursorPos(pos);
-    beginCard(id, size, bg);
+bool toggle(const Style& s, const char* id, bool on) {
+    const ImVec2 size = s.size(2.7f, 1.45f);
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    const bool hit = ImGui::InvisibleButton(id, size);
+    const Theme& t = s.theme;
+    const bool hot = ImGui::IsItemHovered();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImVec2 q(p.x + size.x, p.y + size.y);
+    dl->AddRectFilled(p, q, packColor(on ? t.accent : (hot ? t.controlHover : t.control)), size.y * 0.5f);
+    if (!on || hot) dl->AddRect(p, q, packColor(on ? t.text : t.muted, 0.6f), size.y * 0.5f, 0, std::max(1.f, 0.06f * s.px));
+    textAt(s.small, ImVec2(p.x, p.y + (size.y - s.small->FontSize) * 0.5f), size.x, 0.5f,
+           packColor(on ? t.onAccent : t.text), on ? "On" : "Off");
+    return hit;
 }
 
-void beginCard(const char* id, ImVec2 size, ImVec4 bg) {
-    g_cardSize = size;
-    g_cardScreen = ImGui::GetCursorScreenPos();
-    ImGuiChildFlags flags = ImGuiChildFlags_Borders | ImGuiChildFlags_AlwaysUseWindowPadding;
-    if (size.y <= 0.f) flags |= ImGuiChildFlags_AutoResizeY;
-    if (size.x <= 0.f) flags |= ImGuiChildFlags_AutoResizeX;
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, bg);
-    ImGui::PushStyleColor(ImGuiCol_Border, theme::colors().border);
-    ImGui::BeginChild(id, size, flags);
-    g_cardScreen = ImGui::GetWindowPos();
-    if (size.x <= 0.f || size.y <= 0.f) g_cardSize = ImGui::GetWindowSize();
+void toggle(const Style& s, ParamOwner& owner, int index) {
+    if (toggle(s, owner.paramInfo(index).id, owner.flag(index))) owner.setParam(index, owner.flag(index) ? 0.f : 1.f);
 }
 
-void cardTitle(const char* title, bool* on) {
-    ImGui::AlignTextToFramePadding();
-    ImGui::PushStyleColor(ImGuiCol_Text, theme::colors().muted);
-    ImGui::TextUnformatted(title);
-    ImGui::PopStyleColor();
-    if (on) {
-        const float btn = ImGui::CalcTextSize("Off").x + ImGui::GetStyle().FramePadding.x * 2.f + 8.f;
-        if (ImGui::GetContentRegionAvail().x < btn + 8.f)
-            ImGui::NewLine();
-        else
-            ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - btn);
-        onOff("##on", on);
+void choices(const Style& s, ParamOwner& owner, int index) {
+    const ParamInfo& p = owner.paramInfo(index);
+    const float gap = 0.25f * s.px;
+    ImGui::PushID(p.id);
+    for (int i = 0; i < p.choiceCount; ++i) {
+        const float value = p.min + p.step * static_cast<float>(i);
+        if (i) flow(buttonWidth(p.choices[i]), gap);
+        if (button(s, p.choices[i], owner.param(index) == value, ImVec2(0, em::kRow * s.px))) owner.setParam(index, value);
     }
+    ImGui::PopID();
 }
 
-void endCard() {
-    ImGui::EndChild();
-    ImGui::PopStyleColor(2);
-}
-
-ImVec2 cardScreen() { return g_cardScreen; }
-ImVec2 cardSize() { return g_cardSize; }
-
-namespace {
-template <typename T>
-bool paramKnobT(T& m, int index, float size) {
-    int n = 0;
-    const ParamInfo* t = m.paramTable(n);
-    if (!t || index < 0 || index >= n) return false;
-    const ParamInfo& p = t[index];
-    float v = m.param(index);
-    char fmt[32];
-    formatValue(fmt, 32, p, v);
-    const bool logScale = p.curve == ParamCurve::Log;
-    ImGui::PushID((p.id && p.id[0]) ? p.id : p.name);
+void choiceMenu(const Style& s, const char* label, ParamOwner& owner, int index, float width) {
+    const ParamInfo& p = owner.paramInfo(index);
+    ImGui::PushID(p.id);
     ImGui::BeginGroup();
-    const bool ch = knob(p.name, &v, p.min, p.max, "%.3f", logScale, size);
-    if (ch) m.setParam(index, v);
-    if (ImGui::IsItemHovered()) {
-        ImGui::BeginTooltip();
-        ImGui::Text("%s  %s", p.name, fmt);
-        ImGui::Text("%.3g – %.3g %s", static_cast<double>(p.min), static_cast<double>(p.max),
-                    p.unit ? p.unit : "");
-        ImGui::TextUnformatted("Double-click resets to default");
-        ImGui::EndTooltip();
-        if (ImGui::IsMouseDoubleClicked(0)) {
-            m.setParam(index, p.defaultValue);
-            ImGui::EndGroup();
-            ImGui::PopID();
-            return true;
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextDisabled("%s", label);
+    ImGui::SameLine(0, 0.35f * s.px);
+    ImGui::SetNextItemWidth(width * s.px);
+    if (ImGui::BeginCombo("##menu", paramText(p, owner.param(index)).c_str(), ImGuiComboFlags_HeightLarge)) {
+        for (int i = 0; i < p.choiceCount; ++i) {
+            const float value = p.min + p.step * static_cast<float>(i);
+            if (ImGui::Selectable(p.choices[i], owner.param(index) == value)) owner.setParam(index, value);
         }
+        ImGui::EndCombo();
     }
     ImGui::EndGroup();
     ImGui::PopID();
-    return ch;
 }
-}  // namespace
 
-bool paramKnob(Module& m, int index, float size) { return paramKnobT(m, index, size); }
-bool paramKnob(Effect& e, int index, float size) { return paramKnobT(e, index, size); }
-
-void flowArrow(ImDrawList* dl, ImVec2 from, ImVec2 to, ImU32 col, bool dashed) {
-    const float dx = to.x - from.x;
-    ImVec2 c1(from.x + dx * 0.45f, from.y);
-    ImVec2 c2(to.x - dx * 0.45f, to.y);
-    if (dashed) {
-        const int segs = 18;
-        ImVec2 prev = from;
-        for (int i = 1; i <= segs; ++i) {
-            const float t = static_cast<float>(i) / static_cast<float>(segs);
-            const float u = 1.f - t;
-            ImVec2 p = ImVec2(u * u * u * from.x + 3 * u * u * t * c1.x + 3 * u * t * t * c2.x + t * t * t * to.x,
-                              u * u * u * from.y + 3 * u * u * t * c1.y + 3 * u * t * t * c2.y + t * t * t * to.y);
-            if (i & 1) dl->AddLine(prev, p, col, 1.8f);
-            prev = p;
+int pick(const char* id, std::span<const std::string> items, int current, float widthPx) {
+    int picked = -1;
+    ImGui::SetNextItemWidth(widthPx);
+    const bool known = current >= 0 && current < static_cast<int>(items.size());
+    if (ImGui::BeginCombo(id, known ? items[static_cast<std::size_t>(current)].c_str() : "", ImGuiComboFlags_HeightLarge)) {
+        for (int i = 0; i < static_cast<int>(items.size()); ++i) {
+            ImGui::PushID(i);
+            if (ImGui::Selectable(items[static_cast<std::size_t>(i)].c_str(), i == current)) picked = i;
+            if (i == current && ImGui::IsWindowAppearing()) ImGui::SetScrollHereY(0.5f);
+            ImGui::PopID();
         }
-    } else {
-        dl->AddBezierCubic(from, c1, c2, to, col, 2.0f);
+        ImGui::EndCombo();
     }
-    ImVec2 dir = ImVec2(to.x - c2.x, to.y - c2.y);
-    const float len = std::sqrt(dir.x * dir.x + dir.y * dir.y) + 1e-4f;
-    dir.x /= len;
-    dir.y /= len;
-    const ImVec2 n(-dir.y, dir.x);
-    dl->AddTriangleFilled(to, ImVec2(to.x - dir.x * 8.f + n.x * 4.f, to.y - dir.y * 8.f + n.y * 4.f),
-                          ImVec2(to.x - dir.x * 8.f - n.x * 4.f, to.y - dir.y * 8.f - n.y * 4.f), col);
+    return picked;
+}
+
+Value valueOf(ParamOwner& owner, int index) {
+    return {owner.paramInfo(index), owner.param(index), [&owner, index](float v) { owner.setParam(index, v); }};
+}
+
+void knob(const Style& s, const Value& v, const std::string& text) {
+    const ImVec2 cell = s.size(em::kKnobW, em::kKnobH);
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    const bool enabled = text.empty();
+    ImGui::PushID(v.info.id);
+    ImGui::InvisibleButton("knob", cell);
+    turn(s, v, ImGui::GetItemID(), 9.f);
+    const std::string shown = enabled ? paramText(v.info, v.value) : text;
+    const float r = 1.35f * s.px;
+    drawKnob(s, ImVec2(p.x + cell.x * 0.5f, p.y + r), r, v, ImGui::IsItemHovered() || ImGui::IsItemActive(), enabled);
+    textAt(ImGui::GetFont(), ImVec2(p.x, p.y + 2.75f * s.px), cell.x, 0.5f, packColor(s.theme.text), shown);
+    textAt(s.small, ImVec2(p.x, p.y + 4.05f * s.px), cell.x, 0.5f, packColor(s.theme.muted), v.info.name);
+    valueActions(s, v, shown);
+    ImGui::PopID();
+}
+
+void knob(const Style& s, ParamOwner& owner, int index) { knob(s, valueOf(owner, index)); }
+
+void knobs(const Style& s, ParamOwner& owner, std::initializer_list<int> indexes) {
+    bool first = true;
+    for (const int i : indexes) {
+        if (!first) flow(em::kKnobW * s.px, 0.f);
+        first = false;
+        knob(s, owner, i);
+    }
+}
+
+void miniKnob(const Style& s, const Value& v) {
+    const float d = 1.6f * s.px;
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    ImGui::PushID(v.info.id);
+    ImGui::InvisibleButton("knob", ImVec2(d, d));
+    turn(s, v, ImGui::GetItemID(), 9.f);
+    drawKnob(s, ImVec2(p.x + d * 0.5f, p.y + d * 0.5f), d * 0.5f, v, ImGui::IsItemHovered() || ImGui::IsItemActive(), true);
+    valueActions(s, v, paramText(v.info, v.value));
+    ImGui::PopID();
+}
+
+void slider(const Style& s, const Value& v, float width, const std::string& text, float level) {
+    const ImVec2 size(width, 1.6f * s.px);
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    const Theme& t = s.theme;
+    ImGui::PushID(v.info.id);
+    ImGui::InvisibleButton("slider", size);
+    turn(s, v, ImGui::GetItemID(), size.x / s.px);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const float round = 0.3f * s.px;
+    const bool hot = ImGui::IsItemHovered() || ImGui::IsItemActive();
+    dl->AddRectFilled(p, ImVec2(p.x + size.x, p.y + size.y), packColor(hot ? t.controlHover : t.control), round);
+    const float x = p.x + size.x * paramToKnob(v.info, v.value), line = std::max(2.f, 0.14f * s.px);
+    if (x - p.x > round) dl->AddRectFilled(p, ImVec2(x, p.y + size.y), packColor(t.accent, 0.3f), round);
+    if (level > 0.f)
+        dl->AddRectFilled(ImVec2(p.x, p.y + size.y * 0.84f), ImVec2(p.x + size.x * std::min(level, 1.f), p.y + size.y),
+                          packColor(t.modulation), round, ImDrawFlags_RoundCornersBottom);
+    const float edge = std::clamp(x - line * 0.5f, p.x, p.x + size.x - line);
+    dl->AddRectFilled(ImVec2(edge, p.y), ImVec2(edge + line, p.y + size.y), packColor(t.accent));
+    textAt(s.small, ImVec2(p.x + 0.5f * s.px, p.y + (size.y - s.small->FontSize) * 0.5f), size.x - s.px, 0.f,
+           packColor(t.text), text);
+    valueActions(s, v, text);
+    ImGui::PopID();
+}
+
+void beginCard(const Style& s, const char* id, ImVec2 origin, const Box& b, CardKind kind, const char* title, bool on) {
+    const CardColors& c = s.theme.card(kind);
+    ImGui::SetCursorScreenPos(ImVec2(origin.x + b.x, origin.y + b.y));
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, c.fill);
+    ImGui::PushStyleColor(ImGuiCol_Border, c.border);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, s.size(em::kPad, em::kPad));
+    // Cards never scroll by themselves, so the wheel always moves the page.
+    ImGui::BeginChild(id, ImVec2(b.w, b.h), ImGuiChildFlags_Borders | ImGuiChildFlags_AlwaysUseWindowPadding,
+                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+    ImGui::PopStyleVar();
+    ImGui::PopStyleColor(2);
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, s.size(em::kGap, em::kGap));
+    ImGui::PushFont(s.bold);
+    ImGui::PushStyleColor(ImGuiCol_Text, on ? c.title : s.theme.muted);
+    ImGui::BeginGroup();
+    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (em::kRow * s.px - s.bold->FontSize) * 0.5f);
+    ImGui::TextUnformatted(title);
+    ImGui::EndGroup();
+    ImGui::PopStyleColor();
+    ImGui::PopFont();
+    ImGui::SameLine(0, 0);
+    ImGui::Dummy(ImVec2(0, em::kRow * s.px));  // every title row has the same height
+}
+
+void endCard() {
+    ImGui::PopStyleVar();
+    ImGui::EndChild();
+}
+
+void titleRight(float width) {
+    ImGui::SameLine();
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.f, ImGui::GetContentRegionAvail().x - width));
+}
+
+float remainingHeight(const Style& s, int rows, float rowHeight) {
+    return std::max(1.5f * s.px,
+                    ImGui::GetContentRegionAvail().y - static_cast<float>(rows) * (rowHeight + em::kGap) * s.px);
+}
+
+Box graphFrame(const Style& s, ImVec2 size, std::span<const float> vertical, float horizontal) {
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    ImGui::Dummy(size);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImU32 grid = packColor(s.theme.graphGrid);
+    const float line = std::max(1.f, std::floor(0.06f * s.px));
+    dl->AddRectFilled(p, ImVec2(p.x + size.x, p.y + size.y), packColor(s.theme.graph), 0.3f * s.px);
+    if (horizontal >= 0.f)
+        dl->AddLine(ImVec2(p.x, p.y + size.y * horizontal), ImVec2(p.x + size.x, p.y + size.y * horizontal), grid, line);
+    for (const float x : vertical)
+        dl->AddLine(ImVec2(p.x + size.x * x, p.y), ImVec2(p.x + size.x * x, p.y + size.y), grid, line);
+    const float pad = 0.15f * s.px;
+    return {p.x + pad, p.y + pad, size.x - 2 * pad, size.y - 2 * pad};
+}
+
+void drawCurve(const Style& s, const Box& a, const Curve& c) {
+    if (c.y.size() < 2) return;
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const auto place = [&](float v) { return a.y + a.h * (1.f - clampf((v - c.low) / (c.high - c.low), 0.f, 1.f)); };
+    std::vector<ImVec2> points;
+    points.reserve(c.y.size());
+    const float dx = a.w / static_cast<float>(c.y.size() - 1);
+    for (std::size_t i = 0; i < c.y.size(); ++i) points.emplace_back(a.x + dx * static_cast<float>(i), place(c.y[i]));
+    if (c.fillFrom < 1e9f) {
+        const float base = place(c.fillFrom);
+        const ImU32 shade = packColor(c.color, 0.18f);
+        // Smoothed edges would show as stripes where the strips meet.
+        const ImDrawListFlags flags = dl->Flags;
+        dl->Flags &= ~ImDrawListFlags_AntiAliasedFill;
+        for (std::size_t i = 1; i < points.size(); ++i)
+            dl->AddQuadFilled(points[i - 1], points[i], ImVec2(points[i].x, base), ImVec2(points[i - 1].x, base), shade);
+        dl->Flags = flags;
+    }
+    dl->AddPolyline(points.data(), static_cast<int>(points.size()), packColor(c.color), 0, std::max(1.5f, 0.11f * s.px));
+}
+
+void drawBars(const Style& s, const Box& a, std::span<const float> heights, ImVec4 color) {
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const float step = a.w / static_cast<float>(std::max<std::size_t>(1, heights.size()));
+    for (std::size_t i = 0; i < heights.size(); ++i) {
+        const float h = a.h * clampf(heights[i], 0.f, 1.f);
+        if (h < 0.5f) continue;
+        const float x = a.x + step * static_cast<float>(i);
+        dl->AddRectFilled(ImVec2(x, a.y + a.h - h), ImVec2(x + std::max(1.f, step - 0.12f * s.px), a.y + a.h),
+                          packColor(color, 0.85f));
+    }
+}
+
+bool dragHandle(const Style& s, const char* id, const Box& a, ImVec2* at, const char* label, bool active) {
+    const ImVec2 c(a.x + a.w * clampf(at->x, 0.f, 1.f), a.y + a.h * (1.f - clampf(at->y, 0.f, 1.f)));
+    const float r = 0.55f * s.px, reach = 0.85f * s.px;
+    const ImVec2 back = ImGui::GetCursorScreenPos();
+    ImGui::SetCursorScreenPos(ImVec2(c.x - reach, c.y - reach));
+    ImGui::InvisibleButton(id, ImVec2(2 * reach, 2 * reach));
+    const bool moving = ImGui::IsItemActive() && ImGui::IsMouseDragging(0, 1.f);
+    const bool hot = ImGui::IsItemHovered() || ImGui::IsItemActive();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    dl->AddCircleFilled(c, hot ? r * 1.2f : r, packColor(active ? s.theme.accent : s.theme.controlHover), 24);
+    if (label[0])
+        textAt(s.small, ImVec2(c.x - reach, c.y - s.small->FontSize * 0.5f), 2 * reach, 0.5f,
+               packColor(active ? s.theme.onAccent : s.theme.text), label);
+    ImGui::SetCursorScreenPos(back);
+    if (!moving) return false;
+    const ImVec2 m = ImGui::GetMousePos();
+    *at = ImVec2(clampf((m.x - a.x) / a.w, 0.f, 1.f), clampf(1.f - (m.y - a.y) / a.h, 0.f, 1.f));
+    return true;
+}
+
+void meter(const Style& s, ImVec2 size, float level, bool hot) {
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    ImGui::Dummy(size);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const float round = size.y * 0.5f;
+    dl->AddRectFilled(p, ImVec2(p.x + size.x, p.y + size.y), packColor(s.theme.knobTrack, 0.5f), round);
+    const float w = size.x * clampf(level, 0.f, 1.f);
+    if (w > round) dl->AddRectFilled(p, ImVec2(p.x + w, p.y + size.y), packColor(hot ? s.theme.accent : s.theme.modulation), round);
+}
+
+void arrow(const Style& s, std::span<const ImVec2> points, bool dashed) {
+    if (points.size() < 2) return;
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImU32 color = packColor(dashed ? s.theme.modulation : s.theme.signal);
+    const float line = std::max(1.5f, 0.11f * s.px), head = 0.5f * s.px;
+    const ImVec2 tip = points.back(), before = points[points.size() - 2];
+    const float dx = tip.x - before.x, dy = tip.y - before.y;
+    const float len = std::max(1.f, std::sqrt(dx * dx + dy * dy));
+    const ImVec2 dir(dx / len, dy / len), side(-dir.y, dir.x);
+    const ImVec2 neck(tip.x - dir.x * head, tip.y - dir.y * head);
+    for (std::size_t i = 1; i < points.size(); ++i) {
+        const ImVec2 a = points[i - 1], b = i + 1 == points.size() ? neck : points[i];
+        if (!dashed) {
+            dl->AddLine(a, b, color, line);
+            continue;
+        }
+        const float length = std::hypot(b.x - a.x, b.y - a.y), dash = 0.35f * s.px;
+        for (float d = 0; d < length; d += 2 * dash) {
+            const float u = d / length, w = std::min(length, d + dash) / length;
+            dl->AddLine(ImVec2(lerp(a.x, b.x, u), lerp(a.y, b.y, u)), ImVec2(lerp(a.x, b.x, w), lerp(a.y, b.y, w)), color, line);
+        }
+    }
+    const float half = head * 0.55f;
+    dl->AddTriangleFilled(tip, ImVec2(neck.x + side.x * half, neck.y + side.y * half),
+                          ImVec2(neck.x - side.x * half, neck.y - side.y * half), color);
 }
 
 }  // namespace synth::ui

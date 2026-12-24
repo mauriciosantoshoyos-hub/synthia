@@ -5,17 +5,19 @@
 
 namespace synth {
 
+/// @brief Return an ADSR level `t` seconds after the key goes down, for the panel's graph.
+/// @param heldFor How long the key stays down, in seconds.
+float envelopeLevel(float t, float heldFor, float attack, float decay, float sustain, float release);
+
 class Envelope final : public Module {
 public:
     enum Param { PAttack, PDecay, PSustain, PRelease, PCount };
     enum class Stage { Idle, Attack, Decay, Sustain, Release };
 
+    Envelope();
     void prepare(float sampleRate, int maxBlock) override;
     void reset() override;
     void process(AudioBlock& io, const Context& ctx) override;
-    const ParamInfo* paramTable(int& count) const override;
-    void setParam(int index, float value) override;
-    float param(int index) const override;
 
     void noteOn();
     void noteOff();
@@ -25,10 +27,6 @@ public:
 
 private:
     float sr_ = 48000.f;
-    float attack_ = 0.012f;
-    float decay_ = 0.24f;
-    float sustain_ = 0.7f;
-    float release_ = 0.8f;
     float level_ = 0.f;
     Stage stage_ = Stage::Idle;
 };

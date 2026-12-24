@@ -1,8 +1,32 @@
-# Synth spec
+# Synthia spec
 
 A multitimbral software synthesizer with 1–8 voices (2 by default), written in C++ for Linux (Guix, X11).
 Each voice is a self-contained mono synth with its own settings, note sources and effects.
 The design reference is the "Synth UI" canvas and the "Simple synth routing" whiteboard.
+
+---
+
+## 0. Glossary
+
+The same words are used in this spec, the code and the panel.
+
+| Term | Meaning |
+|---|---|
+| **Voice** | One complete mono synth with its own settings, note sources and effects. There are up to eight. Plays one note at a time. |
+| **Module** | One mono stage of a voice's sound path or a modulator, such as the oscillator or an LFO. |
+| **Effect** | One of the ten stereo stages after the amp. |
+| **Parameter** | One setting, with an id, range, default, unit and curve. `ParamInfo` in the code. |
+| **Held notes** | The notes a voice is holding, whatever holds them: a key, the pedal, the arpeggiator's Hold, or the sequencer. |
+| **Step** | One position in the sequencer's pattern, or one tick of the arpeggiator. |
+| **Gate** | How long a step's note lasts, as a share of the step. 100% ties it to the next step. |
+| **Swing** | How late every second step comes, as a share of a step. 33% is a triplet feel. |
+| **Transport** | The shared play/stop state. Sequencers follow it. |
+| **Trigger mode** | Retrigger restarts the envelope on every note. Legato slides between overlapping notes. |
+| **Tail** | What an echo or reverb still plays after its input went quiet. |
+| **Block** | The stretch of audio rendered in one go, 64 to 1024 samples. |
+| **Panel** | The program's window. |
+| **em** | The height of the panel's text. All sizes in the panel are multiples of it. |
+| **Factory preset** | A read-only preset that comes with the program. The user's own are **user presets**. |
 
 ---
 
@@ -28,14 +52,15 @@ The design reference is the "Synth UI" canvas and the "Simple synth routing" whi
 | Part | Choice | Notes |
 |---|---|---|
 | Language | C++20 (a plain subset) | Classes, `std::array`, templates where they help. No exceptions, allocation or locks in the audio path. |
-| Build | CMake + GCC | Release builds with `-O2 -march=native`. |
-| Audio I/O | RtAudio (ALSA, optional JACK) | Callback-based output stream. `miniaudio` is a single-header alternative. |
-| MIDI | RtMidi | Reads ALSA MIDI on its own thread. |
+| Build | CMake + GCC or Clang | Release builds with `-O2`. |
+| Audio I/O | SDL2 | Callback-based output stream. SDL picks PipeWire, PulseAudio, JACK or ALSA. |
+| MIDI | ALSA sequencer (`alsa-lib`) | Read on its own thread. Devices can be shared with other programs, and plugged in at any time. |
 | Plugins | DPF (DISTRHO Plugin Framework, ISC) | Phase 8. Builds VST3, CLAP and LV2 from one plugin class. |
-| GUI | Dear ImGui on SDL2 + OpenGL 3 (standalone); on DPF's OpenGL window (plugins) | Immediate-mode, redraws every frame. Add-ons: `imgui-knobs` for knobs, ImPlot for graphs and the scope. |
+| GUI | Dear ImGui on SDL2 + OpenGL 3 (standalone); on DPF's OpenGL window (plugins) | Immediate-mode, redraws every frame. Knobs, graphs and the scope are our own, in `gui/widgets`. |
+| Font | Inter, built into the program | The same text on every system. |
 | Presets | JSON with `nlohmann/json` | One file per preset, holding every voice. |
-| Tests | Catch2 or doctest | Plus `libsndfile` (or `dr_wav`) for render tests. |
-| Packaging and dev environment | Guix: `guix.scm` package definition | `guix shell -D -f guix.scm` gives the development environment; `guix build -f guix.scm` builds and tests the package. Use Guix's own packages for libraries it has (SDL2, ALSA, JACK, RtAudio, RtMidi, ImGui, nlohmann-json, Catch2, as available); vendor the rest in `third_party/`. See section 6a. |
+| Tests | doctest | |
+| Packaging and dev environment | Guix: `guix.scm` package definition | `guix shell -D -f guix.scm` gives the development environment; `guix build -f guix.scm` builds and tests the package. Use Guix's own packages for SDL2, Mesa, ALSA and X11; the small libraries are vendored in `third_party/`. See section 6a. |
 
 ## 3. Architecture
 
@@ -61,24 +86,27 @@ Arp / Sequencer ──► note + gate
 
 ### Rules
 
-- **The engine is a library.** `synth_core` holds all DSP, voices, note sources and presets, and knows nothing about RtAudio, RtMidi, SDL or DPF. It takes MIDI events and a block size, and returns audio. The standalone app and the plugins are thin front ends around it, so no phase paints itself into a corner.
-- **The GUI talks to the engine only through parameters and messages,** never by touching engine objects, so the same panel code runs in the standalone app and inside a DAW.
+- **The engine is a library.** `synth_core` holds all DSP, voices, note sources and presets, and knows nothing about SDL, ALSA or DPF. It takes MIDI events and a block size, and returns audio. The standalone app and the plugins are thin front ends around it, so no phase paints itself into a corner.
+- **The GUI talks to the engine only through parameters and messages.** Every parameter is one lock-free shared value that any thread may read or write. Notes and Panic are messages in a queue. The GUI never touches playing state, so the same panel code can run in the standalone app and inside a DAW.
+- **A parameter's table is its only definition.** Range, default, steps and choice names live in `ParamInfo`, and the panel, presets and plugin parameters all come from it.
 - **Parameter IDs are stable** once released, because DAWs save automation and projects by ID.
-- **Threads:** audio (RtAudio callback, or the host's audio thread in a plugin), a pool of voice workers, MIDI, GUI (main thread). Only the audio thread and the voice workers touch DSP state.
+- **Threads:** audio (SDL callback, or the host's audio thread in a plugin), a pool of voice workers, MIDI, GUI (main thread). Only the audio thread and the voice workers touch DSP state.
 - **Voice count is a setting (1–8).** Voices live in a fixed array of 8, preallocated at startup; changing the count only turns voices on or off, never allocates. Inactive and silent voices cost nothing.
 - **Parallel voice rendering.** Voices share nothing until the final mixer, so each block they render in parallel:
-  - A pool of worker threads (up to cores − 1, at most 7) is created at startup, never during playback, and runs at real-time priority where the system allows (`SCHED_FIFO` with rtkit or the `audio` group).
-  - Each block, the audio thread publishes the block's work, workers claim voices with an atomic counter, render into their voice's own buffer, and the audio thread renders voices too, then waits on an atomic counter (spin briefly, then yield). No mutexes, condition variables or allocation in this path.
+  - A pool of worker threads (up to cores − 1, at most 7) is created at startup, never during playback, and runs at real-time priority where the system allows (`SCHED_FIFO` for the `audio` group). Between blocks they sleep on an atomic, so an idle synth uses no CPU.
+  - Each block, the audio thread publishes the block's work, workers claim voices with an atomic counter, render into their voice's own buffer, and the audio thread renders voices too, then waits on an atomic counter (spin briefly, then yield). No mutexes, condition variables or allocation in this path. The job number, item count and next item share one atomic word, so a worker that wakes up late can't take work from a job it doesn't know.
   - The final mixer sums the voice buffers on the audio thread after all voices finish.
   - Below a threshold (e.g. 2 active voices or small blocks), render on the audio thread alone, since waking workers costs more than it saves.
   - In a plugin, the DAW may already run tracks on other cores, so the worker count is a setting there (default: half the cores).
   - Each voice's output is identical whether rendered serially or in parallel (tested).
-- **Block processing.** The audio callback asks the final mixer for one buffer; each voice renders a block of that size.
+- **Block processing, exact timing.** The audio callback asks for one block. Inside it, notes, sequencer steps and arpeggiator steps start on their exact sample. Live MIDI is played one block late, which keeps the time between notes exact.
+- **A silent voice sleeps.** It renders nothing until the next note, once its envelope and tails have ended.
+- **A fault stays small.** If a voice ever produces an invalid number, that block is silent and the voice starts afresh.
 - **Mono, then stereo.** Oscillator → noise → mixer → filters → amp run in **mono**. At the start of the effects chain the signal is copied to two channels, and every effect is stereo in, stereo out. Each voice therefore outputs **stereo**, and the final mixer pans and sums stereo voices.
-- **No allocation, locks or system calls in the audio callback.** Preallocate every buffer (delay lines, reverb) at startup for the largest buffer size and sample rate. The GUI and MIDI threads send changes through single-producer, single-consumer lock-free ring buffers that the callback drains at the start of each block.
+- **No allocation, locks or system calls in the audio callback.** Preallocate every buffer (delay lines, reverb) at startup for the largest buffer size and sample rate. The GUI and MIDI threads each send notes through their own single-producer, single-consumer lock-free ring buffer that the callback drains at the start of each block.
 - **Visual data flows back** the same way: the audio thread writes scope samples and levels into a lock-free ring buffer; the GUI reads it each frame.
 - **All playing state lives in the Voice.** No globals. Oscillator phase, filter memory, envelope stage and effect buffers belong to the voice instance.
-- **Parameters are smoothed** (one-pole, about 5 ms) to avoid clicks when knobs move.
+- **Parameters are smoothed** (one-pole, about 5 ms) to avoid clicks when knobs move. Switches fade in and out the same way.
 - **One `Module` interface.** Each module implements `process(AudioBlock& io, const Context&)`, `reset()` and `prepare(sampleRate, maxBlock)`. `AudioBlock` holds 1 or 2 channel pointers and a frame count: sound-path modules take mono blocks, effects take stereo blocks. Each module exposes a table of `ParamInfo` (id, name, min, max, default, unit, curve, automatable), so the GUI, presets and plugin parameters are generated from it.
 
 ---
@@ -93,11 +121,11 @@ Ranges and defaults are decisions for v1; change them here if they don't sound r
 
 | Module | Parameters |
 |---|---|
-| MIDI input (shared) | Device; routing: by MIDI channel (default) or round robin; channel N → voice N |
-| Voice manager | Voice count 1–8 (default 2); in round robin, steals the oldest note when all are busy |
-| Sequencer (per voice) | On/off; 32 steps; per step: on, note (0–127), velocity (1–127), gate (10–100% of a step); length 1–32 steps; rate 1/4, 1/8, 1/16, 1/32 (+ triplets); direction: forward, reverse, ping-pong, random; swing 0–75%; patterns saved per voice |
+| MIDI input (shared) | Device: one, or all that are connected (default). Routing: by MIDI channel (default; channel N → voice N, and channels without a voice are ignored) or round robin. When a device disappears, its keys and pedal are let go. |
+| Voice manager | Voice count 1–8 (default 2). Round robin prefers a silent voice, then one that is only releasing, then takes the oldest note. Pitch bend, mod wheel and pedal then act on all voices. |
+| Sequencer (per voice) | On/off; 32 steps; per step: on, note (0–127), velocity (1–127), gate (10–100% of a step); length 1–32 steps; rate 1/4, 1/8, 1/16, 1/32 (+ triplets); direction: forward, reverse, ping-pong, random; swing 0–75%; patterns saved per voice, and can be copied between voices |
 | Arpeggiator (per voice) | On/off; pattern: up, down, up-down, random, as played; rate 1/4–1/32 (+ triplets); octaves 1–4; gate 10–100%; swing 0–75%; hold (latch) |
-| Clock (shared) | Tempo 40–240 BPM (standalone: internal, with play/stop; plugin: follows the host's tempo and transport). Sequencers and arps of all voices use it. |
+| Clock (shared) | Tempo 40–240 BPM (standalone: internal, with play/stop; plugin: follows the host's tempo and transport). Sequencers and arps of all voices use it. Starting the transport goes back to step 1. Arpeggiators keep running on the beat while it is stopped. |
 
 **How note sources combine (per voice):**
 
@@ -120,7 +148,7 @@ Sequencer ───┘    (both merged)       or straight through
 | Pitch bend | ±0–12 semitones (default ±2) |
 | Mod wheel (CC1) | Scales LFO 1 depth from 0 to 100% of its setting (default: when no mod wheel has been seen, LFO 1 runs at full depth) |
 | Sustain pedal (CC64) | Holds released notes in the held-note set until the pedal lifts |
-| All notes off (CC123), All sound off (CC120) | Silence the voice; also a Panic button in the GUI |
+| All notes off (CC123), All sound off (CC120) | Fade the voice out within 5 ms and clear its tails. The Panic button does this for all voices and stops the transport. |
 | Aftertouch, other CCs | Ignored in v1 |
 
 ### Sound path (per voice, mono)
@@ -134,7 +162,7 @@ The voice is **mono from the oscillator to the amp**, and **stereo from the star
 | Mixer | Oscillator level 0–100% (default 80%); noise level 0–100% (default 0%) |
 | Filters | Low-pass, high-pass and band-pass from one state-variable filter (TPT/Cytomic SVF) per voice section, each with on/off, cutoff 20 Hz–20 kHz and resonance 0–100% (Q 0.5–20). Active filters run in parallel; their outputs are summed and scaled by 1/N, where N is the number of active filters. **All three off:** the mixer signal passes straight through to the amp. |
 | Amp | Gain −24 to +12 dB (default 0). This is the voice's level as part of its sound and is saved with it; mix balance between voices is in the final mixer. Envelope, velocity and LFO 2 act here. |
-| Envelope (ADSR → amp) | Attack 1 ms–5 s, decay 1 ms–5 s, sustain 0–100%, release 1 ms–10 s. Attack rises on a slightly convex curve; decay and release are exponential (analog-style). |
+| Envelope (ADSR → amp) | Attack 1 ms–5 s, decay 1 ms–5 s, sustain 0–100%, release 1 ms–10 s. Attack rises on a slightly convex curve and is over exactly when its time is up; decay and release are exponential (analog-style) and 95% done in their time. |
 | LFO 1 → pitch | On/off; sine, triangle, square; rate 0.1–20 Hz; depth 0–1200 cents (default 10); free-running, shared phase for the voice |
 | LFO 2 → cutoff and volume | On/off; sine, triangle, square; rate 0.1–20 Hz; cutoff depth 0–4 octaves (exponential), applied equally to all active filters; volume depth 0–100% (multiplies amp level) |
 
@@ -159,40 +187,59 @@ Bypassed effects cost no CPU. Delay and reverb tails keep ringing after the note
 
 | Module | Parameters |
 |---|---|
-| Voice output (display only) | Scope, spectrum and level meter per voice; no controls |
-| Final mixer | For each active voice: level −inf to +6 dB (default 0) and pan L–R; master level −inf to +6 dB; a soft limiter on the master output to prevent clipping (with a "limiting" light) |
-| Audio engine | Sample rate 44.1 or 48 kHz; buffer 64–1024 samples; shows latency (buffer ÷ rate); worker threads (auto or 1–7); shows CPU load per core |
-| Presets | Previous/next, a dropdown list of all presets, Save, Save as (with a name), Rename, Delete, and Init. A preset stores the voice count, every voice (sound, effects, arp and sequencer patterns) and the final mixer. |
+| Voice output (display only) | Scope, spectrum and level meter of the selected voice, before the final mixer; no controls |
+| Final mixer | For each active voice: level −inf to +6 dB (default 0; −60 dB and below is silence) and pan L–R (equal power, −3 dB in the middle); master level −inf to +6 dB; a limiter on the master output that never lets the peak past 0.98 and leaves everything below it untouched (with a "limiting" light) |
+| Audio engine | Sample rate 44.1 or 48 kHz; buffer 64–1024 samples; shows latency (buffer ÷ rate); parallel rendering on or off; shows the share of the available time that rendering takes |
+| Presets | Previous/next, a dropdown list of all presets, Save, Save as (with a name), Rename, Delete, and Init. A preset stores the voice count, routing, tempo, all eight voices (sound, effects, arp and sequencer patterns) and the final mixer. Anything a file leaves out gets its default, so no preset depends on the one before. Factory presets are read-only; saving under the same name makes a user preset that takes its place until it is deleted. |
+
+### Panel
+
+- **Everything scales with the text.** All sizes are in em. The text size (8–32 points, A− and A+, Ctrl with +, − and 0) is multiplied by the display's scale: `$SYNTH_SCALE`, or else the desktop's `Xft.dpi`.
+- **It fits any window.** From about 85 em wide the sound section is a diagram with arrows. In a narrower window the cards wrap in signal order. Cards never overlap, and only the page scrolls; the top and bottom bars stay.
+- **It is easy to read.** Dark and Light are explicit choices. In both, body text has a contrast of at least 7:1, small text and titles 4.5:1, and curves 3:1 (tested).
+- **Every parameter has a control,** with its value and unit in words. Choices are buttons with names, never knobs. An effect or module that is off is dimmed.
+- **Graphs show the real thing.** They use the same functions as the sound: filter and EQ curves, envelope, distortion, compressor. The filter and EQ curves can be dragged.
+- **Knobs:** drag up or right, Shift for fine steps, double-click to reset, right-click to type a value. The mouse wheel always scrolls the page and never changes a value.
+- **Sequencer steps:** click for on or off, drag up or down for the note, right-click to select without changing.
+- **The computer keyboard and the on-screen piano play the selected voice.** A key lets go even if it is released in a text field or another window.
+- **Remembered between launches:** text size, theme, window size, open sections, audio and MIDI device, sample rate and buffer.
+- **Problems are shown in the top bar** in plain words: no sound card, a preset that can't be saved, and so on.
 
 ---
 
 ## 5. Project layout
 
 ```
-synth/
+synthia/
   CMakeLists.txt
   guix.scm          # package definition, also the dev environment
+  guix_run.scm      # build if needed, then run
   .guix-channel     # optional, if published as a channel (Phase 7)
-  data/             # synth.desktop, icon, starter presets
+  data/             # synth.desktop, icon
+  docs/             # screenshot
+  presets/          # factory presets
   src/
-    engine/   audio_engine.{h,cpp}  final_mixer.{h,cpp}  ring_buffer.h
-    core/     module.h  param.{h,cpp}  smoother.h  context.h
-    voice/    voice.{h,cpp}  voice_manager.{h,cpp}
-    midi/     midi_input.{h,cpp}
-    modules/  oscillator  noise  mixer  svf_filter  amp  envelope  lfo
-    fx/       distortion  bitcrusher  compressor  eq  chorus  flanger
-              phaser  tremolo  delay  reverb
-    notes/    arpeggiator  sequencer  clock
-    presets/  preset_store.{h,cpp}
-    gui/      app.{h,cpp}  widgets.{h,cpp}  panels/  graphs.{h,cpp}  theme.{h,cpp}
-    standalone/ main.cpp  (RtAudio + RtMidi + SDL front end)
-    plugin/   SynthPlugin.cpp  SynthUI.cpp  DistrhoPluginInfo.h  (DPF front end)
-  third_party/  imgui/  imgui-knobs/  implot/  json/  dpf/
-  presets/
+    core/       parameters and their text, shared values, smoothing, files
+    engine/     audio engine, worker pool, final mixer, ring buffer, WAV files
+    voice/      voice, voice manager
+    modules/    oscillator, noise, mixer, filters, amp, envelope, LFO
+    fx/         effect base, delay line, distortion + bitcrusher, compressor + EQ,
+                chorus + flanger + phaser + tremolo, delay + reverb
+    notes/      held notes, arpeggiator, sequencer, clock, step rates
+    midi/       ALSA input
+    presets/    preset files and the preset store
+    gui/        layout, theme, analysis and prefs (no window needed, so they are tested);
+                widgets, cards and app (drawing)
+    standalone/ main, audio output, display scale, synth-render
+    plugin/     DPF front end, host parameters
+  third_party/  doctest, imgui, inter (license), nlohmann
   tests/
+  tools/        make_font.py
 ```
 
 ## 6. Phases
+
+**Status:** Phases 1 to 7 are built. Phase 8 is partly built: the plugins make sound, take MIDI and automation, follow the host's tempo and save their state, but don't host the panel yet. Checks that need real hardware or a DAW (long listening tests, a real MIDI keyboard, plugin validators) are still open.
 
 Each phase ends with something you can run and hear. Don't start the next one until the current one passes its checks.
 
@@ -207,11 +254,11 @@ Each phase ends with something you can run and hear. Don't start the next one un
 ### Phase 1: One voice makes sound, with the GUI shell
 
 - CMake project with an `install` target, and a `guix.scm` package definition (section 6a) that builds it. Day-to-day work happens inside `guix shell -D -f guix.scm`.
-- Audio engine with an RtAudio output stream at 48 kHz.
+- Audio engine with an output stream at 48 kHz.
 - MIDI input on one channel.
 - One Voice with oscillator (sine, saw, square), ADSR envelope and amp.
 - **GUI shell:** Dear ImGui window (SDL2 + OpenGL 3) with the top bar (engine sample rate, buffer and latency; preset area as a placeholder), the shared MIDI bar, and the voice panel with the signal-flow area.
-- **Shared widgets:** knob (wrapping `imgui-knobs`, with value, unit and double-click reset), on/off switch, mode buttons, graph widget (ImPlot, drawing a curve from a function), module card with type color, and the signal and modulation arrows (ImGui draw list).
+- **Shared widgets:** knob (with value, unit and double-click reset), on/off switch, mode buttons, graph widget (drawing a curve from a function), module card with type color, and the signal and modulation arrows (ImGui draw list).
 - **Parameter binding:** knobs are generated from each module's `params`; changes go through the change queue to the audio thread.
 - **Panels:** oscillator (with waveform graph), envelope (with ADSR graph), amp.
 - **Output scope and level meter,** fed from the audio thread through a ring buffer, so every later phase can be checked by eye as well as by ear.
@@ -286,7 +333,7 @@ Each phase ends with something you can run and hear. Don't start the next one un
 - **Parameters:** expose a **curated, fixed** set to the host, never every setting:
   - For **all 8 voices, always** (so the list never changes with the voice count): mixer levels, filter on/off, cutoff and resonance, amp gain, envelope ADSR, LFO rates and depths, each effect's on/off and mix, and the main knobs listed for each effect in section 4. Final mixer levels, pans and master.
   - **Not exposed** (kept in the plugin state only): sequencer steps and patterns, arp patterns, routing, voice count, waveform and mode choices, preset name.
-  - Roughly 60 parameters per voice, about 500 in total. Parameters use stable IDs of the form `v{voice}.{module}.{param}` (e.g. `v3.lp.cutoff`), hashed to a fixed number for formats that need integers; the mapping is frozen once released.
+  - Roughly 80 parameters per voice, 633 in total. Parameters use stable IDs of the form `v{voice}.{module}.{param}` (e.g. `v3.lp.cutoff`), hashed to a fixed number for formats that need integers; the mapping is frozen once released.
 - **State:** the host saves and restores the synth's full state (the same JSON as presets) with the project.
 - **Tempo:** the arpeggiator and sequencer follow the host's tempo and transport when running as a plugin.
 - **Builds:** VST3, CLAP and LV2 from the same code; the standalone app keeps working.
@@ -304,19 +351,19 @@ The synth is packaged for Guix from Phase 1, and the package stays buildable at 
 
 - `build-system`: `cmake-build-system`, Release build, tests run in the `check` phase.
 - `source`: the local checkout (`local-file` with `git-predicate`), so `guix build -f guix.scm` builds the working tree.
-- `native-inputs`: `pkg-config`, the test framework.
-- `inputs`: SDL2, Mesa (OpenGL), ALSA, JACK, RtAudio, RtMidi, and from Phase 8 the LV2 headers, and ImGui / nlohmann-json if Guix packages them.
+- `native-inputs`: `pkg-config`, CMake and the compiler.
+- `inputs`: SDL2, Mesa (OpenGL), ALSA and the X11 libraries.
 - `license`: the synth's own license (**GPL-3.0-or-later**, see below), plus each vendored library's license.
 
 **Rules:**
 
-- Prefer Guix's packages over vendored copies. Vendor only what Guix lacks (likely `imgui-knobs` and ImPlot), with a CMake option to use system copies when they exist.
+- Prefer Guix's packages over vendored copies. Vendor only small libraries that are compiled into the program (Dear ImGui, nlohmann/json, doctest).
 - No network access during the build: every dependency is a Guix input or in `third_party/`.
 - `make install` puts the binary in `bin/`, presets in `share/synth/presets`, and the desktop entry and icon in `share/applications` and `share/icons`.
 - The app finds its presets relative to its install prefix, and stores user presets in `~/.local/share/synth/presets`.
 - Render tests run inside the build (no sound card needed); tests that need audio hardware are skipped there.
 
-**License:** the synth is **GPL-3.0-or-later**. Every dependency (Dear ImGui, ImPlot, imgui-knobs, nlohmann/json, RtAudio, RtMidi, SDL2, DPF, the VST3 SDK under MIT) is permissive and compatible with it. Each source file carries an SPDX header.
+**License:** the synth is **GPL-3.0-or-later**. Every dependency (Dear ImGui, nlohmann/json, doctest, SDL2, alsa-lib under LGPL, DPF, the Inter font under the OFL) is compatible with it. Each source file carries an SPDX header.
 
 **Commands:**
 
@@ -332,7 +379,7 @@ guix package -f guix.scm      # install it into your profile
 
 ## 7. Testing
 
-- **Unit tests** (Catch2 or doctest) for each module, using the ranges and defaults in section 4: a known input gives the expected output (e.g. low-pass at 1 kHz attenuates 10 kHz by the expected amount; envelope reaches sustain at the right time).
+- **Unit tests** (doctest) for each module, using the ranges and defaults in section 4: a known input gives the expected output (e.g. low-pass at 1 kHz attenuates 10 kHz by the expected amount; envelope reaches sustain at the right time).
 - **Render tests:** an offline command renders a short note to a WAV file for listening and comparison, with no sound card needed.
 - **Real-time safety checks:** run under a debug build that traps allocation on the audio thread (a custom `operator new` hook), plus AddressSanitizer and ThreadSanitizer builds in CI.
 - **Performance test:** time one block for each module, for a full voice, and for 1, 2, 4 and 8 voices serial and parallel; log the CPU budget used, on both the desktop and the laptop.

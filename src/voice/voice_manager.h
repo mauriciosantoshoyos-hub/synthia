@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "core/shared.h"
 #include "engine/final_mixer.h"
-#include "voice.h"
+#include "engine/voice_pool.h"
+#include "voice/voice.h"
 
 #include <algorithm>
 #include <array>
@@ -11,39 +13,62 @@ namespace synth {
 
 enum class Routing { ByChannel, RoundRobin };
 
+/// @brief Owns the eight voices: sends them notes, renders them and mixes them.
 class VoiceManager {
 public:
+    VoiceManager();
     void prepare(float sampleRate, int maxBlock);
     void reset();
-    void process(float* interleavedStereo, int frames, const Context& ctx, const MidiEvent* events,
-                 int eventCount);
+    /// @brief Render and mix one block.
+    /// @param events MIDI in time order.
+    void process(float* interleavedStereo, int frames, const Context& ctx, const MidiEvent* events, int eventCount);
+    /// @brief Fade every voice out and clear all tails. Audio thread only.
+    void silenceAll();
+
+    // Settings, for any thread.
     void setVoiceCount(int n);
     int voiceCount() const { return count_; }
-    void setRouting(Routing r) { routing_ = r; }
-    Routing routing() const { return routing_; }
-    Voice& voice(int i) { return voices_[static_cast<size_t>(clampf(static_cast<float>(i), 0.f, 7.f))]; }
-    const Voice& voice(int i) const { return voices_[static_cast<size_t>(i)]; }
-    Voice& selected() { return voices_[static_cast<size_t>(selected_)]; }
-    void setSelected(int i) { selected_ = std::max(0, std::min(i, count_ - 1)); }
+    void setRouting(Routing r) { routing_ = static_cast<int>(r); }
+    Routing routing() const { return static_cast<Routing>(routing_.get()); }
+    void setSelected(int i) { selected_ = std::clamp(i, 0, voiceCount() - 1); }
     int selectedIndex() const { return selected_; }
     void setParallel(bool on) { parallel_ = on; }
     bool parallel() const { return parallel_; }
+
+    Voice& voice(int i) { return voices_[static_cast<std::size_t>(std::clamp(i, 0, kMaxVoices - 1))]; }
+    Voice& selected() { return voice(selected_); }
     FinalMixer& mixer() { return mixer_; }
     const FinalMixer& mixer() const { return mixer_; }
-    void panic();
+
+    /// The selected voice's last block, for the scope. Audio thread only.
+    const float* selectedLeft() const { return left_[static_cast<std::size_t>(selected_.get())].data(); }
+    const float* selectedRight() const { return right_[static_cast<std::size_t>(selected_.get())].data(); }
 
 private:
-    int routeVoice(const MidiEvent& e);
-    std::array<Voice, kMaxVoices> voices_{};
+    static constexpr int kEventsPerVoice = 128;
+    struct Inbox {
+        std::array<MidiEvent, kEventsPerVoice> events{};
+        int count = 0;
+    };
+
+    void route(const MidiEvent& e);
+    int pickVoice(int note);
+    void send(int voice, const MidiEvent& e);
+
+    std::array<Voice, kMaxVoices> voices_;
+    std::array<Inbox, kMaxVoices> inbox_{};
     std::array<std::array<float, kMaxBlock>, kMaxVoices> left_{};
     std::array<std::array<float, kMaxBlock>, kMaxVoices> right_{};
     FinalMixer mixer_{};
-    int count_ = 2;
-    int selected_ = 0;
-    Routing routing_ = Routing::ByChannel;
-    int rr_ = 0;
-    int noteVoice_[128]{};
-    bool parallel_ = true;
+    VoicePool pool_;
+    Shared<int> count_{2};
+    Shared<int> selected_{0};
+    Shared<int> routing_{0};
+    Shared<bool> parallel_{true};
+    int liveCount_ = 2;                     // voice count that the audio thread last acted on
+    std::array<int, kMaxVoices> noteOf_{};  // round robin: the key each voice plays, or -1
+    std::array<uint32_t, kMaxVoices> age_{};
+    uint32_t clock_ = 0;
 };
 
 }  // namespace synth

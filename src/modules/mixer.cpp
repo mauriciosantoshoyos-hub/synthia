@@ -1,19 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include "mixer.h"
-
-#include "core/dsp.h"
+#include "modules/mixer.h"
 
 namespace synth {
-
 namespace {
-const ParamInfo kMixParams[] = {
-    {"mix.osc", "Osc", 0.f, 1.f, 0.8f, "%", ParamCurve::Linear, true},
-    {"mix.noise", "Noise", 0.f, 1.f, 0.f, "%", ParamCurve::Linear, true},
-};
+const std::array<ParamInfo, Mixer::PCount> kParams{{
+    {"mix.osc", "Osc", 0, 1, 0.8f, "%"},
+    {"mix.noise", "Noise", 0, 1, 0, "%"},
+}};
 }  // namespace
 
-void Mixer::prepare(float /*sr*/, int /*maxBlock*/) { reset(); }
+Mixer::Mixer() : Module(kParams) {}
+
+void Mixer::prepare(float sampleRate, int /*maxBlock*/) {
+    osc_.prepare(sampleRate);
+    noiseLevel_.prepare(sampleRate);
+    reset();
+}
+
 void Mixer::reset() {
+    osc_.reset();
+    noiseLevel_.reset();
     noise_ = nullptr;
     noiseN_ = 0;
 }
@@ -21,26 +27,12 @@ void Mixer::reset() {
 void Mixer::process(AudioBlock& io, const Context& /*ctx*/) {
     float* x = io.mono();
     if (!x) return;
+    osc_.set(param(POsc));
+    noiseLevel_.set(param(PNoise));
     for (int i = 0; i < io.numFrames; ++i) {
         const float n = (noise_ && i < noiseN_) ? noise_[i] : 0.f;
-        x[i] = x[i] * oscLvl_ + n * noiseLvl_;
+        x[i] = x[i] * osc_.next() + n * noiseLevel_.next();
     }
-}
-
-const ParamInfo* Mixer::paramTable(int& count) const {
-    count = PCount;
-    return kMixParams;
-}
-
-void Mixer::setParam(int index, float value) {
-    if (index == POsc) oscLvl_ = clampf(value, 0.f, 1.f);
-    if (index == PNoise) noiseLvl_ = clampf(value, 0.f, 1.f);
-}
-
-float Mixer::param(int index) const {
-    if (index == POsc) return oscLvl_;
-    if (index == PNoise) return noiseLvl_;
-    return 0.f;
 }
 
 }  // namespace synth

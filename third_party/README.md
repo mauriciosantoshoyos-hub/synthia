@@ -1,11 +1,10 @@
 # Vendored libraries
 
-| Tree | Project | License |
-|------|---------|---------|
+| Folder | Project | License |
+|---|---|---|
 | `doctest/` | doctest | MIT |
-| `imgui/` | Dear ImGui | MIT |
-| `imgui-knobs/` | imgui-knobs | MIT |
-| `implot/` | ImPlot | MIT |
+| `imgui/` | Dear ImGui 1.91.6 | MIT |
+| `inter/` | License of the Inter font, which is built in as `src/gui/font_data.cpp` | OFL-1.1 |
 | `nlohmann/` | nlohmann/json | MIT |
 
-Only the files compiled by this project are kept (no examples).
+Only the files that this project compiles are kept.

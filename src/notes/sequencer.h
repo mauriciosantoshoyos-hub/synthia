@@ -1,45 +1,98 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
-#include "core/dsp.h"
+
+#include "core/params.h"
+#include "core/shared.h"
+#include "notes/rates.h"
+
 #include <algorithm>
+#include <array>
 #include <cstdint>
+
 namespace synth {
-struct SeqStep { bool on = false; uint8_t note = 60; uint8_t vel = 100; float gate = 0.5f; };
-class Sequencer {
-public:
-    void setOn(bool v) { on_ = v; }
-    bool on() const { return on_; }
-    void setLength(int n) { length_ = std::max(1, std::min(n, 32)); }
-    int length() const { return length_; }
-    SeqStep& step(int i) { return steps_[static_cast<size_t>(i & 31)]; }
-    const SeqStep& step(int i) const { return steps_[static_cast<size_t>(i & 31)]; }
-    int position() const { return pos_; }
-    void reset() { pos_ = 0; }
-    // Advance one 16th (or configured) step. Returns true if a note should fire.
-    bool advance(int& note, int& vel, float& gate) {
-        if (!on_) return false;
-        const SeqStep& s = steps_[static_cast<size_t>(pos_)];
-        const bool fire = s.on;
-        note = s.note; vel = s.vel; gate = s.gate;
-        switch (dir_) {
-            case 1: pos_ = (pos_ + length_ - 1) % length_; break; // reverse
-            case 2: // ping-pong
-                pos_ += ping_;
-                if (pos_ >= length_) { ping_ = -1; pos_ = length_ - 2; }
-                if (pos_ < 0) { ping_ = 1; pos_ = 1; }
-                break;
-            case 3: pos_ = static_cast<int>(rng_ = rng_ * 1664525u + 1013904223u) % length_; break;
-            default: pos_ = (pos_ + 1) % length_; break;
-        }
-        if (pos_ < 0) pos_ = 0;
-        return fire;
-    }
-    void setDirection(int d) { dir_ = d; }
-    int direction() const { return dir_; }
-private:
-    SeqStep steps_[32]{};
-    int length_ = 16, pos_ = 0, dir_ = 0, ping_ = 1;
-    bool on_ = false;
-    uint32_t rng_ = 1;
+
+constexpr int kSeqSteps = 32;
+
+struct SeqStep {
+    bool on = false;
+    uint8_t note = 60;
+    uint8_t vel = 100;
+    /// How long the note lasts, as a fraction of a step. 1 ties it to the next step.
+    float gate = 0.5f;
 };
+
+/// @brief Return `s` with every field inside its allowed range.
+inline SeqStep sanitizeStep(const SeqStep& s) {
+    return {s.on, std::min<uint8_t>(s.note, 127), std::clamp<uint8_t>(s.vel, 1, 127),
+            std::isfinite(s.gate) ? clampf(s.gate, 0.1f, 1.f) : 0.5f};
+}
+
+// A step travels between threads as one word, so the audio thread never sees half an edit.
+inline uint32_t packStep(const SeqStep& in) {
+    const SeqStep s = sanitizeStep(in);
+    return (s.on ? 1u : 0u) | (static_cast<uint32_t>(s.note) << 1) | (static_cast<uint32_t>(s.vel) << 8) |
+           (static_cast<uint32_t>(std::lround(s.gate * 1000.f)) << 16);
+}
+inline SeqStep unpackStep(uint32_t w) {
+    return {(w & 1u) != 0, static_cast<uint8_t>((w >> 1) & 127u), static_cast<uint8_t>((w >> 8) & 127u),
+            static_cast<float>(w >> 16) / 1000.f};
+}
+
+enum class SeqDirection { Forward, Reverse, PingPong, Random };
+
+/// @brief Return the pattern position that the `count`-th step since the start plays.
+/// @param length Steps in the pattern (1-32).
+/// @param random Generator state; only the Random direction uses it.
+inline int seqPosition(SeqDirection dir, uint32_t count, int length, uint32_t random) {
+    const uint32_t n = static_cast<uint32_t>(std::clamp(length, 1, kSeqSteps));
+    switch (dir) {
+        case SeqDirection::Reverse: return static_cast<int>(n - 1 - count % n);
+        case SeqDirection::PingPong: {
+            if (n < 2) return 0;
+            const uint32_t k = count % (2 * n - 2);
+            return static_cast<int>(k < n ? k : 2 * n - 2 - k);
+        }
+        case SeqDirection::Random: return randomIndex(random, static_cast<int>(n));
+        case SeqDirection::Forward: break;
+    }
+    return static_cast<int>(count % n);
+}
+
+inline constexpr const char* kSeqDirectionNames[] = {"Forward", "Reverse", "Ping-pong", "Random"};
+
+// The ids are the preset file's keys.
+inline const std::array<ParamInfo, 5> kSeqParams{{
+    {"on", "On", 0, 1, 0, "", ParamCurve::Linear, false, 1},
+    {"length", "Length", 1, kSeqSteps, 16, "", ParamCurve::Linear, false, 1},
+    {"rate", "Rate", 0, kStepRateCount - 1, kDefaultStepRate, "", ParamCurve::Linear, false, 1, kStepRateNames,
+     kStepRateCount},
+    {"direction", "Direction", 0, 3, 0, "", ParamCurve::Linear, false, 1, kSeqDirectionNames, 4},
+    {"swing", "Swing", 0, 0.75f, 0, "%", ParamCurve::Linear, false},
+}};
+
+/// @brief Sequencer settings and steps. The voice does the playing.
+class Sequencer final : public ParamOwner {
+public:
+    enum Param { POn, PLength, PRate, PDirection, PSwing, PCount };
+    Sequencer() : ParamOwner(kSeqParams) { clearSteps(); }
+
+    bool on() const { return flag(POn); }
+    int length() const { return choice(PLength); }
+    SeqDirection direction() const { return static_cast<SeqDirection>(choice(PDirection)); }
+
+    SeqStep step(int i) const { return unpackStep(steps_[static_cast<std::size_t>(i & 31)]); }
+    void setStep(int i, const SeqStep& s) { steps_[static_cast<std::size_t>(i & 31)] = packStep(s); }
+    void clearSteps() {
+        for (int i = 0; i < kSeqSteps; ++i) setStep(i, SeqStep{});
+    }
+
+    /// The step being played, for the panel. -1 while the sequencer is idle.
+    int position() const { return position_; }
+    void setPosition(int p) { position_ = p; }
+
+private:
+    std::array<Shared<uint32_t>, kSeqSteps> steps_{};
+    Shared<int> position_{-1};
+};
+
 }  // namespace synth

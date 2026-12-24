@@ -2,6 +2,7 @@
 #pragma once
 
 #include "core/module.h"
+#include "core/smoother.h"
 
 namespace synth {
 
@@ -9,12 +10,10 @@ class Mixer final : public Module {
 public:
     enum Param { POsc, PNoise, PCount };
 
+    Mixer();
     void prepare(float sampleRate, int maxBlock) override;
     void reset() override;
     void process(AudioBlock& io, const Context& ctx) override;
-    const ParamInfo* paramTable(int& count) const override;
-    void setParam(int index, float value) override;
-    float param(int index) const override;
 
     void setNoise(const float* n, int frames) {
         noise_ = n;
@@ -22,8 +21,7 @@ public:
     }
 
 private:
-    float oscLvl_ = 0.8f;
-    float noiseLvl_ = 0.f;
+    Smoother osc_{}, noiseLevel_{};
     const float* noise_ = nullptr;
     int noiseN_ = 0;
 };

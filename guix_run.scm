@@ -1,15 +1,18 @@
 #!/usr/bin/env -S guile --no-auto-compile -s
 !#
-;;; Build ./output/bin/synth via `guix shell -D -f guix.scm` when missing, then run it.
+;;; Build ./output/bin/synth via `guix shell -D -f guix.scm` when it is missing or older than
+;;; the source, then run it.
 ;;;
 ;;;   ./guix_run.scm                 # build if needed, then launch the GUI
-;;;   ./guix_run.scm --rebuild       # force a rebuild, then launch
+;;;   ./guix_run.scm --rebuild       # build again from nothing, then launch
 ;;;   ./guix_run.scm -- --help       # extra args go to synth (after --)
 ;;;
-;;; First run downloads the toolchain and SDL2; later runs just exec the binary.
+;;; The first run downloads the toolchain and SDL2. Later runs start at once unless you changed
+;;; or pulled something; then only the changed files are compiled.
 
 (use-modules (ice-9 match)
              (ice-9 format)
+             (ice-9 ftw)
              (ice-9 rdelim)
              (ice-9 popen)
              (srfi srfi-1))
@@ -18,7 +21,8 @@
   (dirname (canonicalize-path (or (current-filename) "."))))
 
 (define (exit-ok? st)
-  (and st (zero? (status:exit-val st))))
+  ;; status:exit-val is #f when a signal ended the command.
+  (eqv? 0 (status:exit-val st)))
 
 (define (invoke . args)
   (format (current-error-port) "+ ~a~%" (string-join args " "))
@@ -37,8 +41,9 @@
       "4"))
 
 (define (symlink? path)
-  (and (file-exists? path)
-       (eq? 'symlink (stat:type (lstat path)))))
+  ;; A link that points nowhere counts too: `guix gc` may have removed its target.
+  (let ((st (false-if-exception (lstat path))))
+    (and st (eq? 'symlink (stat:type st)))))
 
 (define (ensure-writable-prefix prefix)
   ;; `guix build -r output` leaves a store symlink; cmake cannot install there.
@@ -64,21 +69,47 @@
 (define (synth-bin prefix)
   (string-append prefix "/bin/synth"))
 
+(define (newest-change path)
+  ;; Time of the latest change to a file or anything in a folder; 0 when there is none.
+  (file-system-fold (const #t)                              ; enter every folder
+                    (lambda (file st latest) (max latest (stat:mtime st)))
+                    (lambda (dir st latest) latest)
+                    (lambda (dir st latest) latest)
+                    (lambda (file st latest) latest)
+                    (lambda (file st errno latest) latest)
+                    0
+                    path))
+
+(define (up-to-date? root bin)
+  (and (file-exists? bin)
+       (access? bin X_OK)
+       (let ((built (stat:mtime (stat bin))))
+         (every (lambda (name)
+                  (<= (newest-change (string-append root "/" name)) built))
+                '("CMakeLists.txt" "guix.scm" "src" "third_party" "presets" "data" "tests")))))
+
+(define (delete-tree path)
+  (when (file-exists? path)
+    (invoke "rm" "-rf" path)))
+
 (define (main args)
   (let* ((root (repo-root))
          (prefix (string-append root "/output"))
          (bin (synth-bin prefix)))
     (match args
       (("--rebuild" . rest)
+       (delete-tree (string-append root "/.build-guix"))
        (build-into root prefix)
        (main rest))
       (("--" . rest)
        (main rest))
       (rest
-       (unless (and (file-exists? bin) (access? bin X_OK))
+       (unless (up-to-date? root bin)
          (format (current-error-port)
-                 "no ~a; building with guix shell -D -f guix.scm~%" bin)
-         (build-into root prefix))
+                 "~a is missing or out of date; building with guix shell -D -f guix.scm~%" bin)
+         (build-into root prefix)
+         ;; Installing keeps the time of an unchanged binary, which would look out of date forever.
+         (when (file-exists? bin) (utime bin)))
        (unless (and (file-exists? bin) (access? bin X_OK))
          (format (current-error-port)
                  "build finished but ~a is missing (SDL2/OpenGL not found?)~%" bin)

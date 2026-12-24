@@ -12,19 +12,18 @@ public:
     enum Color { White = 0, Pink = 1, Brown = 2 };
     enum Param { POn, PColor, PCount };
 
+    Noise();
     void prepare(float sampleRate, int maxBlock) override;
     void reset() override;
     void process(AudioBlock& io, const Context& ctx) override;
-    const ParamInfo* paramTable(int& count) const override;
-    void setParam(int index, float value) override;
-    float param(int index) const override;
+
+    /// @brief Give this instance its own random sequence, so that voices don't play identical noise.
+    void seed(uint32_t s) { rng_ = s; }
 
 private:
     float white();
     uint32_t rng_ = 22222u;
-    float on_ = 0.f;
-    float color_ = 0.f;
-    float b0_ = 0, b1_ = 0, b2_ = 0, b3_ = 0, b4_ = 0, b5_ = 0, b6_ = 0;
+    float b_[7]{};
     float brown_ = 0.f;
 };
 

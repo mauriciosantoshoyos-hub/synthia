@@ -1,129 +1,150 @@
 cmake_minimum_required(VERSION 3.16)
-project(synth VERSION 0.1.0 LANGUAGES CXX)
+project(synth VERSION 0.9.0 LANGUAGES CXX)
 
+include(GNUInstallDirs)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
-
 if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release CACHE STRING "" FORCE)
 endif()
 
-add_compile_options(-Wall -Wextra -Wpedantic)
-if(CMAKE_BUILD_TYPE STREQUAL "Release")
-  add_compile_options(-O2)
+option(SYNTH_WERROR "Treat warnings in this project's own code as errors" OFF)
+set(SYNTH_SANITIZE "" CACHE STRING "Sanitizers for every target, such as address,undefined or thread")
+if(SYNTH_SANITIZE)
+  add_compile_options(-fsanitize=${SYNTH_SANITIZE} -g -fno-omit-frame-pointer)
+  add_link_options(-fsanitize=${SYNTH_SANITIZE})
 endif()
+
+# Warnings apply to this project's code only, not to vendored libraries.
+add_library(synth_warnings INTERFACE)
+target_compile_options(synth_warnings INTERFACE -Wall -Wextra -Wpedantic -Wshadow $<$<BOOL:${SYNTH_WERROR}>:-Werror>)
+
+find_package(Threads REQUIRED)
+find_package(ALSA)
 
 add_library(synth_core STATIC
-  src/modules/oscillator.cpp
-  src/modules/envelope.cpp
-  src/modules/amp.cpp
-  src/modules/noise.cpp
-  src/modules/mixer.cpp
-  src/modules/svf_filter.cpp
-  src/modules/lfo.cpp
-  src/voice/voice.cpp
-  src/voice/voice_manager.cpp
+  src/core/files.cpp
+  src/core/param_text.cpp
   src/engine/audio_engine.cpp
   src/engine/final_mixer.cpp
-  src/fx/distortion.cpp
   src/fx/compressor.cpp
-  src/fx/modulation.cpp
   src/fx/delay.cpp
-  src/midi/midi_input.cpp
-  src/presets/preset_store.cpp
+  src/fx/distortion.cpp
+  src/fx/effect.cpp
+  src/fx/modulation.cpp
+  src/modules/amp.cpp
+  src/modules/envelope.cpp
+  src/modules/lfo.cpp
+  src/modules/mixer.cpp
+  src/modules/noise.cpp
+  src/modules/oscillator.cpp
+  src/modules/svf_filter.cpp
   src/plugin/plugin_params.cpp
+  src/presets/preset_store.cpp
+  src/voice/voice.cpp
+  src/voice/voice_manager.cpp
+)
+set_target_properties(synth_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_include_directories(synth_core PUBLIC ${CMAKE_SOURCE_DIR}/src)
+target_include_directories(synth_core SYSTEM PUBLIC ${CMAKE_SOURCE_DIR}/third_party)
+target_link_libraries(synth_core PUBLIC Threads::Threads PRIVATE synth_warnings)
+
+add_library(synth_imgui STATIC
+  third_party/imgui/imgui.cpp
+  third_party/imgui/imgui_draw.cpp
+  third_party/imgui/imgui_tables.cpp
+  third_party/imgui/imgui_widgets.cpp
+)
+target_include_directories(synth_imgui SYSTEM PUBLIC ${CMAKE_SOURCE_DIR}/third_party/imgui)
+
+add_library(synth_panel STATIC
+  src/gui/analysis.cpp
+  src/gui/app.cpp
+  src/gui/cards.cpp
+  src/gui/font_data.cpp
+  src/gui/layout.cpp
   src/gui/prefs.cpp
+  src/gui/theme.cpp
+  src/gui/widgets.cpp
 )
-target_include_directories(synth_core PUBLIC
-  ${CMAKE_SOURCE_DIR}/src
-  ${CMAKE_SOURCE_DIR}/third_party)
-find_package(Threads REQUIRED)
-target_link_libraries(synth_core PUBLIC Threads::Threads)
+target_link_libraries(synth_panel PUBLIC synth_core synth_imgui PRIVATE synth_warnings)
 
-add_executable(synth-render src/standalone/render_main.cpp)
-target_link_libraries(synth-render PRIVATE synth_core)
-
-add_executable(synth_tests
-  tests/test_main.cpp
-  tests/test_oscillator.cpp
-  tests/test_envelope.cpp
-  tests/test_amp.cpp
-  tests/test_voice.cpp
-  tests/test_phase2.cpp
-  tests/test_phase3.cpp
-  tests/test_phase4.cpp
-  tests/test_phase5.cpp
-  tests/test_phase6.cpp
-  tests/test_phase8.cpp
-  tests/test_prefs.cpp
-)
-target_include_directories(synth_tests PRIVATE
-  ${CMAKE_SOURCE_DIR}/third_party/doctest
-  ${CMAKE_SOURCE_DIR}/src)
-target_compile_definitions(synth_tests PRIVATE SYNTH_PRESET_DIR="${CMAKE_SOURCE_DIR}/presets")
-target_link_libraries(synth_tests PRIVATE synth_core)
-
-enable_testing()
-add_test(NAME synth_tests COMMAND synth_tests)
-
-find_package(SDL2 QUIET)
-find_package(OpenGL QUIET)
-if(SDL2_FOUND AND OpenGL_FOUND)
-  add_executable(synth
-    src/standalone/main.cpp
-    src/gui/app.cpp
-    src/gui/theme.cpp
-    src/gui/widgets.cpp
-    src/gui/graphs.cpp
-    third_party/imgui/imgui.cpp
-    third_party/imgui/imgui_draw.cpp
-    third_party/imgui/imgui_tables.cpp
-    third_party/imgui/imgui_widgets.cpp
-    third_party/imgui/backends/imgui_impl_sdl2.cpp
-    third_party/imgui/backends/imgui_impl_opengl3.cpp
-    third_party/imgui-knobs/imgui-knobs.cpp
-    third_party/implot/implot.cpp
-    third_party/implot/implot_items.cpp
-  )
-  target_include_directories(synth PRIVATE
-    ${CMAKE_SOURCE_DIR}/src
-    ${CMAKE_SOURCE_DIR}/third_party/imgui
-    ${CMAKE_SOURCE_DIR}/third_party/imgui/backends
-    ${CMAKE_SOURCE_DIR}/third_party/imgui-knobs
-    ${CMAKE_SOURCE_DIR}/third_party/implot)
-  foreach(_p ${CMAKE_PREFIX_PATH})
-    if(EXISTS "${_p}/include/x86_64-linux-gnu")
-      target_include_directories(synth PRIVATE "${_p}/include/x86_64-linux-gnu")
-    endif()
-  endforeach()
-  target_link_libraries(synth PRIVATE synth_core SDL2::SDL2 OpenGL::GL)
-  target_compile_definitions(synth PRIVATE SYNTH_WITH_GUI)
-  install(TARGETS synth RUNTIME DESTINATION bin)
+add_library(synth_midi STATIC)
+if(ALSA_FOUND)
+  target_sources(synth_midi PRIVATE src/midi/alsa_input.cpp)
+  target_link_libraries(synth_midi PUBLIC synth_core ALSA::ALSA PRIVATE synth_warnings)
+  target_compile_definitions(synth_midi PUBLIC SYNTH_WITH_ALSA)
+else()
+  message(WARNING "ALSA not found: building without MIDI keyboard support")
+  file(WRITE ${CMAKE_BINARY_DIR}/no_midi.cpp "")
+  target_sources(synth_midi PRIVATE ${CMAKE_BINARY_DIR}/no_midi.cpp)
 endif()
 
-install(TARGETS synth-render RUNTIME DESTINATION bin)
-install(DIRECTORY presets/ DESTINATION share/synth/presets OPTIONAL)
-install(FILES data/synth.desktop DESTINATION share/applications OPTIONAL)
-install(FILES data/synth.png DESTINATION share/icons/hicolor/256x256/apps OPTIONAL)
+add_executable(synth-render src/standalone/render_main.cpp)
+target_link_libraries(synth-render PRIVATE synth_core synth_warnings)
+install(TARGETS synth-render RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 
-include(GNUInstallDirs)
+enable_testing()
+add_executable(synth_tests
+  tests/allocation_trap.cpp
+  tests/test_effects.cpp
+  tests/test_engine.cpp
+  tests/test_gui.cpp
+  tests/test_main.cpp
+  tests/test_modules.cpp
+  tests/test_notes.cpp
+  tests/test_prefs.cpp
+  tests/test_presets.cpp
+)
+if(ALSA_FOUND)
+  target_sources(synth_tests PRIVATE tests/test_midi.cpp)
+endif()
+target_include_directories(synth_tests SYSTEM PRIVATE ${CMAKE_SOURCE_DIR}/third_party/doctest)
+target_compile_definitions(synth_tests PRIVATE SYNTH_PRESET_DIR="${CMAKE_SOURCE_DIR}/presets")
+target_link_libraries(synth_tests PRIVATE synth_panel synth_midi synth_warnings)
+add_test(NAME synth_tests COMMAND synth_tests)
+add_test(NAME render_preset COMMAND synth-render --preset "Acid Sequence" --no-note --ms 200 --out ${CMAKE_BINARY_DIR}/acid.wav)
+set_tests_properties(render_preset PROPERTIES ENVIRONMENT "SYNTH_PRESET_DIR=${CMAKE_SOURCE_DIR}/presets")
 
-# VST3 / CLAP / LV2 via DISTRHO Plugin Framework (optional).
+find_package(SDL2 QUIET)
+set(OpenGL_GL_PREFERENCE GLVND)
+find_package(OpenGL QUIET)
+find_package(X11 QUIET)
+if(SDL2_FOUND AND OpenGL_FOUND)
+  add_executable(synth
+    src/standalone/audio_output.cpp
+    src/standalone/display_scale.cpp
+    src/standalone/main.cpp
+    third_party/imgui/backends/imgui_impl_opengl3.cpp
+    third_party/imgui/backends/imgui_impl_sdl2.cpp
+  )
+  target_include_directories(synth SYSTEM PRIVATE ${CMAKE_SOURCE_DIR}/third_party/imgui/backends)
+  target_link_libraries(synth PRIVATE synth_panel synth_midi synth_warnings SDL2::SDL2 OpenGL::GL)
+  if(X11_FOUND)
+    target_compile_definitions(synth PRIVATE SYNTH_WITH_X11)
+    target_link_libraries(synth PRIVATE X11::X11)
+  endif()
+  install(TARGETS synth RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+  install(FILES data/synth.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+  install(FILES data/synth.png DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/256x256/apps)
+else()
+  message(WARNING "SDL2 or OpenGL not found: building without the synth program itself")
+endif()
+install(DIRECTORY presets/ DESTINATION ${CMAKE_INSTALL_DATADIR}/synth/presets FILES_MATCHING PATTERN "*.json")
+
+# VST3, CLAP and LV2 through DISTRHO Plugin Framework.
 option(SYNTH_WITH_DPF "Build plugins with DPF" OFF)
+set(DPF_DIR "${CMAKE_SOURCE_DIR}/third_party/dpf" CACHE PATH "DPF source tree")
 if(SYNTH_WITH_DPF)
-  if(NOT DPF_DIR)
-    set(DPF_DIR "${CMAKE_SOURCE_DIR}/third_party/dpf")
+  if(NOT EXISTS "${DPF_DIR}/cmake/DPF-plugin.cmake")
+    message(FATAL_ERROR "SYNTH_WITH_DPF is ON, but there is no DPF source tree at ${DPF_DIR}")
   endif()
-  if(EXISTS "${DPF_DIR}/CMakeLists.txt" OR EXISTS "${DPF_DIR}/Makefile")
-    add_library(synth_plugin MODULE
-      src/plugin/SynthPlugin.cpp
-      src/plugin/SynthUI.cpp)
-    target_include_directories(synth_plugin PRIVATE ${DPF_DIR} ${DPF_DIR}/distrho ${CMAKE_SOURCE_DIR}/src)
-    target_compile_definitions(synth_plugin PRIVATE SYNTH_WITH_DPF)
-    target_link_libraries(synth_plugin PRIVATE synth_core)
-    install(TARGETS synth_plugin DESTINATION lib)
-  else()
-    message(WARNING "SYNTH_WITH_DPF is ON but DPF was not found at ${DPF_DIR}")
-  endif()
+  enable_language(C)
+  add_subdirectory(${DPF_DIR} dpf EXCLUDE_FROM_ALL)
+  dpf_add_plugin(synthia
+    TARGETS lv2 vst3 clap
+    FILES_DSP src/plugin/SynthPlugin.cpp)
+  target_include_directories(synthia PUBLIC src/plugin)
+  target_link_libraries(synthia PUBLIC synth_core)
 endif()

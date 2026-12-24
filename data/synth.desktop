@@ -1,9 +1,10 @@
 [Desktop Entry]
 Type=Application
-Name=Synth
+Name=Synthia
 Comment=Multitimbral software synthesizer
 Exec=synth
 Icon=synth
 Terminal=false
-Categories=AudioVideo;Audio;
+Keywords=synthesizer;synth;music;MIDI;sequencer;
+Categories=AudioVideo;Audio;Midi;
 StartupNotify=true

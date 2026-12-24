@@ -1,100 +1,168 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include "distortion.h"
+#include "fx/distortion.h"
+
+#include <algorithm>
 #include <cmath>
+#include <numeric>
+
 namespace synth {
 namespace {
-const ParamInfo kDist[] = {
-    {"dist.on", "On", 0, 1, 0, "", ParamCurve::Linear, false},
-    {"dist.mode", "Mode", 0, 2, 0, "", ParamCurve::Linear, false},
-    {"dist.drive", "Drive", 0, 1, 0.25f, "%", ParamCurve::Linear, true},
-    {"dist.tone", "Tone", 500, 12000, 4000, "Hz", ParamCurve::Log, true},
-    {"dist.mix", "Mix", 0, 1, 1, "%", ParamCurve::Linear, true},
-};
-const ParamInfo kCrush[] = {
-    {"crush.on", "On", 0, 1, 0, "", ParamCurve::Linear, false},
-    {"crush.rate", "Rate", 500, 48000, 12000, "Hz", ParamCurve::Log, true},
-    {"crush.bits", "Bits", 1, 16, 8, "", ParamCurve::Linear, true},
-    {"crush.mix", "Mix", 0, 1, 1, "%", ParamCurve::Linear, true},
-};
+constexpr const char* kModes[] = {"Soft", "Hard", "Fuzz"};
+const std::array<ParamInfo, DistortionFx::PCount> kDistParams{{
+    {"dist.on", "On", 0, 1, 0, "", ParamCurve::Linear, false, 1},
+    {"dist.mode", "Mode", 0, 2, 0, "", ParamCurve::Linear, false, 1, kModes, 3},
+    {"dist.drive", "Drive", 0, 1, 0.25f, "%"},
+    {"dist.tone", "Tone", 500, 12000, 4000, "Hz", ParamCurve::Log},
+    {"dist.mix", "Mix", 0, 1, 1, "%"},
+}};
+const std::array<ParamInfo, BitcrusherFx::PCount> kCrushParams{{
+    {"crush.on", "On", 0, 1, 0, "", ParamCurve::Linear, false, 1},
+    {"crush.rate", "Rate", 500, 48000, 12000, "Hz", ParamCurve::Log},
+    {"crush.bits", "Bits", 1, 16, 8, ""},
+    {"crush.mix", "Mix", 0, 1, 1, "%"},
+}};
+
 float shape(float x, int mode) {
     if (mode == 0) return std::tanh(x);
     if (mode == 1) return clampf(x, -1.f, 1.f);
-    return std::tanh(x) + 0.15f * std::tanh(3.f * x);  // fuzz-ish
+    constexpr float bias = 0.6f;  // off-center, so the two halves clip differently: even harmonics
+    return std::tanh(x + bias) - std::tanh(bias);
+}
+
+// A typical voice peaks near this level; the curve keeps it equally loud at any drive.
+constexpr float kReferenceLevel = 0.5f;
+
+float compensation(int mode, float gain) {
+    const float up = shape(kReferenceLevel * gain, mode), down = -shape(-kReferenceLevel * gain, mode);
+    return 2.f * kReferenceLevel / (up + down);
+}
+float driveGain(float drive) { return dbToLin(drive * 36.f); }
+
+using HalfbandTaps = std::array<float, 2 * Oversampler2x::kHalf>;
+
+/// Windowed-sinc half-band filter. Every second tap is zero, so only the others are stored.
+HalfbandTaps halfbandTaps() {
+    HalfbandTaps h{};
+    const int n = static_cast<int>(h.size());
+    for (int i = 0; i < n; ++i) {
+        const float d = static_cast<float>(2 * i - (n - 1));  // odd distance from the center tap
+        const float u = 0.5f + 0.5f * d / static_cast<float>(n);
+        const float window = 0.42f - 0.5f * std::cos(kTwoPi * u) + 0.08f * std::cos(2.f * kTwoPi * u);
+        h[static_cast<std::size_t>(i)] = std::sin(0.25f * kTwoPi * d) / (0.5f * kTwoPi * d) * window;
+    }
+    const float sum = std::accumulate(h.begin(), h.end(), 0.f);
+    for (float& t : h) t *= 0.5f / sum;
+    return h;
+}
+const HalfbandTaps kTaps = halfbandTaps();
+
+template <typename History>
+void shiftIn(History& h, float x) {
+    std::copy_backward(h.begin(), h.end() - 1, h.end());
+    h[0] = x;
+}
+template <typename History>
+float convolve(const History& h) {
+    return std::inner_product(h.begin(), h.end(), kTaps.begin(), 0.f);
 }
 }  // namespace
 
-void DistortionFx::prepare(float sr, int) { sr_ = sr; reset(); }
-void DistortionFx::reset() { lpL_ = lpR_ = 0; }
-void DistortionFx::process(float* l, float* r, int n, const Context&) {
-    if (!on()) return;
-    const int mode = static_cast<int>(std::lround(mode_));
-    const float drive = dbToLin(drive_ * 36.f);
-    const float comp = 1.f / (1.f + drive * 0.15f);
-    const float g = 1.f - std::exp(-6.2831853f * toneHz_ / sr_);
-    for (int i = 0; i < n; ++i) {
-        // 2x oversample: mid-point + current
-        auto sh = [&](float x) {
-            const float a = shape(x * drive, mode);
-            const float b = shape(x * drive, mode);
-            return 0.5f * (a + b) * comp;
-        };
-        float wl = sh(l[i]), wr = sh(r[i]);
-        lpL_ += g * (wl - lpL_);
-        lpR_ += g * (wr - lpR_);
-        l[i] = lerp(l[i], lpL_, mix_);
-        r[i] = lerp(r[i], lpR_, mix_);
+float distort(float x, int mode, float drive) {
+    const float gain = driveGain(drive);
+    return shape(x * gain, mode) * compensation(mode, gain);
+}
+
+float crushBits(float x, float bits) {
+    const float levels = std::exp2(bits - 1.f);
+    return std::round(x * levels) / levels;
+}
+
+void Oversampler2x::reset() {
+    in_.fill(0.f);
+    even_.fill(0.f);
+    odd_.fill(0.f);
+}
+
+std::array<float, 2> Oversampler2x::up(float x) {
+    shiftIn(in_, x);
+    return {2.f * convolve(in_), in_[kHalf - 1]};
+}
+
+float Oversampler2x::down(float first, float second) {
+    shiftIn(even_, first);
+    const float out = convolve(even_) + 0.5f * odd_[kHalf - 1];
+    shiftIn(odd_, second);
+    return out;
+}
+
+DistortionFx::DistortionFx() : Effect(kDistParams) {}
+
+void DistortionFx::allocate(int /*maxBlock*/) {
+    for (Channel& c : ch_) c.dry.allocate(Oversampler2x::kDelay + 1);
+    drive_.prepare(sr_);
+    mix_.prepare(sr_);
+}
+
+void DistortionFx::clear() {
+    for (Channel& c : ch_) {
+        c.os.reset();
+        c.dry.clear();
+        c.tone = c.dcIn = c.dcOut = 0.f;
     }
+    drive_.reset();
+    mix_.reset();
 }
-const ParamInfo* DistortionFx::paramTable(int& c) const { c = PCount; return kDist; }
-void DistortionFx::setParam(int i, float v) {
-    if (i == POn) on_ = v >= 0.5f;
-    else if (i == PMode) mode_ = clampf(v, 0, 2);
-    else if (i == PDrive) drive_ = clampf(v, 0, 1);
-    else if (i == PTone) toneHz_ = clampf(v, 500, 12000);
-    else if (i == PMix) mix_ = clampf(v, 0, 1);
-}
-float DistortionFx::param(int i) const {
-    switch (i) {
-        case POn: return on_;
-        case PMode: return mode_;
-        case PDrive: return drive_;
-        case PTone: return toneHz_;
-        case PMix: return mix_;
-        default: return 0;
+
+void DistortionFx::render(float* l, float* r, int n, const Context&) {
+    const int mode = choice(PMode);
+    const float tone = 1.f - std::exp(-kTwoPi * param(PTone) / sr_);
+    const float dc = 1.f - kTwoPi * 10.f / sr_;
+    drive_.set(driveGain(param(PDrive)));
+    mix_.set(param(PMix));
+    float* io[2] = {l, r};
+    for (int i = 0; i < n; ++i) {
+        const float gain = drive_.next();
+        const float comp = compensation(mode, gain);
+        const float mix = mix_.next();
+        for (int c = 0; c < 2; ++c) {
+            Channel& s = ch_[c];
+            const float x = io[c][i];
+            const auto two = s.os.up(x);
+            const float wet = s.os.down(shape(two[0] * gain, mode), shape(two[1] * gain, mode)) * comp;
+            s.dcOut = wet - s.dcIn + dc * s.dcOut;  // fuzz is lopsided and would leave an offset
+            s.dcIn = wet;
+            s.tone += tone * (s.dcOut - s.tone);
+            // Oversampling delays the wet path. Delaying the dry path too keeps the mix from hollowing out.
+            s.dry.push(x);
+            io[c][i] = lerp(s.dry.read(static_cast<float>(Oversampler2x::kDelay + 1)), s.tone, mix);
+        }
     }
 }
 
-void BitcrusherFx::prepare(float sr, int) { sr_ = sr; reset(); }
-void BitcrusherFx::reset() { holdL_ = holdR_ = acc_ = 0; }
-void BitcrusherFx::process(float* l, float* r, int n, const Context&) {
-    if (!on()) return;
-    const float step = rate_ / sr_;
-    const float levels = std::pow(2.f, bits_) - 1.f;
+BitcrusherFx::BitcrusherFx() : Effect(kCrushParams) {}
+void BitcrusherFx::allocate(int /*maxBlock*/) { mix_.prepare(sr_); }
+void BitcrusherFx::clear() {
+    holdL_ = holdR_ = 0.f;
+    phase_ = 1.f;
+    mix_.reset();
+}
+
+void BitcrusherFx::render(float* l, float* r, int n, const Context&) {
+    // Above the engine's own rate there is nothing left to drop.
+    const float step = std::min(1.f, param(PRate) / sr_);
+    const float bits = param(PBits);
+    mix_.set(param(PMix));
     for (int i = 0; i < n; ++i) {
-        acc_ += step;
-        if (acc_ >= 1.f) {
-            acc_ -= 1.f;
-            holdL_ = std::round(l[i] * levels) / levels;
-            holdR_ = std::round(r[i] * levels) / levels;
+        phase_ += step;
+        if (phase_ >= 1.f) {
+            phase_ -= std::floor(phase_);
+            holdL_ = crushBits(l[i], bits);
+            holdR_ = crushBits(r[i], bits);
         }
-        l[i] = lerp(l[i], holdL_, mix_);
-        r[i] = lerp(r[i], holdR_, mix_);
+        const float mix = mix_.next();
+        l[i] = lerp(l[i], holdL_, mix);
+        r[i] = lerp(r[i], holdR_, mix);
     }
 }
-const ParamInfo* BitcrusherFx::paramTable(int& c) const { c = PCount; return kCrush; }
-void BitcrusherFx::setParam(int i, float v) {
-    if (i == POn) on_ = v >= 0.5f;
-    else if (i == PRate) rate_ = clampf(v, 500, 48000);
-    else if (i == PBits) bits_ = clampf(v, 1, 16);
-    else if (i == PMix) mix_ = clampf(v, 0, 1);
-}
-float BitcrusherFx::param(int i) const {
-    switch (i) {
-        case POn: return on_;
-        case PRate: return rate_;
-        case PBits: return bits_;
-        case PMix: return mix_;
-        default: return 0;
-    }
-}
+
 }  // namespace synth

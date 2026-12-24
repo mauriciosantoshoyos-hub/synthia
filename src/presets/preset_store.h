@@ -9,29 +9,53 @@
 
 namespace synth {
 
-std::string dumpPreset(AudioEngine& eng, const std::string& name = {});
-bool applyPreset(AudioEngine& eng, const std::string& jsonText);
-bool savePresetFile(AudioEngine& eng, const std::filesystem::path& path, const std::string& name);
-bool loadPresetFile(AudioEngine& eng, const std::filesystem::path& path);
+/// @brief Set every sound setting of every voice, the mixer, routing and tempo to its default.
+void applyDefaults(AudioEngine& eng);
 
+/// @brief Return all eight voices, the mixer, routing and tempo as JSON.
+std::string dumpPreset(AudioEngine& eng, const std::string& name = {});
+
+/// @brief Load a preset. Anything it leaves out gets its default, so no preset depends on the one before.
+/// @return False, with the engine untouched, when `jsonText` isn't a preset.
+bool applyPreset(AudioEngine& eng, const std::string& jsonText);
+
+enum class PresetResult { Ok, BadName, NotFound, AlreadyExists, FactoryPreset, Unreadable, WriteFailed };
+
+/// @brief Return a sentence that tells the user what went wrong, or an empty one for Ok.
+const char* presetMessage(PresetResult r);
+
+/// @brief Report whether `name` can be a preset's file name: not empty, too long, hidden or a path.
+bool validPresetName(const std::string& name);
+
+/// @brief The presets on disk: read-only ones that came with the program, and the user's own.
+///
+/// A user preset with the same name as a factory preset takes its place; deleting it brings the
+/// factory one back.
 class PresetStore {
 public:
-    void addSearchPath(std::filesystem::path p);
+    PresetStore(std::filesystem::path factoryDir, std::filesystem::path userDir);
+
     void scan();
     const std::vector<std::string>& names() const { return names_; }
     const std::string& current() const { return current_; }
+    /// Position of the current preset in names(), or 0.
     int index() const;
-    bool load(AudioEngine& eng, const std::string& name);
-    bool save(AudioEngine& eng, const std::string& name, const std::filesystem::path& dir);
-    bool rename(const std::string& from, const std::string& to);
-    bool remove(const std::string& name);
-    void init(AudioEngine& eng);
-    bool next(AudioEngine& eng);
-    bool prev(AudioEngine& eng);
+    /// True when `name` is one of the user's own files, which may be renamed and deleted.
+    bool isUserPreset(const std::string& name) const;
+
+    PresetResult load(AudioEngine& eng, const std::string& name);
+    /// @brief Save to the user's folder.
+    /// @param replace False refuses to overwrite one of the user's presets.
+    PresetResult save(AudioEngine& eng, const std::string& name, bool replace);
+    PresetResult rename(const std::string& from, const std::string& to);
+    PresetResult remove(const std::string& name);
+    /// @brief Load the preset `offset` places further on, wrapping around.
+    PresetResult step(AudioEngine& eng, int offset);
 
 private:
+    std::filesystem::path userPath(const std::string& name) const;
     std::filesystem::path find(const std::string& name) const;
-    std::vector<std::filesystem::path> paths_;
+    std::filesystem::path factoryDir_, userDir_;
     std::vector<std::string> names_;
     std::string current_ = "Init";
 };

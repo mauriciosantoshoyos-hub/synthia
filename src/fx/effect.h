@@ -2,37 +2,43 @@
 #pragma once
 
 #include "core/context.h"
-#include "core/dsp.h"
-#include "core/module.h"
+#include "core/params.h"
+#include "core/smoother.h"
 
 namespace synth {
 
-class Effect {
+/// @brief A stereo effect with a click-free on/off switch. Parameter 0 is always the switch.
+class Effect : public ParamOwner {
 public:
+    using ParamOwner::ParamOwner;
     virtual ~Effect() = default;
-    virtual void prepare(float sampleRate, int maxBlock) = 0;
-    virtual void reset() = 0;
-    virtual void process(float* left, float* right, int frames, const Context& ctx) = 0;
-    virtual const ParamInfo* paramTable(int& count) const = 0;
-    virtual void setParam(int index, float value) = 0;
-    virtual float param(int index) const = 0;
-    virtual bool hasTail() const { return false; }
-    bool active() const { return on_ >= 0.5f || hasTail(); }
-    void setOn(bool v) { on_ = v ? 1.f : 0.f; }
-    bool on() const { return on_ >= 0.5f; }
+
+    /// @brief Allocate everything the effect needs. Never call this on the audio thread.
+    void prepare(float sampleRate, int maxBlock);
+    /// @brief Forget all sound, as if the effect had never run.
+    void reset();
+    /// @brief Process a block in place. A switched-off effect costs nothing once its tail ends.
+    virtual void process(float* left, float* right, int frames, const Context& ctx);
+
+    /// True while an echo or reverb can still be heard, even with silent input.
+    bool hasTail() const { return tailLeft_ > 0; }
+    bool on() const { return flag(0); }
+    void setOn(bool v) { setParam(0, v ? 1.f : 0.f); }
 
 protected:
-    float on_ = 0.f;
-    float mix_ = 1.f;
-    float sr_ = 48000.f;
-};
+    virtual void allocate(int maxBlock) = 0;
+    virtual void clear() = 0;
+    /// @brief Process a block as if the effect were fully on.
+    virtual void render(float* left, float* right, int frames, const Context& ctx) = 0;
 
-inline void mixWet(float* l, float* r, const float* wl, const float* wr, int n, float mix) {
-    const float d = 1.f - mix;
-    for (int i = 0; i < n; ++i) {
-        l[i] = d * l[i] + mix * wl[i];
-        r[i] = d * r[i] + mix * wr[i];
-    }
-}
+    /// @brief Track how long a tail keeps ringing after its input goes quiet.
+    /// @param inputPeak   Loudest input sample in this block.
+    /// @param tailSamples How long the tail lasts from now.
+    void updateTail(float inputPeak, int frames, float tailSamples);
+
+    float sr_ = 48000.f;
+    Smoother gate_{};  // 0 = off, 1 = on
+    int64_t tailLeft_ = 0;
+};
 
 }  // namespace synth

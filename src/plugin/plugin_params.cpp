@@ -1,121 +1,80 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include "plugin_params.h"
+#include "plugin/plugin_params.h"
 
 #include "presets/preset_store.h"
 
 namespace synth {
+namespace {
 
-void PluginParams::addMod(int voice, const char* /*prefix*/, Module& m) {
-    int n = 0;
-    const ParamInfo* t = m.paramTable(n);
-    for (int i = 0; i < n; ++i) {
-        if (!t[i].automatable) continue;
-        Slot s;
-        s.id = "v" + std::to_string(voice) + "." + t[i].id;
-        s.mod = &m;
-        s.index = i;
-        s.voice = voice;
-        slots_.push_back(std::move(s));
-    }
+/// Both LFOs call their parameters "lfo.rate" and so on. In one flat list they need their own prefix.
+std::string flatId(const std::string& group, const std::string& id) {
+    if (group == "lfo1" || group == "lfo2") return group + id.substr(id.find('.'));
+    return id;
 }
 
-void PluginParams::addFx(int voice, Effect& fx) {
-    int n = 0;
-    const ParamInfo* t = fx.paramTable(n);
-    for (int i = 0; i < n; ++i) {
-        if (!t[i].automatable) continue;
-        Slot s;
-        s.id = "v" + std::to_string(voice) + "." + t[i].id;
-        s.fx = &fx;
-        s.index = i;
-        s.voice = voice;
-        slots_.push_back(std::move(s));
-    }
+/// On/off switches are not automated as knobs, but the spec lists the filters' and effects' switches.
+bool exposed(const std::string& group, const ParamInfo& p) {
+    if (group == "notes" || group == "arp" || group == "seq" || group == "noise") return false;
+    const std::string id = p.id;
+    const bool isSwitch = id.size() > 3 && id.compare(id.size() - 3, 3, ".on") == 0;
+    return p.automatable || (isSwitch && group != "lfo1" && group != "lfo2");
 }
 
-void PluginParams::bind(AudioEngine& eng) {
-    eng_ = &eng;
-    slots_.clear();
+}  // namespace
+
+PluginParams::PluginParams(AudioEngine& eng) : eng_(&eng) {
     for (int v = 0; v < kMaxVoices; ++v) {
-        Voice& voice = eng.voices().voice(v);
-        addMod(v, "osc", voice.osc());
-        addMod(v, "noise", voice.noise());
-        addMod(v, "mix", voice.mix());
-        addMod(v, "filt", voice.filters());
-        addMod(v, "env", voice.env());
-        addMod(v, "amp", voice.amp());
-        addMod(v, "lfo1", voice.lfo1());
-        addMod(v, "lfo2", voice.lfo2());
-        addFx(v, voice.dist());
-        addFx(v, voice.crush());
-        addFx(v, voice.comp());
-        addFx(v, voice.eq());
-        addFx(v, voice.chorus());
-        addFx(v, voice.flanger());
-        addFx(v, voice.phaser());
-        addFx(v, voice.tremolo());
-        addFx(v, voice.delay());
-        addFx(v, voice.reverb());
-        Slot lv;
-        lv.id = "v" + std::to_string(v) + ".mix.level";
-        lv.mix = &eng.voices().mixer();
-        lv.mixKind = 0;
-        lv.voice = v;
-        slots_.push_back(lv);
-        Slot pan;
-        pan.id = "v" + std::to_string(v) + ".mix.pan";
-        pan.mix = &eng.voices().mixer();
-        pan.mixKind = 1;
-        pan.voice = v;
-        slots_.push_back(pan);
+        const std::string prefix = "v" + std::to_string(v) + ".";
+        const std::string label = "Voice " + std::to_string(v + 1) + " ";
+        eng.voices().voice(v).forEachGroup([&](const char* key, ParamOwner& m) {
+            for (int i = 0; i < m.paramCount(); ++i) {
+                const ParamInfo& p = m.paramInfo(i);
+                if (!exposed(key, p)) continue;
+                const std::string id = flatId(key, p.id);
+                const std::string part = id.substr(0, id.find('.'));
+                slots_.push_back({prefix + id, label + part + " " + p.name, p, Kind::Module, &m, i, v});
+            }
+        });
+        slots_.push_back({prefix + "mix.level", label + "level",
+                          {"mix.level", "Level", kSilentDb, kMaxMixDb, 0, "dB"}, Kind::VoiceLevel, nullptr, 0, v});
+        slots_.push_back(
+            {prefix + "mix.pan", label + "pan", {"mix.pan", "Pan", -1, 1, 0, ""}, Kind::VoicePan, nullptr, 0, v});
     }
-    Slot master;
-    master.id = "master.level";
-    master.mix = &eng.voices().mixer();
-    master.mixKind = 2;
-    slots_.push_back(master);
+    slots_.push_back({"master.level", "Master level", {"master.level", "Master", kSilentDb, kMaxMixDb, 0, "dB"},
+                      Kind::Master, nullptr, 0, 0});
 }
 
 uint32_t PluginParams::hash(int i) const {
-    uint32_t h = 2166136261u;
-    for (unsigned char c : id(i)) {
-        h ^= c;
-        h *= 16777619u;
-    }
+    uint32_t h = 2166136261u;  // FNV-1a
+    for (const char c : id(i)) h = (h ^ static_cast<unsigned char>(c)) * 16777619u;
     return h;
 }
 
 float PluginParams::get(int i) const {
-    const Slot& s = slots_.at(static_cast<size_t>(i));
-    if (s.mod) return s.mod->param(s.index);
-    if (s.fx) return s.fx->param(s.index);
-    if (s.mix) {
-        if (s.mixKind == 0) return s.mix->voiceLevelDb(s.voice);
-        if (s.mixKind == 1) return s.mix->voicePan(s.voice);
-        return s.mix->masterDb();
+    const Slot& s = slot(i);
+    const FinalMixer& mix = eng_->voices().mixer();
+    switch (s.kind) {
+        case Kind::Module: return s.owner->param(s.index);
+        case Kind::VoiceLevel: return mix.voiceLevelDb(s.voice);
+        case Kind::VoicePan: return mix.voicePan(s.voice);
+        case Kind::Master: return mix.masterDb();
     }
     return 0.f;
 }
 
 void PluginParams::set(int i, float value) {
-    Slot& s = slots_.at(static_cast<size_t>(i));
-    if (s.mod) s.mod->setParam(s.index, value);
-    else if (s.fx) s.fx->setParam(s.index, value);
-    else if (s.mix) {
-        if (s.mixKind == 0) s.mix->setVoiceLevelDb(s.voice, value);
-        else if (s.mixKind == 1) s.mix->setVoicePan(s.voice, value);
-        else s.mix->setMasterDb(value);
+    const Slot& s = slot(i);
+    const float v = sanitizeParam(s.info, value);
+    FinalMixer& mix = eng_->voices().mixer();
+    switch (s.kind) {
+        case Kind::Module: s.owner->setParam(s.index, v); break;
+        case Kind::VoiceLevel: mix.setVoiceLevelDb(s.voice, v); break;
+        case Kind::VoicePan: mix.setVoicePan(s.voice, v); break;
+        case Kind::Master: mix.setMasterDb(v); break;
     }
 }
 
-std::string PluginParams::stateJson() {
-    if (!eng_) return "{}";
-    return dumpPreset(*eng_, "plugin");
-}
-
-bool PluginParams::restoreJson(const std::string& jsonText) {
-    if (!eng_) return false;
-    return applyPreset(*eng_, jsonText);
-}
+std::string PluginParams::stateJson() const { return dumpPreset(*eng_, "plugin"); }
+bool PluginParams::restoreJson(const std::string& jsonText) { return applyPreset(*eng_, jsonText); }
 
 }  // namespace synth

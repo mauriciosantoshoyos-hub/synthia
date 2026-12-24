@@ -1,0 +1,627 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "gui/cards.h"
+
+#include "core/param_text.h"
+#include "gui/analysis.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <functional>
+
+namespace synth::ui {
+namespace {
+
+constexpr std::size_t kPoints = 160;
+using Points = std::array<float, kPoints>;
+
+/// Sample `f` at evenly spaced positions from 0 to 1.
+Points sampled(const std::function<float(float)>& f) {
+    Points y{};
+    for (std::size_t i = 0; i < kPoints; ++i) y[i] = f(static_cast<float>(i) / static_cast<float>(kPoints - 1));
+    return y;
+}
+
+float hzAt(float t) { return logLerp(20.f, 20000.f, t); }
+constexpr std::array<float, 3> kDecades{0.23299f, 0.56632f, 0.89966f};  // 100 Hz, 1 kHz and 10 kHz
+
+void powerSwitch(const Style& s, ParamOwner& owner) {
+    titleRight(2.7f * s.px);
+    toggle(s, owner, 0);
+}
+
+ImVec2 graphSize(float height) { return ImVec2(ImGui::GetContentRegionAvail().x, height); }
+
+// --- Notes -------------------------------------------------------------------------------------
+
+void arpeggiatorCard(const Style& s, ImVec2 origin, const Box& box, Arpeggiator& arp) {
+    beginCard(s, "arp", origin, box, CardKind::Note, "Arpeggiator", arp.on());
+    powerSwitch(s, arp);
+    choices(s, arp, Arpeggiator::PPattern);
+    knobs(s, arp, {Arpeggiator::PRate, Arpeggiator::POctaves, Arpeggiator::PGate, Arpeggiator::PSwing});
+    ImGui::SameLine();
+    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 0.6f * s.px);
+    const bool hold = arp.flag(Arpeggiator::PHold);
+    if (button(s, "Hold", hold)) arp.setParam(Arpeggiator::PHold, hold ? 0.f : 1.f);
+    hint("Keep playing the last chord after you let go of the keys.");
+    endCard();
+}
+
+void stepButton(const Style& s, PanelState& state, Sequencer& seq, int i, ImVec2 size) {
+    const Theme& t = s.theme;
+    SeqStep step = seq.step(i);
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    ImGui::PushID(i);
+    ImGui::InvisibleButton("step", size);
+    ImGuiStorage* store = ImGui::GetStateStorage();
+    const ImGuiID id = ImGui::GetItemID();
+    if (ImGui::IsItemActivated()) {
+        state.editStep = i;
+        store->SetInt(id, step.note);
+    }
+    // Dragging a step up or down changes its note. A click without dragging switches it.
+    if (ImGui::IsItemActive() && ImGui::IsMouseDragging(0)) {
+        const int moved = static_cast<int>(-ImGui::GetMouseDragDelta(0).y / (0.5f * s.px));
+        step.on = true;
+        step.note = static_cast<uint8_t>(std::clamp(store->GetInt(id) + moved, 0, 127));
+        seq.setStep(i, step);
+    } else if (ImGui::IsItemDeactivated() && ImGui::IsItemHovered() &&
+               std::fabs(ImGui::GetIO().MouseDragMaxDistanceSqr[0]) < ImGui::GetIO().MouseDragThreshold *
+                                                                          ImGui::GetIO().MouseDragThreshold) {
+        step.on = !step.on;
+        seq.setStep(i, step);
+    }
+    if (ImGui::IsItemHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) state.editStep = i;
+    const bool hot = ImGui::IsItemHovered() || ImGui::IsItemActive();
+    hint("Step " + std::to_string(i + 1) + (step.on ? ": " + noteName(step.note) : ": rest") +
+         "\n\nClick: on or off\nDrag up or down: change the note\nRight-click: select without changing it");
+
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImVec2 q(p.x + size.x, p.y + size.y);
+    const float round = 0.25f * s.px;
+    const bool beat = i % 4 == 0;
+    dl->AddRectFilled(p, q, packColor(hot || (beat && !step.on) ? t.controlHover : t.control), round);
+    if (step.on) {
+        dl->AddRectFilled(p, q, packColor(t.accent), round);
+        textAt(s.small, ImVec2(p.x, p.y + (size.y - s.small->FontSize) * 0.38f), size.x, 0.5f, packColor(t.onAccent),
+               noteName(step.note));
+        // The strip at the bottom shows how long the note lasts, and fades with its velocity.
+        const float strip = 0.28f * s.px, inset = 0.2f * s.px;
+        dl->AddRectFilled(ImVec2(p.x + inset, q.y - inset - strip),
+                          ImVec2(p.x + inset + (size.x - 2 * inset) * step.gate, q.y - inset),
+                          packColor(t.onAccent, 0.25f + 0.6f * static_cast<float>(step.vel) / 127.f), strip * 0.5f);
+    } else {
+        textAt(s.small, ImVec2(p.x, p.y + (size.y - s.small->FontSize) * 0.5f), size.x, 0.5f, packColor(t.muted),
+               std::to_string(i + 1));
+    }
+    if (seq.position() == i) dl->AddRect(p, q, packColor(t.text), round, 0, std::max(2.f, 0.16f * s.px));
+    else if (state.editStep == i) dl->AddRect(p, q, packColor(t.modulation), round, 0, std::max(1.5f, 0.12f * s.px));
+    ImGui::PopID();
+}
+
+void stepEditor(const Style& s, PanelState& state, Sequencer& seq) {
+    static const ParamInfo note{"note", "Note", 0, 127, 60, "", ParamCurve::Linear, false, 1};
+    static const ParamInfo velocity{"velocity", "Velocity", 1, 127, 100, "", ParamCurve::Linear, false, 1};
+    static const ParamInfo gate{"gate", "Gate", 0.1f, 1, 0.5f, "%", ParamCurve::Linear, false};
+    state.editStep = std::clamp(state.editStep, 0, seq.length() - 1);
+    const int i = state.editStep;
+    const SeqStep step = seq.step(i);
+    const auto edit = [&](auto change) {
+        SeqStep next = step;
+        change(next);
+        seq.setStep(i, next);
+    };
+    ImGui::AlignTextToFramePadding();
+    ImGui::PushFont(s.bold);
+    ImGui::Text("Step %d", i + 1);
+    ImGui::PopFont();
+    ImGui::SameLine();
+    if (toggle(s, "on", step.on)) edit([](SeqStep& n) { n.on = !n.on; });
+    const float row = em::kRow * s.px;
+    flow(9.f * s.px);
+    if (button(s, "−##note", false, ImVec2(row, row))) edit([](SeqStep& n) { n.note = static_cast<uint8_t>(std::max(0, n.note - 1)); });
+    ImGui::SameLine(0, 0.2f * s.px);
+    slider(s, {note, static_cast<float>(step.note), [&](float v) { edit([v](SeqStep& n) { n.note = static_cast<uint8_t>(v); }); }},
+           4.6f * s.px, noteName(step.note));
+    ImGui::SameLine(0, 0.2f * s.px);
+    if (button(s, "+##note", false, ImVec2(row, row))) edit([](SeqStep& n) { n.note = static_cast<uint8_t>(std::min(127, n.note + 1)); });
+    flow(8.5f * s.px);
+    slider(s, {velocity, static_cast<float>(step.vel), [&](float v) { edit([v](SeqStep& n) { n.vel = static_cast<uint8_t>(v); }); }},
+           8.f * s.px, "Velocity " + std::to_string(step.vel));
+    flow(8.f * s.px);
+    slider(s, {gate, step.gate, [&](float v) { edit([v](SeqStep& n) { n.gate = v; }); }}, 7.5f * s.px,
+           step.gate >= 0.999f ? "Gate: tie" : "Gate " + paramText(gate, step.gate));
+}
+
+void sequencerCard(const Style& s, PanelState& state, ImVec2 origin, const Box& box, int columns, Sequencer& seq) {
+    beginCard(s, "seq", origin, box, CardKind::Note, "Sequencer", seq.on());
+    powerSwitch(s, seq);
+
+    const ParamInfo& length = seq.paramInfo(Sequencer::PLength);
+    slider(s, valueOf(seq, Sequencer::PLength), 6.5f * s.px, paramText(length, seq.param(Sequencer::PLength)) + " steps");
+    flow(6.8f * s.px);
+    choiceMenu(s, "Rate", seq, Sequencer::PRate, 4.6f);
+    flow(9.f * s.px);
+    choiceMenu(s, "Play", seq, Sequencer::PDirection, 6.8f);
+    flow(7.f * s.px);
+    const ParamInfo& swing = seq.paramInfo(Sequencer::PSwing);
+    slider(s, valueOf(seq, Sequencer::PSwing), 6.5f * s.px, "Swing " + paramText(swing, seq.param(Sequencer::PSwing)));
+    flow(8.f * s.px);
+    if (button(s, "Pattern…")) ImGui::OpenPopup("pattern");
+    if (ImGui::BeginPopup("pattern")) {
+        if (ImGui::MenuItem("Copy")) {
+            for (int i = 0; i < kSeqSteps; ++i) state.copiedSteps[static_cast<std::size_t>(i)] = seq.step(i);
+        }
+        if (ImGui::MenuItem("Paste", nullptr, false, state.copiedSteps[0].has_value())) {
+            for (int i = 0; i < kSeqSteps; ++i) seq.setStep(i, *state.copiedSteps[static_cast<std::size_t>(i)]);
+        }
+        ImGui::Separator();
+        if (ImGui::MenuItem("Clear all steps")) seq.clearSteps();
+        ImGui::EndPopup();
+    }
+    hint("Copy this pattern to another voice, or clear it.");
+
+    const float gap = 0.25f * s.px;
+    const float w = (ImGui::GetContentRegionAvail().x - gap * static_cast<float>(columns - 1)) / static_cast<float>(columns);
+    const ImVec2 grid = ImGui::GetCursorScreenPos();
+    const float h = 2.25f * s.px;
+    const int rows = (seq.length() + columns - 1) / columns;
+    for (int i = 0; i < seq.length(); ++i) {
+        ImGui::SetCursorScreenPos(ImVec2(grid.x + static_cast<float>(i % columns) * (w + gap),
+                                         grid.y + static_cast<float>(i / columns) * (h + gap)));
+        stepButton(s, state, seq, i, ImVec2(w, h));
+    }
+    ImGui::SetCursorScreenPos(grid);
+    ImGui::Dummy(ImVec2(1, static_cast<float>(rows) * (h + gap) - gap));
+    stepEditor(s, state, seq);
+    endCard();
+}
+
+// --- Signal flow -------------------------------------------------------------------------------
+
+void noiseCard(const Style& s, ImVec2 origin, const Box& box, Noise& noise) {
+    const bool on = noise.flag(Noise::POn);
+    beginCard(s, "noise", origin, box, CardKind::Source, "Noise", on);
+    powerSwitch(s, noise);
+    choices(s, noise, Noise::PColor);
+    // A fresh generator with a fixed seed, so the picture stands still.
+    Noise preview;
+    preview.setParam(Noise::POn, 1.f);
+    preview.setParam(Noise::PColor, noise.param(Noise::PColor));
+    Points y{};
+    AudioBlock block = monoBlock(y.data(), static_cast<int>(kPoints));
+    preview.process(block, {});
+    const Box a = graphFrame(s, graphSize(remainingHeight(s, 0, 0)));
+    drawCurve(s, a, {y, -1.2f, 1.2f, on ? s.theme.signal : s.theme.muted});
+    endCard();
+}
+
+void oscillatorCard(const Style& s, ImVec2 origin, const Box& box, Oscillator& osc) {
+    beginCard(s, "osc", origin, box, CardKind::Source, "Oscillator");
+    choices(s, osc, Oscillator::PWave);
+    const int wave = osc.choice(Oscillator::PWave);
+    const Points y = sampled([&](float t) { return oscillatorSample(wave, wrap01(2.f * t), 0.012f); });
+    const Box a = graphFrame(s, graphSize(remainingHeight(s, 1, em::kKnobH)));
+    drawCurve(s, a, {y, -1.15f, 1.15f, s.theme.signal});
+    knobs(s, osc, {Oscillator::POctave, Oscillator::PFine});
+    endCard();
+}
+
+void filterCard(const Style& s, ImVec2 origin, const Box& box, FilterBank& f, FilterType type, int first) {
+    const bool on = f.flag(first);
+    const ParamInfo& cutoff = f.paramInfo(first + 1);
+    ImGui::PushID(first);
+    beginCard(s, "filter", origin, box, CardKind::Filter, f.paramInfo(first).name, on);
+    const float knobsW = 2 * em::kKnobW * s.px;
+    const ImVec2 top = ImGui::GetWindowPos();
+    const float graphW = ImGui::GetWindowWidth() - 2 * em::kPad * s.px - knobsW - 0.4f * s.px;
+    ImGui::SetCursorScreenPos(ImVec2(top.x + em::kPad * s.px + graphW - 2.7f * s.px, top.y + em::kPad * s.px));
+    toggle(s, f, first);
+    const Points y = sampled([&](float t) {
+        return linToDb(filterGain(type, hzAt(t), f.param(first + 1), f.param(first + 2)));
+    });
+    const Box a = graphFrame(s, ImVec2(graphW, remainingHeight(s, 0, 0)), kDecades, 24.f / 54.f);
+    drawCurve(s, a, {y, -30.f, 24.f, on ? s.theme.signal : s.theme.muted, on ? -30.f : 2e9f});
+    ImVec2 at(paramToKnob(cutoff, f.param(first + 1)), 0.1f + 0.8f * f.param(first + 2));
+    if (dragHandle(s, "drag", a, &at, "", on)) {
+        f.setParam(first + 1, knobToParam(cutoff, at.x));
+        f.setParam(first + 2, (at.y - 0.1f) / 0.8f);
+    }
+    hint("Drag sideways for the cutoff, up and down for the resonance.");
+    ImGui::SetCursorScreenPos(ImVec2(top.x + em::kPad * s.px + graphW + 0.4f * s.px,
+                                     top.y + (ImGui::GetWindowHeight() - em::kKnobH * s.px) * 0.5f));
+    knobs(s, f, {first + 1, first + 2});
+    endCard();
+    ImGui::PopID();
+}
+
+void filterGroup(const Style& s, ImVec2 origin, const SoundLayout& l, FilterBank& f) {
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const Box& b = l.filterFrame;
+    const CardColors& c = s.theme.card(CardKind::Filter);
+    const ImVec2 p(origin.x + b.x, origin.y + b.y);
+    dl->AddRect(p, ImVec2(p.x + b.w, p.y + b.h), packColor(c.border), 0.5f * s.px);
+    textAt(s.bold, ImVec2(p.x + 0.8f * s.px, p.y + 0.6f * s.px), b.w - 9.5f * s.px, 0.f, packColor(c.title),
+           "Filters, in parallel");
+    const std::string label = "Velocity " + paramText(f.paramInfo(FilterBank::PVelOct), f.param(FilterBank::PVelOct));
+    textAt(s.small, ImVec2(p.x + b.w - 11.f * s.px, p.y + 0.7f * s.px), 8.6f * s.px, 1.f, packColor(s.theme.muted), label);
+    ImGui::SetCursorScreenPos(ImVec2(p.x + b.w - 2.2f * s.px, p.y + 0.4f * s.px));
+    miniKnob(s, valueOf(f, FilterBank::PVelOct));
+    filterCard(s, origin, l.filters[0], f, FilterType::LowPass, FilterBank::PLpOn);
+    filterCard(s, origin, l.filters[1], f, FilterType::HighPass, FilterBank::PHpOn);
+    filterCard(s, origin, l.filters[2], f, FilterType::BandPass, FilterBank::PBpOn);
+}
+
+void lfoCard(const Style& s, const char* id, ImVec2 origin, const Box& box, Lfo& lfo, const char* title, bool volume) {
+    beginCard(s, id, origin, box, CardKind::Modulator, title, lfo.on());
+    powerSwitch(s, lfo);
+    choices(s, lfo, Lfo::PWave);
+    const int wave = lfo.choice(Lfo::PWave);
+    const Points y = sampled([&](float t) { return lfoValue(wave, wrap01(2.f * t)); });
+    const Box a = graphFrame(s, graphSize(remainingHeight(s, 1, em::kKnobH)));
+    drawCurve(s, a, {y, -1.15f, 1.15f, lfo.on() ? s.theme.modulation : s.theme.muted});
+    if (volume) knobs(s, lfo, {Lfo::PRate, Lfo::PDepth, Lfo::PVolDepth});
+    else knobs(s, lfo, {Lfo::PRate, Lfo::PDepth});
+    endCard();
+}
+
+void envelopeCard(const Style& s, ImVec2 origin, const Box& box, Envelope& env, NoteSettings& notes) {
+    beginCard(s, "env", origin, box, CardKind::Modulator, "Envelope");
+    choices(s, notes, NoteSettings::PTrigger);
+    const float attack = env.param(Envelope::PAttack), decay = env.param(Envelope::PDecay);
+    const float sustain = env.param(Envelope::PSustain), release = env.param(Envelope::PRelease);
+    const float held = (attack + decay) * 1.25f, total = held + release * 1.2f;
+    const Points y = sampled([&](float t) { return envelopeLevel(t * total, held, attack, decay, sustain, release); });
+    const std::array<float, 1> keyUp{held / total};
+    const Box a = graphFrame(s, graphSize(remainingHeight(s, 1, em::kKnobH)), keyUp, -1.f);
+    drawCurve(s, a, {y, 0.f, 1.08f, s.theme.modulation, 0.f});
+    knobs(s, env, {Envelope::PAttack, Envelope::PDecay, Envelope::PSustain, Envelope::PRelease});
+    ImGui::SameLine(0, 0);
+    if (notes.flag(NoteSettings::PTrigger)) knob(s, notes, NoteSettings::PGlide);
+    else knob(s, valueOf(notes, NoteSettings::PGlide), "off");  // glide needs overlapping notes that don't retrigger
+    endCard();
+}
+
+struct EffectRow {
+    const char* title;
+    int shownParam;  // the setting that says most about the effect
+};
+constexpr std::array<EffectRow, kFxCount> kEffectRows{{{"Distortion", DistortionFx::PDrive},
+                                                       {"Bitcrusher", BitcrusherFx::PRate},
+                                                       {"Compressor", CompressorFx::PThresh},
+                                                       {"EQ", EqFx::PMidG},
+                                                       {"Chorus", ChorusFx::PRate},
+                                                       {"Flanger", FlangerFx::PRate},
+                                                       {"Phaser", PhaserFx::PRate},
+                                                       {"Tremolo", TremoloFx::PRate},
+                                                       {"Delay", DelayFx::PTime},
+                                                       {"Reverb", ReverbFx::PDecay}}};
+
+void chainCard(const Style& s, PanelState& state, ImVec2 origin, const Box& box, Voice& v) {
+    beginCard(s, "chain", origin, box, CardKind::Effect, "Effects, top to bottom");
+    const auto effects = v.effects();
+    const float gap = 0.25f * s.px;
+    const float h = (ImGui::GetContentRegionAvail().y - gap * (kFxCount - 1)) / kFxCount;
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(gap, gap));
+    for (int i = 0; i < kFxCount; ++i) {
+        Effect& fx = *effects[static_cast<std::size_t>(i)];
+        const EffectRow& row = kEffectRows[static_cast<std::size_t>(i)];
+        ImGui::PushID(i);
+        const ImVec2 p = ImGui::GetCursorScreenPos();
+        const float w = ImGui::GetContentRegionAvail().x, nameW = w - 3.1f * s.px;
+        if (ImGui::InvisibleButton("open", ImVec2(nameW, h))) {
+            state.prefs.showEffects = true;
+            state.scrollToEffect = i;
+        }
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h),
+                          packColor(ImGui::IsItemHovered() ? s.theme.controlHover : s.theme.control, 0.7f), 0.3f * s.px);
+        const float y = p.y + (h - s.px) * 0.5f;
+        const std::string value = paramText(fx.paramInfo(row.shownParam), fx.param(row.shownParam));
+        textAt(ImGui::GetFont(), ImVec2(p.x + 0.5f * s.px, y - 0.1f * s.px), nameW - 5.f * s.px, 0.f,
+               packColor(fx.on() ? s.theme.text : s.theme.muted), row.title);
+        textAt(s.small, ImVec2(p.x + nameW - 4.6f * s.px, y), 4.4f * s.px, 1.f, packColor(s.theme.muted), value);
+        hint("Show this effect's controls.");
+        ImGui::SetCursorScreenPos(ImVec2(p.x + w - 2.9f * s.px, p.y + (h - 1.45f * s.px) * 0.5f));
+        toggle(s, fx, 0);
+        ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + h + gap));
+        ImGui::PopID();
+    }
+    ImGui::Dummy(ImVec2(0, 0));
+    ImGui::PopStyleVar();
+    endCard();
+}
+
+void outputCard(const Style& s, const PanelState& state, ImVec2 origin, const Box& box, float sampleRate, float peak) {
+    beginCard(s, "out", origin, box, CardKind::Level, "Voice output");
+    const std::vector<float> recent(state.scope.begin(), state.scope.end());
+    const float meterRow = 1.f;
+    const float h = (remainingHeight(s, 1, meterRow) - em::kGap * s.px) * 0.5f;
+    // Quiet voices are drawn larger, or the scope would look flat; the meter shows the true level.
+    const std::vector<float> wave = scopeWindow(recent, 1024);
+    float loudest = 0.05f;
+    for (const float x : wave) loudest = std::max(loudest, std::fabs(x));
+    drawCurve(s, graphFrame(s, graphSize(h)), {wave, -1.1f * loudest, 1.1f * loudest, s.theme.signal});
+
+    std::vector<float> bars = spectrumDb(recent, sampleRate, 40, 30.f, 18000.f);
+    for (float& b : bars) b = (b + 80.f) / 80.f;
+    drawBars(s, graphFrame(s, graphSize(h), {}, -1.f), bars, s.theme.signal);
+
+    const float db = linToDb(peak);
+    const float textW = 4.6f * s.px;
+    meter(s, ImVec2(ImGui::GetContentRegionAvail().x - textW, 0.6f * s.px), (db + 60.f) / 66.f, db > 0.f);
+    const ImVec2 p = ImGui::GetItemRectMax();
+    textAt(s.small, ImVec2(p.x, p.y - 0.6f * s.px - 0.12f * s.px), textW, 1.f, packColor(s.theme.text), decibelText(db));
+    endCard();
+}
+
+void drawArrows(const Style& s, ImVec2 o, const SoundLayout& l) {
+    const auto at = [&](float x, float y) { return ImVec2(o.x + x, o.y + y); };
+    const auto middle = [](const Box& b) { return b.y + b.h * 0.5f; };
+    const auto across = [&](const Box& a, const Box& b, float fromY, float toY) {
+        const float x = (a.right() + b.x) * 0.5f;
+        const std::array<ImVec2, 4> path{at(a.right(), fromY), at(x, fromY), at(x, toY), at(b.x, toY)};
+        arrow(s, path, false);
+    };
+    const float split = 0.5f * s.px;
+    across(l.noise, l.mixer, middle(l.noise), middle(l.mixer) - split);
+    across(l.oscillator, l.mixer, middle(l.oscillator), middle(l.mixer) + split);
+    across(l.mixer, l.filterFrame, middle(l.mixer), middle(l.mixer));
+    across(l.filterFrame, l.amp, middle(l.amp), middle(l.amp));
+    across(l.amp, l.chain, middle(l.amp), middle(l.amp));
+    const auto down = [&](float x, float from, float to, bool dashed) {
+        const std::array<ImVec2, 2> path{at(x, from), at(x, to)};
+        arrow(s, path, dashed);
+    };
+    down(l.chain.x + l.chain.w * 0.5f, l.chain.bottom(), l.output.y, false);
+    down(l.lfo1.x + l.lfo1.w * 0.5f, l.lfo1.y, l.oscillator.bottom(), true);
+    const float cutoffX = (std::max(l.filterFrame.x, l.lfo2.x) + std::min(l.filterFrame.right(), l.lfo2.right())) * 0.5f;
+    down(cutoffX, l.lfo2.y, l.filterFrame.bottom(), true);
+    down(l.amp.x + l.amp.w * 0.65f, l.envelope.y, l.amp.bottom(), true);
+    // LFO 2 also moves the volume, so a second arrow goes around the filters to the amp.
+    const float lane = l.lfo2.y - 1.1f * s.px, fromX = std::max(cutoffX + s.px, l.lfo2.right() - s.px);
+    const std::array<ImVec2, 4> volume{at(fromX, l.lfo2.y), at(fromX, lane), at(l.amp.x + l.amp.w * 0.35f, lane),
+                                       at(l.amp.x + l.amp.w * 0.35f, l.amp.bottom())};
+    arrow(s, volume, true);
+}
+
+// --- Effect controls ---------------------------------------------------------------------------
+
+void lineGraph(const Style& s, float height, const Points& y, float low, float high, bool on, float fillFrom = 2e9f,
+               float horizontal = 0.5f) {
+    const Box a = graphFrame(s, graphSize(height), {}, horizontal);
+    drawCurve(s, a, {y, low, high, on ? s.theme.signal : s.theme.muted, on ? fillFrom : 2e9f});
+}
+
+void eqGraph(const Style& s, float height, EqFx& eq, float sampleRate) {
+    const EqBands bands = designEq(eq.settings(), sampleRate);
+    const Points y = sampled([&](float t) { return eqGainDb(bands, std::min(hzAt(t), sampleRate * 0.49f), sampleRate); });
+    const Box a = graphFrame(s, graphSize(height), kDecades);
+    drawCurve(s, a, {y, -15.f, 15.f, eq.on() ? s.theme.signal : s.theme.muted, eq.on() ? 0.f : 2e9f});
+    constexpr int handles[3][2] = {{EqFx::PLoF, EqFx::PLoG}, {EqFx::PMidF, EqFx::PMidG}, {EqFx::PHiF, EqFx::PHiG}};
+    constexpr const char* labels[3] = {"1", "2", "3"};
+    for (int i = 0; i < 3; ++i) {
+        const int freq = handles[i][0], gain = handles[i][1];
+        ImVec2 at(logUnlerp(20.f, 20000.f, eq.param(freq)), (eq.param(gain) + 15.f) / 30.f);
+        if (dragHandle(s, labels[i], a, &at, labels[i], eq.on())) {
+            eq.setParam(freq, hzAt(at.x));
+            eq.setParam(gain, at.y * 30.f - 15.f);
+        }
+        hint("Drag sideways for the frequency, up and down for the gain.");
+    }
+}
+
+void effectGraph(const Style& s, int kind, float height, Voice& v, float sampleRate, float bpm) {
+    switch (kind) {
+        case 0: {
+            DistortionFx& d = v.dist();
+            const int mode = d.choice(DistortionFx::PMode);
+            const float drive = d.param(DistortionFx::PDrive);
+            const Points y = sampled([&](float t) { return distort(2.f * t - 1.f, mode, drive); });
+            const float top = 1.15f * std::max(std::fabs(y.front()), std::fabs(y.back()));
+            lineGraph(s, height, y, -top, top, d.on());
+            break;
+        }
+        case 1: {
+            BitcrusherFx& c = v.crush();
+            // Show at most 48 held samples per picture, so the steps stay visible at high rates.
+            const float steps = lerp(10.f, 48.f, logUnlerp(500.f, 48000.f, c.param(BitcrusherFx::PRate)));
+            lineGraph(s, height, sampled([&](float t) {
+                          return crushBits(std::sin(kTwoPi * std::floor(t * steps) / steps), c.param(BitcrusherFx::PBits));
+                      }), -1.15f, 1.15f, c.on());
+            break;
+        }
+        case 2: {
+            CompressorFx& c = v.comp();
+            lineGraph(s, height, sampled([&](float t) {
+                          const float in = -60.f + 60.f * t;
+                          return in + c.param(CompressorFx::PMakeup) +
+                                 compressorGainDb(in, c.param(CompressorFx::PThresh), c.param(CompressorFx::PRatio),
+                                                  c.param(CompressorFx::PKnee));
+                      }), -60.f, 6.f, c.on(), -60.f, 6.f / 66.f);
+            break;
+        }
+        case 3: eqGraph(s, height, v.eq(), sampleRate); break;
+        case 4:
+        case 5:
+        case 6: {
+            // The sweep of the left and right side over four seconds.
+            const Effect& fx = *v.effects()[static_cast<std::size_t>(kind)];
+            const bool phaser = kind == 6;
+            const float rate = fx.param(phaser ? static_cast<int>(PhaserFx::PRate) : static_cast<int>(ChorusFx::PRate));
+            const float depth = fx.param(phaser ? static_cast<int>(PhaserFx::PDepth) : static_cast<int>(ChorusFx::PDepth));
+            const Box a = graphFrame(s, graphSize(height));
+            for (const float side : {0.25f, 0.f}) {
+                const Points y = sampled([&](float t) { return depth * std::sin(kTwoPi * (4.f * rate * t + side)); });
+                const ImVec4 on = side > 0.f ? s.theme.modulation : s.theme.signal;
+                drawCurve(s, a, {y, -1.1f, 1.1f, fx.on() ? on : s.theme.muted});
+            }
+            break;
+        }
+        case 7: {
+            TremoloFx& t = v.tremolo();
+            const int shape = t.choice(TremoloFx::PShape);
+            lineGraph(s, height, sampled([&](float x) {
+                          return tremoloGain(shape, wrap01(x * 4.f), t.param(TremoloFx::PDepth));
+                      }), 0.f, 1.1f, t.on(), 0.f, -1.f);
+            break;
+        }
+        case 8: {
+            // Echoes over two seconds: the first bar is the note itself.
+            DelayFx& d = v.delay();
+            const float time = delaySeconds(d.choice(DelayFx::PSync), d.param(DelayFx::PTime), bpm);
+            std::vector<float> bars(64, 0.f);
+            bars[0] = 1.f;
+            float level = d.param(DelayFx::PMix);
+            for (float at = time; at < 2.f && level > 0.005f; at += std::max(time, 0.02f), level *= d.param(DelayFx::PFb)) {
+                float& bar = bars[static_cast<std::size_t>(at * 31.99f)];
+                bar = std::max(bar, level);
+            }
+            drawBars(s, graphFrame(s, graphSize(height), {}, -1.f), bars, d.on() ? s.theme.signal : s.theme.muted);
+            break;
+        }
+        default: {
+            ReverbFx& r = v.reverb();
+            const float pre = r.param(ReverbFx::PPredelay), decay = r.param(ReverbFx::PDecay);
+            lineGraph(s, height, sampled([&](float t) {
+                          const float at = t * 4.f - pre;
+                          return at < 0.f ? 0.f : std::exp(-6.9f * at / decay);
+                      }), 0.f, 1.1f, r.on(), 0.f, -1.f);
+        }
+    }
+}
+
+void effectControls(const Style& s, int kind, Voice& v, float bpm) {
+    const auto row = [&](std::initializer_list<int> list) { knobs(s, *v.effects()[static_cast<std::size_t>(kind)], list); };
+    const auto time = [&](Effect& fx, int knobIndex, int syncIndex, const std::string& synced) {
+        if (fx.choice(syncIndex) == 0) knob(s, fx, knobIndex);
+        else knob(s, valueOf(fx, knobIndex), synced);
+        ImGui::SameLine(0, 0);
+    };
+    switch (kind) {
+        case 0: row({DistortionFx::PDrive, DistortionFx::PTone, DistortionFx::PMix}); break;
+        case 1: row({BitcrusherFx::PRate, BitcrusherFx::PBits, BitcrusherFx::PMix}); break;
+        case 2:
+            row({CompressorFx::PThresh, CompressorFx::PRatio, CompressorFx::PAttack, CompressorFx::PRelease,
+                 CompressorFx::PKnee, CompressorFx::PMakeup});
+            break;
+        case 3: row({EqFx::PLoF, EqFx::PLoG, EqFx::PMidF, EqFx::PMidG, EqFx::PMidQ, EqFx::PHiF, EqFx::PHiG}); break;
+        case 4: row({ChorusFx::PRate, ChorusFx::PDepth, ChorusFx::PMix}); break;
+        case 5: row({FlangerFx::PRate, FlangerFx::PDepth, FlangerFx::PFb, FlangerFx::PMix}); break;
+        case 6: row({PhaserFx::PRate, PhaserFx::PDepth, PhaserFx::PFb, PhaserFx::PMix}); break;
+        case 7: {
+            TremoloFx& t = v.tremolo();
+            time(t, TremoloFx::PRate, TremoloFx::PSync, kSyncNames[t.choice(TremoloFx::PSync)]);
+            row({TremoloFx::PDepth});
+            break;
+        }
+        case 8: {
+            DelayFx& d = v.delay();
+            const ParamInfo& p = d.paramInfo(DelayFx::PTime);
+            time(d, DelayFx::PTime, DelayFx::PSync, paramText(p, delaySeconds(d.choice(DelayFx::PSync), 0.f, bpm)));
+            row({DelayFx::PFb, DelayFx::PTone, DelayFx::PMix});
+            break;
+        }
+        default:
+            row({ReverbFx::PSize, ReverbFx::PDecay, ReverbFx::PDamp, ReverbFx::PPredelay, ReverbFx::PMix});
+    }
+}
+
+/// The buttons between an effect's title and its graph.
+void effectModes(const Style& s, int kind, Voice& v) {
+    if (kind == 0) choices(s, v.dist(), DistortionFx::PMode);
+    if (kind == 6) choices(s, v.phaser(), PhaserFx::PStages);
+    if (kind == 7) {
+        choices(s, v.tremolo(), TremoloFx::PShape);
+        flow(7.f * s.px);
+        choiceMenu(s, "Sync", v.tremolo(), TremoloFx::PSync, 4.6f);
+    }
+    if (kind == 8) {
+        choices(s, v.delay(), DelayFx::PPing);
+        flow(7.f * s.px);
+        choiceMenu(s, "Sync", v.delay(), DelayFx::PSync, 4.6f);
+    }
+    if (kind == 9) choices(s, v.reverb(), ReverbFx::PType);
+}
+
+struct EffectShape {
+    float width;  // minimum, in ems
+    int knobs;
+    bool modes;
+};
+constexpr std::array<EffectShape, kFxCount> kEffectShapes{{{18.5f, 3, true},
+                                                           {18.f, 3, false},
+                                                           {29.f, 6, false},
+                                                           {33.5f, 7, false},
+                                                           {18.f, 3, false},
+                                                           {20.f, 4, false},
+                                                           {20.f, 4, true},
+                                                           {20.f, 2, true},
+                                                           {23.f, 4, true},
+                                                           {24.5f, 5, true}}};
+
+}  // namespace
+
+void drawNotes(const Style& s, PanelState& state, Voice& v) {
+    const NotesLayout l = notesLayout(ImGui::GetContentRegionAvail().x, s.px, v.seq().length());
+    const ImVec2 origin = ImGui::GetCursorScreenPos();
+    arpeggiatorCard(s, origin, l.arpeggiator, v.arp());
+    sequencerCard(s, state, origin, l.sequencer, l.stepColumns, v.seq());
+    ImGui::SetCursorScreenPos(origin);
+    ImGui::Dummy(ImVec2(1, l.height));
+}
+
+void drawSound(const Style& s, PanelState& state, AudioEngine& engine, Voice& v) {
+    const SoundLayout l = soundLayout(ImGui::GetContentRegionAvail().x, s.px);
+    const ImVec2 o = ImGui::GetCursorScreenPos();
+    if (l.diagram) drawArrows(s, o, l);
+    noiseCard(s, o, l.noise, v.noise());
+    oscillatorCard(s, o, l.oscillator, v.osc());
+    beginCard(s, "mixer", o, l.mixer, CardKind::Level, "Mixer");
+    knobs(s, v.mix(), {Mixer::POsc, Mixer::PNoise});
+    endCard();
+    filterGroup(s, o, l, v.filters());
+    beginCard(s, "amp", o, l.amp, CardKind::Level, "Amp");
+    knobs(s, v.amp(), {Amp::PGain, Amp::PVelSens});
+    endCard();
+    chainCard(s, state, o, l.chain, v);
+    outputCard(s, state, o, l.output, engine.sampleRate(), v.peak());
+    lfoCard(s, "lfo1", o, l.lfo1, v.lfo1(), "LFO 1: pitch", false);
+    lfoCard(s, "lfo2", o, l.lfo2, v.lfo2(), "LFO 2: cutoff, volume", true);
+    envelopeCard(s, o, l.envelope, v.env(), v.notes());
+    ImGui::SetCursorScreenPos(o);
+    ImGui::Dummy(ImVec2(1, l.height));
+}
+
+void drawEffects(const Style& s, PanelState& state, AudioEngine& engine, Voice& v) {
+    const float width = ImGui::GetContentRegionAvail().x;
+    std::vector<Cell> cells;
+    for (const EffectShape& e : kEffectShapes) {
+        const float w = std::min(e.width, width / s.px);
+        cells.push_back({w, cardHeight(e.modes ? 1 : 0, 3.4f, knobRows(e.knobs, w))});
+    }
+    const std::vector<Box> boxes = flowCards(cells, width, s.px);
+    const ImVec2 o = ImGui::GetCursorScreenPos();
+    const auto effects = v.effects();
+    for (int i = 0; i < kFxCount; ++i) {
+        const Box& b = boxes[static_cast<std::size_t>(i)];
+        Effect& fx = *effects[static_cast<std::size_t>(i)];
+        ImGui::PushID(i);
+        beginCard(s, "fx", o, b, CardKind::Effect, kEffectRows[static_cast<std::size_t>(i)].title, fx.on());
+        powerSwitch(s, fx);
+        effectModes(s, i, v);
+        const int rows = knobRows(kEffectShapes[static_cast<std::size_t>(i)].knobs, b.w / s.px);
+        effectGraph(s, i, remainingHeight(s, rows, em::kKnobH), v, engine.sampleRate(), engine.clock().bpm());
+        effectControls(s, i, v, engine.clock().bpm());
+        endCard();
+        if (state.scrollToEffect == i) {
+            ImGui::SetScrollHereY(0.5f);
+            state.scrollToEffect = -1;
+        }
+        ImGui::PopID();
+    }
+    ImGui::SetCursorScreenPos(o);
+    ImGui::Dummy(ImVec2(1, bottomOf(boxes)));
+}
+
+}  // namespace synth::ui

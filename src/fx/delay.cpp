@@ -1,129 +1,204 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include "delay.h"
+#include "fx/delay.h"
+
+#include "notes/rates.h"
+
 #include <algorithm>
 #include <cmath>
+
 namespace synth {
 namespace {
-const ParamInfo kDl[] = {
-    {"dl.on","On",0,1,0,"",ParamCurve::Linear,false},
-    {"dl.time","Time",0.001f,2,0.375f,"s",ParamCurve::Log,true},
-    {"dl.fb","Feedb",0,0.95f,0.35f,"%",ParamCurve::Linear,true},
-    {"dl.tone","Tone",500,20000,6000,"Hz",ParamCurve::Log,true},
-    {"dl.ping","Ping",0,1,0,"",ParamCurve::Linear,false},
-    {"dl.mix","Mix",0,1,0.25f,"%",ParamCurve::Linear,true},
+constexpr const char* kPing[] = {"Straight", "Ping-pong"};
+constexpr const char* kTypes[] = {"Room", "Hall", "Plate"};
+const std::array<ParamInfo, DelayFx::PCount> kDelayParams{{
+    {"dl.on", "On", 0, 1, 0, "", ParamCurve::Linear, false, 1},
+    {"dl.time", "Time", 0.001f, 2, 0.375f, "s", ParamCurve::Log},
+    {"dl.fb", "Feedback", 0, 0.95f, 0.35f, "%"},
+    {"dl.tone", "Tone", 500, 20000, 6000, "Hz", ParamCurve::Log},
+    {"dl.ping", "Echoes", 0, 1, 0, "", ParamCurve::Linear, false, 1, kPing, 2},
+    {"dl.mix", "Mix", 0, 1, 0.25f, "%"},
+    {"dl.sync", "Sync", 0, kSyncCount - 1, 0, "", ParamCurve::Linear, false, 1, kSyncNames, kSyncCount},
+}};
+const std::array<ParamInfo, ReverbFx::PCount> kReverbParams{{
+    {"rv.on", "On", 0, 1, 0, "", ParamCurve::Linear, false, 1},
+    {"rv.type", "Type", 0, 2, 0, "", ParamCurve::Linear, false, 1, kTypes, 3},
+    {"rv.size", "Size", 0, 1, 0.7f, "%"},
+    {"rv.decay", "Decay", 0.1f, 20, 2.4f, "s", ParamCurve::Log},
+    {"rv.damp", "Damp", 0, 1, 0.25f, "%"},
+    {"rv.pre", "Pre-delay", 0, 0.2f, 0.02f, "s"},
+    {"rv.mix", "Mix", 0, 1, 0.25f, "%"},
+}};
+
+struct ReverbCharacter {
+    float length;     // loop length: bigger rooms have longer loops
+    float diffusion;  // how much the all-passes smear the echoes
+    float damping;    // how fast highs fade, scaled by the Damp knob
 };
-const ParamInfo kRv[] = {
-    {"rv.on","On",0,1,0,"",ParamCurve::Linear,false},
-    {"rv.type","Type",0,2,0,"",ParamCurve::Linear,false},
-    {"rv.size","Size",0,1,0.7f,"%",ParamCurve::Linear,true},
-    {"rv.decay","Decay",0.1f,20,2.4f,"s",ParamCurve::Log,true},
-    {"rv.damp","Damp",0,1,0.25f,"%",ParamCurve::Linear,true},
-    {"rv.pre","Pre-dly",0,0.2f,0.02f,"s",ParamCurve::Linear,true},
-    {"rv.mix","Mix",0,1,0.25f,"%",ParamCurve::Linear,true},
-};
+constexpr ReverbCharacter kCharacters[3] = {{0.75f, 0.5f, 0.85f}, {1.45f, 0.5f, 0.75f}, {1.0f, 0.68f, 0.45f}};
+constexpr float kLongest = 1.45f * 1.2f;
+
+// Freeverb's loop lengths, in samples at 44.1 kHz. The right side is offset, so the sides differ.
+constexpr int kCombs[8] = {1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617};
+constexpr int kAllpasses[4] = {556, 441, 341, 225};
+constexpr int kRightOffset = 23;
+
+float peakOf(const float* l, const float* r, int n) {
+    float p = 0.f;
+    for (int i = 0; i < n; ++i) p = std::max(p, std::max(std::fabs(l[i]), std::fabs(r[i])));
+    return p;
+}
 }  // namespace
 
-void DelayFx::prepare(float sr, int) {
-    sr_ = sr; cap_ = static_cast<int>(sr * 2.f) + 8;
-    bufL_.assign(static_cast<size_t>(cap_), 0); bufR_.assign(static_cast<size_t>(cap_), 0); reset();
-}
-void DelayFx::reset() {
-    std::fill(bufL_.begin(), bufL_.end(), 0.f); std::fill(bufR_.begin(), bufR_.end(), 0.f);
-    w_ = 0; lpL_ = lpR_ = tail_ = 0;
-}
-void DelayFx::process(float* l, float* r, int n, const Context&) {
-    if (!on() && !hasTail()) return;
-    const int dt = std::clamp(static_cast<int>(time_ * sr_), 1, cap_ - 1);
-    const float g = 1.f - std::exp(-6.2831853f * tone_ / sr_);
-    const bool ping = ping_ >= 0.5f;
-    const float wet = on() ? mix_ : mix_;
-    float energy = 0;
-    for (int i = 0; i < n; ++i) {
-        const int ridx = (w_ - dt + cap_) % cap_;
-        float dl = bufL_[static_cast<size_t>(ridx)];
-        float dr = bufR_[static_cast<size_t>(ridx)];
-        lpL_ += g * (dl - lpL_); lpR_ += g * (dr - lpR_);
-        float inL = on() ? l[i] : 0.f, inR = on() ? r[i] : 0.f;
-        if (ping) {
-            bufL_[static_cast<size_t>(w_)] = inL + lpR_ * fb_;
-            bufR_[static_cast<size_t>(w_)] = inR + lpL_ * fb_;
-        } else {
-            bufL_[static_cast<size_t>(w_)] = inL + lpL_ * fb_;
-            bufR_[static_cast<size_t>(w_)] = inR + lpR_ * fb_;
-        }
-        l[i] = lerp(l[i], lpL_, wet);
-        r[i] = lerp(r[i], lpR_, wet);
-        energy += std::fabs(lpL_) + std::fabs(lpR_);
-        w_ = (w_ + 1) % cap_;
-    }
-    tail_ = energy / static_cast<float>(n);
+float delaySeconds(int sync, float freeSeconds, float bpm) {
+    const double beats = kSyncBeats[std::clamp(sync, 0, kSyncCount - 1)];
+    if (beats <= 0.0 || bpm <= 0.f) return freeSeconds;
+    return std::min(DelayFx::kMaxSeconds, static_cast<float>(beats * 60.0 / bpm));
 }
 
-const ParamInfo* DelayFx::paramTable(int& c) const { c = PCount; return kDl; }
-void DelayFx::setParam(int i, float v) {
-    switch (i) {
-        case POn: on_=v>=0.5f; break; case PTime: time_=clampf(v,0.001f,2); break;
-        case PFb: fb_=clampf(v,0,0.95f); break; case PTone: tone_=clampf(v,500,20000); break;
-        case PPing: ping_=v>=0.5f; break; case PMix: mix_=clampf(v,0,1); break; default: break;
-    }
-}
-float DelayFx::param(int i) const {
-    switch(i){case POn:return on_;case PTime:return time_;case PFb:return fb_;case PTone:return tone_;
-        case PPing:return ping_;case PMix:return mix_;default:return 0;}
+DelayFx::DelayFx() : Effect(kDelayParams) {}
+
+void DelayFx::allocate(int /*maxBlock*/) {
+    for (DelayLine& d : line_) d.allocate(static_cast<int>(sr_ * kMaxSeconds) + 2);
+    time_.prepare(sr_, 80.f);  // slow, so turning the knob bends like tape instead of clicking
+    feedback_.prepare(sr_);
+    mix_.prepare(sr_);
+    cross_.prepare(sr_);
 }
 
-void ReverbFx::prepare(float sr, int) {
-    sr_ = sr;
-    const int cL[] = {1116,1188,1277,1356,1422,1491,1557,1617};
-    const int cR[] = {1139,1211,1300,1379,1445,1514,1580,1640};
-    const int aL[] = {556,441,341,225};
-    const int aR[] = {579,464,364,248};
-    auto alloc = [&](auto& c, const int* sz, int n) {
-        for (int i = 0; i < n; ++i) c[i].b.assign(static_cast<size_t>(std::max(8, static_cast<int>(sz[i] * sr / 44100.f))), 0.f);
-    };
-    alloc(combL_, cL, 8); alloc(combR_, cR, 8); alloc(apL_, aL, 4); alloc(apR_, aR, 4);
-    pre_.assign(static_cast<size_t>(sr * 0.2f) + 8, 0.f);
-    reset();
+void DelayFx::clear() {
+    for (DelayLine& d : line_) d.clear();
+    tone_[0] = tone_[1] = 0.f;
+    time_.reset();
+    feedback_.reset();
+    mix_.reset();
+    cross_.reset();
 }
-void ReverbFx::reset() {
-    auto z = [](auto& a, int n) { for (int i=0;i<n;++i) { std::fill(a[i].b.begin(), a[i].b.end(), 0.f); a[i].w=0; } };
-    z(combL_,8); z(combR_,8); z(apL_,4); z(apR_,4);
-    std::fill(pre_.begin(), pre_.end(), 0.f); preW_=0; tail_=0;
+
+void DelayFx::process(float* l, float* r, int n, const Context& ctx) {
+    gate_.set(on() ? 1.f : 0.f);
+    const bool feeding = gate_.current > 0.f || gate_.target > 0.f;
+    if (!feeding && !hasTail()) return;
+    const float seconds = delaySeconds(choice(PSync), param(PTime), ctx.bpm);
+    const float fb = param(PFb);
+    const float repeats = fb < 0.01f ? 1.f : 1.f + std::ceil(std::log(1.0e-4f) / std::log(fb));
+    updateTail(feeding ? peakOf(l, r, n) : 0.f, n, std::min(180.f, (seconds + 0.01f) * (1.f + repeats)) * sr_);
+    render(l, r, n, ctx);
+    if (!hasTail() && !feeding) clear();
 }
-void ReverbFx::process(float* l, float* r, int n, const Context&) {
-    if (!on() && !hasTail()) return;
-    const float fb = std::pow(0.001f, 1.f / std::max(0.1f, decay_ * sr_ / 1116.f));
-    const int preN = std::clamp(static_cast<int>(preMs_ * sr_), 1, static_cast<int>(pre_.size())-1);
-    float energy = 0;
+
+void DelayFx::render(float* l, float* r, int n, const Context& ctx) {
+    const float tone = 1.f - std::exp(-kTwoPi * std::min(param(PTone), sr_ * 0.45f) / sr_);
+    time_.set(delaySeconds(choice(PSync), param(PTime), ctx.bpm) * sr_);
+    feedback_.set(param(PFb));
+    mix_.set(param(PMix));
+    cross_.set(flag(PPing) ? 1.f : 0.f);
     for (int i = 0; i < n; ++i) {
-        const float in = 0.5f * ((on() ? l[i] : 0.f) + (on() ? r[i] : 0.f));
-        pre_[static_cast<size_t>(preW_)] = in;
-        const float pred = pre_[static_cast<size_t>((preW_ - preN + static_cast<int>(pre_.size())) % static_cast<int>(pre_.size()))];
-        preW_ = (preW_ + 1) % static_cast<int>(pre_.size());
-        float sl = 0, sR = 0;
-        for (int c = 0; c < 8; ++c) {
-            sl += combL_[c].tick(pred, fb * (0.7f + 0.3f * size_), damp_);
-            sR += combR_[c].tick(pred, fb * (0.7f + 0.3f * size_), damp_);
+        const float time = time_.next(), fb = feedback_.next(), mix = mix_.next(), cross = cross_.next();
+        const float gate = gate_.next();
+        for (int c = 0; c < 2; ++c) tone_[c] += tone * (line_[c].read(time) - tone_[c]);
+        const float inL = l[i] * gate, inR = r[i] * gate;
+        // Ping-pong feeds both sides into the left and swaps on every repeat. Crossing the feedback
+        // alone does nothing here, because the voice arrives with both sides equal.
+        line_[0].push(lerp(inL, 0.5f * (inL + inR), cross) + fb * lerp(tone_[0], tone_[1], cross));
+        line_[1].push(lerp(inR, 0.f, cross) + fb * lerp(tone_[1], tone_[0], cross));
+        const float dry = 1.f - mix * gate;  // while only the tail rings, the dry sound is untouched
+        l[i] = l[i] * dry + tone_[0] * mix;
+        r[i] = r[i] * dry + tone_[1] * mix;
+    }
+}
+
+void ReverbFx::Loop::clear() {
+    std::fill(data.begin(), data.end(), 0.f);
+    pos = 0;
+    lowpass = 0.f;
+}
+
+ReverbFx::ReverbFx() : Effect(kReverbParams) {}
+
+void ReverbFx::allocate(int /*maxBlock*/) {
+    const float scale = kLongest * sr_ / 44100.f;
+    const auto size = [&](int samples) { return static_cast<std::size_t>(static_cast<float>(samples) * scale) + 2; };
+    for (int c = 0; c < 2; ++c) {
+        for (int i = 0; i < 8; ++i) comb_[c][i].data.assign(size(kCombs[i] + kRightOffset), 0.f);
+        for (int i = 0; i < 4; ++i) allpass_[c][i].data.assign(size(kAllpasses[i] + kRightOffset), 0.f);
+    }
+    pre_.allocate(static_cast<int>(sr_ * 0.2f) + 2);
+    mix_.prepare(sr_);
+    preDelay_.prepare(sr_, 50.f);
+}
+
+void ReverbFx::clear() {
+    for (int c = 0; c < 2; ++c) {
+        for (Loop& x : comb_[c]) x.clear();
+        for (Loop& x : allpass_[c]) x.clear();
+    }
+    pre_.clear();
+    mix_.reset();
+    preDelay_.reset();
+}
+
+void ReverbFx::process(float* l, float* r, int n, const Context& ctx) {
+    gate_.set(on() ? 1.f : 0.f);
+    const bool feeding = gate_.current > 0.f || gate_.target > 0.f;
+    if (!feeding && !hasTail()) return;
+    updateTail(feeding ? peakOf(l, r, n) : 0.f, n, (param(PPredelay) + 0.1f + 1.5f * param(PDecay)) * sr_);
+    render(l, r, n, ctx);
+    if (!hasTail() && !feeding) clear();
+}
+
+void ReverbFx::render(float* l, float* r, int n, const Context&) {
+    const ReverbCharacter ch = kCharacters[choice(PType)];
+    const float lengthScale = ch.length * (0.6f + 0.6f * param(PSize)) * sr_ / 44100.f;
+    const float damp = param(PDamp) * ch.damping;
+    const float decay = param(PDecay);
+    mix_.set(param(PMix));
+    preDelay_.set(std::max(1.f, param(PPredelay) * sr_));
+
+    int combLen[2][8], apLen[2][4];
+    float combFb[2][8];
+    float energy = 0.f;
+    for (int c = 0; c < 2; ++c) {
+        for (int i = 0; i < 8; ++i) {
+            combLen[c][i] = std::max(8, static_cast<int>(static_cast<float>(kCombs[i] + c * kRightOffset) * lengthScale));
+            // Each loop loses exactly enough per pass to fall 60 dB in the Decay time.
+            combFb[c][i] = std::pow(10.f, -3.f * static_cast<float>(combLen[c][i]) / (decay * sr_));
+            energy += combFb[c][i] * combFb[c][i] / 16.f;
         }
-        sl *= 0.125f; sR *= 0.125f;
-        for (int a = 0; a < 4; ++a) { sl = apL_[a].tick(sl); sR = apR_[a].tick(sR); }
-        l[i] = lerp(l[i], sl, mix_);
-        r[i] = lerp(r[i], sR, mix_);
-        energy += std::fabs(sl) + std::fabs(sR);
+        for (int i = 0; i < 4; ++i)
+            apLen[c][i] = std::max(8, static_cast<int>(static_cast<float>(kAllpasses[i] + c * kRightOffset) * lengthScale));
     }
-    tail_ = energy / static_cast<float>(n);
-}
-const ParamInfo* ReverbFx::paramTable(int& c) const { c = PCount; return kRv; }
-void ReverbFx::setParam(int i, float v) {
-    switch (i) {
-        case POn: on_=v>=0.5f; break; case PType: type_=clampf(v,0,2); break;
-        case PSize: size_=clampf(v,0,1); break; case PDecay: decay_=clampf(v,0.1f,20); break;
-        case PDamp: damp_=clampf(v,0,1); break; case PPredelay: preMs_=clampf(v,0,0.2f); break;
-        case PMix: mix_=clampf(v,0,1); break; default: break;
+    // A longer decay piles up more echoes. Making up for half of that (in dB) lets a longer reverb
+    // sound bigger without swamping the voice.
+    const float level = 0.28f * std::sqrt(std::sqrt(1.f - energy));
+
+    float* io[2] = {l, r};
+    for (int i = 0; i < n; ++i) {
+        const float gate = gate_.next(), mix = mix_.next();
+        pre_.push(0.5f * (l[i] + r[i]) * gate);
+        const float in = pre_.read(preDelay_.next());
+        for (int c = 0; c < 2; ++c) {
+            float sum = 0.f;
+            for (int k = 0; k < 8; ++k) {
+                Loop& x = comb_[c][k];
+                if (x.pos >= combLen[c][k]) x.pos = 0;
+                float& cell = x.data[static_cast<std::size_t>(x.pos++)];
+                const float y = cell;
+                x.lowpass = y + (x.lowpass - y) * damp;
+                cell = in + x.lowpass * combFb[c][k];
+                sum += y;
+            }
+            sum *= level;
+            for (int k = 0; k < 4; ++k) {
+                Loop& x = allpass_[c][k];
+                if (x.pos >= apLen[c][k]) x.pos = 0;
+                float& cell = x.data[static_cast<std::size_t>(x.pos++)];
+                const float old = cell;
+                cell = sum + old * ch.diffusion;
+                sum = old - cell * ch.diffusion;
+            }
+            io[c][i] = io[c][i] * (1.f - mix * gate) + sum * mix;
+        }
     }
 }
-float ReverbFx::param(int i) const {
-    switch(i){case POn:return on_;case PType:return type_;case PSize:return size_;case PDecay:return decay_;
-        case PDamp:return damp_;case PPredelay:return preMs_;case PMix:return mix_;default:return 0;}
-}
+
 }  // namespace synth

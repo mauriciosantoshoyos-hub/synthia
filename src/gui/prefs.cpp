@@ -1,107 +1,96 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "gui/prefs.h"
 
+#include "core/files.h"
 #include "nlohmann/json.hpp"
 
 #include <algorithm>
-#include <cstdlib>
-#include <fstream>
-#include <system_error>
+#include <cctype>
 
 namespace synth {
 namespace {
-
 using json = nlohmann::json;
 
+int readInt(const json& j, const char* key, int fallback) {
+    const auto it = j.find(key);
+    if (it == j.end() || !it->is_number()) return fallback;
+    return static_cast<int>(std::clamp(it->get<double>(), -1.0e6, 1.0e6));
+}
+bool readBool(const json& j, const char* key, bool fallback) {
+    const auto it = j.find(key);
+    return it != j.end() && it->is_boolean() ? it->get<bool>() : fallback;
+}
+std::string readText(const json& j, const char* key) {
+    const auto it = j.find(key);
+    return it != j.end() && it->is_string() ? it->get<std::string>() : std::string{};
+}
 std::string lower(std::string s) {
-    for (char& c : s) {
-        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
-    }
+    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return std::tolower(c); });
     return s;
 }
-
 }  // namespace
 
-void UiPrefs::clamp() noexcept {
-    if (fontSize < kFontMin) fontSize = kFontMin;
-    if (fontSize > kFontMax) fontSize = kFontMax;
+UiPrefs sanitizePrefs(UiPrefs p) {
+    p.fontSize = std::clamp(p.fontSize, UiPrefs::kFontMin, UiPrefs::kFontMax);
+    p.windowWidth = std::clamp(p.windowWidth, 480, 16384);
+    p.windowHeight = std::clamp(p.windowHeight, 360, 16384);
+    if (p.sampleRate != 44100 && p.sampleRate != 48000) p.sampleRate = 48000;
+    int buffer = 64;
+    while (buffer < p.bufferSize && buffer < 1024) buffer *= 2;
+    p.bufferSize = buffer;
+    return p;
 }
 
-bool UiPrefs::setFontSize(int size) noexcept {
-    const int before = fontSize;
-    fontSize = size;
-    clamp();
-    return fontSize != before;
+UiPrefs withFontChange(UiPrefs p, int delta) {
+    p.fontSize += delta;
+    return sanitizePrefs(std::move(p));
 }
 
-bool UiPrefs::bumpFont(int delta) noexcept { return setFontSize(fontSize + delta); }
+UiPrefs parseUiPrefs(const std::string& jsonText) {
+    const json j = json::parse(jsonText, nullptr, false);
+    if (!j.is_object()) return {};
+    const UiPrefs d;
+    UiPrefs p;
+    p.fontSize = readInt(j, "font_size", d.fontSize);
+    p.dark = lower(readText(j, "theme")) != "light";
+    p.windowWidth = readInt(j, "window_width", d.windowWidth);
+    p.windowHeight = readInt(j, "window_height", d.windowHeight);
+    p.showKeyboard = readBool(j, "show_keyboard", d.showKeyboard);
+    p.showNotes = readBool(j, "show_notes", d.showNotes);
+    p.showSound = readBool(j, "show_sound", d.showSound);
+    p.showEffects = readBool(j, "show_effects", d.showEffects);
+    p.audioDevice = readText(j, "audio_device");
+    p.sampleRate = readInt(j, "sample_rate", d.sampleRate);
+    p.bufferSize = readInt(j, "buffer_size", d.bufferSize);
+    p.midiDevice = readText(j, "midi_device");
+    return sanitizePrefs(std::move(p));
+}
 
-bool UiPrefs::resetFont() noexcept { return setFontSize(kFontDefault); }
-
-std::filesystem::path configDir() {
-    if (const char* e = std::getenv("SYNTH_CONFIG_DIR"); e && *e) return e;
-    if (const char* x = std::getenv("XDG_CONFIG_HOME"); x && *x)
-        return std::filesystem::path(x) / "synth";
-    if (const char* h = std::getenv("HOME"); h && *h) return std::filesystem::path(h) / ".config" / "synth";
-    return std::filesystem::temp_directory_path() / "synth";
+std::string dumpUiPrefs(const UiPrefs& prefs) {
+    const UiPrefs p = sanitizePrefs(prefs);
+    const json j = {{"version", 2},
+                    {"font_size", p.fontSize},
+                    {"theme", p.dark ? "dark" : "light"},
+                    {"window_width", p.windowWidth},
+                    {"window_height", p.windowHeight},
+                    {"show_keyboard", p.showKeyboard},
+                    {"show_notes", p.showNotes},
+                    {"show_sound", p.showSound},
+                    {"show_effects", p.showEffects},
+                    {"audio_device", p.audioDevice},
+                    {"sample_rate", p.sampleRate},
+                    {"buffer_size", p.bufferSize},
+                    {"midi_device", p.midiDevice}};
+    return j.dump(2, ' ', false, json::error_handler_t::replace);
 }
 
 std::filesystem::path uiPrefsPath() { return configDir() / "ui.json"; }
 
-UiPrefs parseUiPrefs(const std::string& jsonText) {
-    UiPrefs prefs;
-    const json j = json::parse(jsonText, nullptr, false);
-    if (j.is_discarded() || !j.is_object()) return prefs;
-    if (j.contains("font_size") && j["font_size"].is_number()) {
-        prefs.fontSize = static_cast<int>(j["font_size"].get<double>());
-    }
-    if (j.contains("theme") && j["theme"].is_string()) {
-        prefs.dark = lower(j["theme"].get<std::string>()) != "light";
-    }
-    prefs.clamp();
-    return prefs;
+UiPrefs loadUiPrefs() {
+    const auto text = readTextFile(uiPrefsPath());
+    return text ? parseUiPrefs(*text) : UiPrefs{};
 }
 
-std::string dumpUiPrefs(const UiPrefs& prefs) {
-    UiPrefs p = prefs;
-    p.clamp();
-    json j;
-    j["version"] = 1;
-    j["theme"] = p.dark ? "dark" : "light";
-    j["font_size"] = p.fontSize;
-    return j.dump(2);
-}
-
-UiPrefs loadUiPrefsFrom(const std::filesystem::path& path) {
-    std::error_code ec;
-    if (!std::filesystem::is_regular_file(path, ec)) return {};
-    std::ifstream in(path);
-    if (!in) return {};
-    std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-    return parseUiPrefs(text);
-}
-
-bool saveUiPrefsTo(const UiPrefs& prefs, const std::filesystem::path& path) {
-    std::error_code ec;
-    std::filesystem::create_directories(path.parent_path(), ec);
-    if (ec) return false;
-    const auto tmp = path.string() + ".tmp";
-    {
-        std::ofstream out(tmp, std::ios::trunc);
-        if (!out) return false;
-        out << dumpUiPrefs(prefs);
-        if (!out) return false;
-    }
-    std::filesystem::rename(tmp, path, ec);
-    if (ec) {
-        std::filesystem::remove(tmp, ec);
-        return false;
-    }
-    return true;
-}
-
-UiPrefs loadUiPrefs() { return loadUiPrefsFrom(uiPrefsPath()); }
-
-bool saveUiPrefs(const UiPrefs& prefs) { return saveUiPrefsTo(prefs, uiPrefsPath()); }
+bool saveUiPrefs(const UiPrefs& prefs) { return writeTextFile(uiPrefsPath(), dumpUiPrefs(prefs)); }
 
 }  // namespace synth

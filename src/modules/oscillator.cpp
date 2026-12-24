@@ -1,92 +1,73 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include "oscillator.h"
-
-#include "core/dsp.h"
+#include "modules/oscillator.h"
 
 #include <cmath>
 
 namespace synth {
-
 namespace {
-const ParamInfo kOscParams[] = {
-    {"osc.wave", "Wave", 0.f, 2.f, 0.f, "", ParamCurve::Linear, false},
-    {"osc.octave", "Octave", -2.f, 2.f, 0.f, "", ParamCurve::Linear, true},
-    {"osc.fine", "Fine", -100.f, 100.f, 0.f, "ct", ParamCurve::Linear, true},
-};
+constexpr const char* kWaves[] = {"Sine", "Saw", "Square"};
+const std::array<ParamInfo, Oscillator::PCount> kParams{{
+    {"osc.wave", "Wave", 0, 2, 0, "", ParamCurve::Linear, false, 1, kWaves, 3},
+    {"osc.octave", "Octave", -2, 2, 0, "", ParamCurve::Linear, true, 1},
+    {"osc.fine", "Fine", -100, 100, 0, "ct"},
+}};
 }  // namespace
+
+float oscillatorSample(int wave, float t, float dt) {
+    if (wave == Oscillator::Sine) return std::sin(kTwoPi * t);
+    if (wave == Oscillator::Saw) return (2.f * t - 1.f) - polyblep(t, dt);
+    return (t < 0.5f ? 1.f : -1.f) + polyblep(t, dt) - polyblep(wrap01(t + 0.5f), dt);
+}
+
+Oscillator::Oscillator() : Module(kParams) {}
 
 void Oscillator::prepare(float sampleRate, int /*maxBlock*/) {
     sr_ = sampleRate;
-    freq_.prepare(sampleRate, 5.f);
+    tune_.prepare(sampleRate);
     reset();
 }
 
 void Oscillator::reset() {
     phase_ = 0.f;
-    const float hz = clampf(midiToHz(note_ + octave_ * 12.f + fine_ * 0.01f), 20.f, 20000.f);
-    freq_.snap(hz);
+    pitch_ = note_;
+    glideStep_ = 0.f;
+    bend_ = 0.f;
+    tune_.reset();
+    pitchMod_ = nullptr;
+    pitchModN_ = 0;
 }
 
-void Oscillator::setNote(float midiNote) { note_ = midiNote; }
+void Oscillator::setNote(float midiNote, float glideSec) {
+    note_ = midiNote;
+    const float samples = glideSec * sr_;
+    if (samples < 1.f) pitch_ = midiNote;
+    glideStep_ = samples < 1.f ? 0.f : (midiNote - pitch_) / samples;
+}
 
 void Oscillator::process(AudioBlock& io, const Context& /*ctx*/) {
     float* out = io.mono();
     if (!out) return;
-    const int wave = static_cast<int>(std::lround(clampf(wave_, 0.f, 2.f)));
-    const float twoPi = 6.283185307179586f;
+    const int wave = choice(PWave);
+    tune_.set(param(POctave) * 12.f + param(PFine) * 0.01f + bend_);
 
+    float lastSemis = 1.0e9f;
+    float dt = 0.f;
     for (int i = 0; i < io.numFrames; ++i) {
-        const float cents = (pitchMod_ && i < pitchModN_) ? pitchMod_[i] : 0.f;
-        const float targetHz =
-            clampf(midiToHz(note_ + octave_ * 12.f + fine_ * 0.01f + cents * 0.01f), 20.f, 20000.f);
-        freq_.set(targetHz);
-        const float hz = freq_.next();
-        const float dt = hz * (sr_ > 0.f ? 1.f / sr_ : 0.f);
-        float t = phase_;
-        float s = 0.f;
-        if (wave == Sine) {
-            s = std::sin(twoPi * t);
-        } else if (wave == Saw) {
-            s = (2.f * t - 1.f) - polyblep(t, dt);
-        } else {
-            s = (t < 0.5f ? 1.f : -1.f) + polyblep(t, dt) - polyblep(wrap01(t + 0.5f), dt);
+        if (glideStep_ != 0.f) {
+            pitch_ += glideStep_;
+            if ((glideStep_ > 0.f) == (pitch_ >= note_)) {
+                pitch_ = note_;
+                glideStep_ = 0.f;
+            }
         }
-        out[i] = s;
+        const float cents = (pitchMod_ && i < pitchModN_) ? pitchMod_[i] : 0.f;
+        const float semis = pitch_ + tune_.next() + cents * 0.01f;
+        if (semis != lastSemis) {  // skip the costly exp while the pitch holds still
+            lastSemis = semis;
+            dt = clampf(midiToHz(semis), 20.f, std::min(20000.f, sr_ * 0.45f)) / sr_;
+        }
+        out[i] = oscillatorSample(wave, phase_, dt);
         phase_ = wrap01(phase_ + dt);
-    }
-}
-
-const ParamInfo* Oscillator::paramTable(int& count) const {
-    count = PCount;
-    return kOscParams;
-}
-
-void Oscillator::setParam(int index, float value) {
-    switch (index) {
-        case PWave:
-            wave_ = clampf(value, 0.f, 2.f);
-            break;
-        case POctave:
-            octave_ = clampf(value, -2.f, 2.f);
-            break;
-        case PFine:
-            fine_ = clampf(value, -100.f, 100.f);
-            break;
-        default:
-            break;
-    }
-}
-
-float Oscillator::param(int index) const {
-    switch (index) {
-        case PWave:
-            return wave_;
-        case POctave:
-            return octave_;
-        case PFine:
-            return fine_;
-        default:
-            return 0.f;
     }
 }
 

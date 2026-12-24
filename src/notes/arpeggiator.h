@@ -1,58 +1,70 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
-#include "core/dsp.h"
-#include "engine/midi_event.h"
+
+#include "core/params.h"
+#include "notes/held_notes.h"
+#include "notes/rates.h"
+
 #include <algorithm>
 #include <cstdint>
-#include <vector>
+
 namespace synth {
-class Arpeggiator {
-public:
-    enum Pattern { Up, Down, UpDown, Random, AsPlayed };
-    void setOn(bool v) { on_ = v; }
-    bool on() const { return on_; }
-    void setPattern(int p) { pattern_ = static_cast<Pattern>(clampf(static_cast<float>(p), 0, 4)); }
-    int pattern() const { return static_cast<int>(pattern_); }
-    void setOctaves(int o) { octaves_ = std::max(1, std::min(o, 4)); }
-    int octaves() const { return octaves_; }
-    void setHold(bool h) { hold_ = h; }
-    bool hold() const { return hold_; }
-    void reset() { idx_ = 0; dir_ = 1; rng_ = 1; }
-    // notes: midi numbers currently held. Returns sounding note or -1.
-    int next(const std::vector<int>& notes) {
-        if (!on_ || notes.empty()) { idx_ = 0; return notes.empty() ? -1 : notes.back(); }
-        std::vector<int> pool;
-        for (int o = 0; o < octaves_; ++o)
-            for (int n : notes) pool.push_back(n + 12 * o);
-        if (pool.empty()) return -1;
-        const int n = static_cast<int>(pool.size());
-        switch (pattern_) {
-            case Down:
-                idx_ = (idx_ - 1 + n) % n;
-                return pool[static_cast<size_t>(n - 1 - (idx_ % n))];
-            case UpDown: {
-                int i = idx_;
-                idx_ += dir_;
-                if (idx_ >= n) { dir_ = -1; idx_ = n - 2; }
-                if (idx_ < 0) { dir_ = 1; idx_ = 1; }
-                return pool[static_cast<size_t>(std::max(0, std::min(i, n - 1)))];
-            }
-            case Random:
-                rng_ = rng_ * 1664525u + 1013904223u;
-                return pool[rng_ % static_cast<unsigned>(n)];
-            case AsPlayed:
-                idx_ = (idx_ + 1) % n;
-                return notes[static_cast<size_t>(idx_ % static_cast<int>(notes.size()))];
-            case Up:
-            default:
-                idx_ = (idx_ + 1) % n;
-                return pool[static_cast<size_t>(idx_)];
-        }
+
+enum class ArpPattern { Up, Down, UpDown, Random, AsPlayed };
+
+/// @brief Pick the held note that the arpeggiator plays at one step.
+/// @param set     Held notes, oldest first.
+/// @param octaves How many octaves to climb (1-4). Notes above 127 are brought down an octave.
+/// @param step    Steps since the arpeggio began, from 0.
+/// @param random  Generator state; only the Random pattern uses it.
+/// @return The note to play and its velocity, or velocity 0 when nothing is held.
+inline HeldNote arpNote(const HeldNotes& set, ArpPattern pattern, int octaves, uint32_t step, uint32_t random) {
+    if (set.empty()) return {};
+    HeldNotes order = set;
+    if (pattern != ArpPattern::AsPlayed) {
+        std::sort(order.notes.begin(), order.notes.begin() + order.count,
+                  [](const HeldNote& a, const HeldNote& b) { return a.note < b.note; });
     }
-private:
-    bool on_ = false, hold_ = false;
-    Pattern pattern_ = Up;
-    int octaves_ = 1, idx_ = 0, dir_ = 1;
-    uint32_t rng_ = 1;
+    const uint32_t total = static_cast<uint32_t>(order.count * std::clamp(octaves, 1, 4));
+    uint32_t i = step % total;
+    if (pattern == ArpPattern::Down) {
+        i = total - 1 - i;
+    } else if (pattern == ArpPattern::UpDown && total > 1) {
+        // The top and bottom notes play once per turn, so a full cycle is 2 * total - 2 steps.
+        const uint32_t k = step % (2 * total - 2);
+        i = k < total ? k : 2 * total - 2 - k;
+    } else if (pattern == ArpPattern::Random) {
+        i = static_cast<uint32_t>(randomIndex(random, static_cast<int>(total)));
+    }
+    const uint32_t held = static_cast<uint32_t>(order.count);
+    HeldNote out = order.notes[i % held];
+    int note = out.note + 12 * static_cast<int>(i / held);
+    while (note > 127) note -= 12;
+    out.note = static_cast<uint8_t>(note);
+    return out;
+}
+
+inline constexpr const char* kArpPatternNames[] = {"Up", "Down", "Up-down", "Random", "As played"};
+
+// The ids are the preset file's keys.
+inline const std::array<ParamInfo, 7> kArpParams{{
+    {"on", "On", 0, 1, 0, "", ParamCurve::Linear, false, 1},
+    {"pattern", "Pattern", 0, 4, 0, "", ParamCurve::Linear, false, 1, kArpPatternNames, 5},
+    {"rate", "Rate", 0, kStepRateCount - 1, kDefaultStepRate, "", ParamCurve::Linear, false, 1, kStepRateNames,
+     kStepRateCount},
+    {"octaves", "Octaves", 1, 4, 1, "", ParamCurve::Linear, false, 1},
+    {"gate", "Gate", 0.1f, 1, 0.6f, "%", ParamCurve::Linear, false},
+    {"swing", "Swing", 0, 0.75f, 0, "%", ParamCurve::Linear, false},
+    {"hold", "Hold", 0, 1, 0, "", ParamCurve::Linear, false, 1},
+}};
+
+/// @brief Arpeggiator settings. The voice does the playing.
+class Arpeggiator final : public ParamOwner {
+public:
+    enum Param { POn, PPattern, PRate, POctaves, PGate, PSwing, PHold, PCount };
+    Arpeggiator() : ParamOwner(kArpParams) {}
+    bool on() const { return flag(POn); }
+    ArpPattern pattern() const { return static_cast<ArpPattern>(choice(PPattern)); }
 };
+
 }  // namespace synth

@@ -1,88 +1,101 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "core/denormals.h"
+
+#include <algorithm>
 #include <atomic>
+#include <cstdint>
 #include <thread>
 #include <vector>
 
+#if defined(__linux__)
+#include <pthread.h>
+#include <sched.h>
+#endif
+
 namespace synth {
 
-// Worker pool. Voices claim work with an atomic index. Serial below 3 voices.
+/// @brief A fixed set of threads that render voices side by side (spec: "Parallel voice rendering").
+///
+/// Threads are created by start(), never while audio runs. run() uses no locks and allocates nothing.
+/// Job number, item count and next item share one atomic word, so a thread that wakes up late can't
+/// take an item from a job it knows nothing about.
 class VoicePool {
 public:
-    void start(int workers) {
-        stop();
-        stop_ = false;
-        workers_.reserve(static_cast<size_t>(std::max(0, workers)));
-        for (int i = 0; i < workers; ++i) {
-            workers_.emplace_back([this] { loop(); });
-        }
-    }
-    void stop() {
-        stop_ = true;
-        gen_.fetch_add(1);
-        for (auto& t : workers_) if (t.joinable()) t.join();
-        workers_.clear();
-        stop_ = false;
-    }
+    VoicePool() = default;
+    VoicePool(const VoicePool&) = delete;
+    VoicePool& operator=(const VoicePool&) = delete;
     ~VoicePool() { stop(); }
 
+    void start(int workers) {
+        stop();
+        stopping_ = false;
+        for (int i = 0; i < workers; ++i) threads_.emplace_back([this] { work(); });
+    }
+    void stop() {
+        stopping_ = true;
+        wake_.fetch_add(1);
+        wake_.notify_all();
+        for (std::thread& t : threads_) t.join();
+        threads_.clear();
+    }
+    int workers() const { return static_cast<int>(threads_.size()); }
+
+    /// @brief Call `fn(0)` to `fn(count - 1)`, spread over the threads, and return when all are done.
     template <typename Fn>
-    void parallel(int count, Fn fn) {
-        if (count <= 2 || workers_.empty()) {
-            for (int i = 0; i < count; ++i) fn(i);
-            return;
-        }
-        next_ = 0;
-        remaining_ = count;
-        work_ = +[](void* p, int i) { (*static_cast<Fn*>(p))(i); };
-        ctx_ = &fn;
-        gen_.fetch_add(1);
-        while (remaining_.load() > 0) {
-            int i = next_.fetch_add(1);
-            if (i < count) {
-                fn(i);
-                remaining_.fetch_sub(1);
-            } else {
-                std::this_thread::yield();
-            }
-        }
-        work_ = nullptr;
-        ctx_ = nullptr;
+    void run(int count, Fn& fn) {
+        call_.store([](void* f, int i) { (*static_cast<Fn*>(f))(i); }, std::memory_order_relaxed);
+        target_.store(&fn, std::memory_order_relaxed);
+        remaining_.store(count, std::memory_order_relaxed);
+        const uint64_t job = (ticket_.load(std::memory_order_relaxed) >> 32) + 1;
+        ticket_.store((job << 32) | (static_cast<uint64_t>(count) << 16), std::memory_order_release);
+        wake_.fetch_add(1, std::memory_order_release);
+        wake_.notify_all();
+        takeItems();
+        // Whatever is left is already being rendered elsewhere, so the wait is short.
+        for (int spins = 0; remaining_.load(std::memory_order_acquire) > 0; ++spins)
+            if (spins > 200) std::this_thread::yield();
     }
 
 private:
-    void loop() {
-        uint32_t seen = gen_.load();
-        while (!stop_) {
-            const uint32_t g = gen_.load();
-            if (g == seen) {
-                std::this_thread::yield();
+    void takeItems() {
+        uint64_t t = ticket_.load(std::memory_order_acquire);
+        while ((t & 0xFFFF) < ((t >> 16) & 0xFFFF)) {
+            if (!ticket_.compare_exchange_weak(t, t + 1, std::memory_order_acq_rel, std::memory_order_acquire))
                 continue;
-            }
-            seen = g;
-            auto* w = work_;
-            void* c = ctx_;
-            if (!w) continue;
-            for (;;) {
-                int i = next_.fetch_add(1);
-                // count is encoded in remaining's initial value; workers stop when i is huge
-                if (remaining_.load() <= 0) break;
-                if (w && c) {
-                    w(c, i);
-                    remaining_.fetch_sub(1);
-                }
-            }
+            // The claim succeeded, so this job can't end before the fetch_sub below: both reads are current.
+            const auto call = call_.load(std::memory_order_relaxed);
+            call(target_.load(std::memory_order_relaxed), static_cast<int>(t & 0xFFFF));
+            remaining_.fetch_sub(1, std::memory_order_acq_rel);
+            t = ticket_.load(std::memory_order_acquire);
         }
     }
 
-    std::vector<std::thread> workers_;
-    std::atomic<bool> stop_{false};
-    std::atomic<uint32_t> gen_{0};
-    std::atomic<int> next_{0};
+    void work() {
+        const ScopedNoDenormals noDenormals;
+#if defined(__linux__)
+        // Best effort: without real-time permission (rtkit or the audio group) this quietly does nothing.
+        sched_param priority{};
+        priority.sched_priority = 5;
+        (void)pthread_setschedparam(pthread_self(), SCHED_FIFO, &priority);
+#endif
+        uint32_t seen = wake_.load(std::memory_order_acquire);
+        while (!stopping_) {
+            takeItems();
+            wake_.wait(seen, std::memory_order_acquire);
+            seen = wake_.load(std::memory_order_acquire);
+        }
+    }
+
+    using Call = void (*)(void*, int);
+    std::vector<std::thread> threads_;
+    std::atomic<bool> stopping_{false};
+    std::atomic<uint32_t> wake_{0};
+    std::atomic<uint64_t> ticket_{0};  // job number << 32 | item count << 16 | next item
     std::atomic<int> remaining_{0};
-    void (*work_)(void*, int) = nullptr;
-    void* ctx_ = nullptr;
+    std::atomic<Call> call_{nullptr};
+    std::atomic<void*> target_{nullptr};
 };
 
 }  // namespace synth

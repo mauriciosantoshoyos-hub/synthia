@@ -3,27 +3,62 @@
 
 #include "engine/audio_engine.h"
 #include "gui/prefs.h"
+#include "gui/theme.h"
+#include "presets/preset_store.h"
 
+#include <array>
+#include <deque>
+#include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
 namespace synth {
 
-struct HostAudio {
-    std::vector<std::string> devices;
-    int index = 0;
-    bool requestOpen = false;
-    bool requestRefresh = false;
-    bool running = false;
-    std::string status;
+/// @brief What the panel shows about the machine it runs on. The host fills it in before each frame.
+struct HostInfo {
+    std::vector<std::string> audioDevices;  // without the system default
+    bool audioRunning = false;
+    std::string audioStatus;                // what is running, or why nothing is
+    std::vector<std::string> midiDevices;
+    std::string midiProblem;                // empty while MIDI input works
 };
 
-struct HostUi {
+/// @brief The fonts at the current size.
+struct Fonts {
+    ImFont* bold = nullptr;
+    ImFont* small = nullptr;
+    float px = 16.f;  // height of the normal font in pixels
+};
+
+struct PlayingKey {
+    int channel = 0;
+    int note = 0;
+};
+
+/// @brief Everything the panel remembers between frames.
+///
+/// The host reads `prefs` after each frame. A changed device, buffer, font or theme there is the
+/// panel's way of asking for it.
+struct PanelState {
     UiPrefs prefs;
-    bool rebuildFont = false;
-    bool savePrefs = false;
+    bool refreshDevices = false;  // set by the panel, cleared by the host
+
+    int editStep = 0;
+    std::array<std::optional<SeqStep>, kSeqSteps> copiedSteps{};
+    std::string nameBuffer;
+    std::string message;          // shown for a few seconds after something went wrong or was saved
+    double messageUntil = 0.0;
+    int octave = 4;               // of the computer keyboard's lower row
+    std::map<int, PlayingKey> typedKeys;    // by ImGuiKey
+    std::optional<PlayingKey> mouseKey;
+    std::deque<float> scope;      // recent output of the selected voice
+    float outputLevel = 0.f;      // peak that falls slowly, for the master meter
+    int scrollToEffect = -1;
 };
 
-void drawApp(AudioEngine& engine, HostAudio* audio = nullptr, HostUi* ui = nullptr);
+/// @brief Draw one frame of the whole panel and act on what the user does.
+void drawPanel(PanelState& state, AudioEngine& engine, PresetStore& presets, const HostInfo& host, const Theme& theme,
+               const Fonts& fonts);
 
 }  // namespace synth

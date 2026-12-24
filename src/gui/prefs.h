@@ -6,6 +6,7 @@
 
 namespace synth {
 
+/// @brief What the app remembers between launches. A value type: change a copy, then save it.
 struct UiPrefs {
     static constexpr int kFontMin = 8;
     static constexpr int kFontMax = 32;
@@ -13,19 +14,30 @@ struct UiPrefs {
 
     int fontSize = kFontDefault;
     bool dark = true;
+    int windowWidth = 1500;
+    int windowHeight = 960;
+    bool showKeyboard = true;
+    bool showNotes = true;    // arpeggiator and sequencer section
+    bool showSound = true;    // signal flow section
+    bool showEffects = true;  // effect controls section
+    std::string audioDevice;  // empty = system default
+    int sampleRate = 48000;
+    int bufferSize = 256;
+    std::string midiDevice;   // empty = all devices
 
-    void clamp() noexcept;
-    bool setFontSize(int size) noexcept;
-    bool bumpFont(int delta) noexcept;
-    bool resetFont() noexcept;
+    bool operator==(const UiPrefs&) const = default;
 };
 
-std::filesystem::path configDir();
-std::filesystem::path uiPrefsPath();
+/// @brief Return `p` with every field inside its allowed range.
+UiPrefs sanitizePrefs(UiPrefs p);
+/// @brief Return `p` with the font `delta` points larger, within the limits.
+UiPrefs withFontChange(UiPrefs p, int delta);
+
+/// @brief Read preferences from JSON. Missing or invalid fields get their default.
 UiPrefs parseUiPrefs(const std::string& jsonText);
 std::string dumpUiPrefs(const UiPrefs& prefs);
-UiPrefs loadUiPrefsFrom(const std::filesystem::path& path);
-bool saveUiPrefsTo(const UiPrefs& prefs, const std::filesystem::path& path);
+
+std::filesystem::path uiPrefsPath();
 UiPrefs loadUiPrefs();
 bool saveUiPrefs(const UiPrefs& prefs);
 

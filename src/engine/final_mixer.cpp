@@ -1,45 +1,56 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include "final_mixer.h"
+#include "engine/final_mixer.h"
 
 #include <algorithm>
 #include <cmath>
 
 namespace synth {
-
-void FinalMixer::reset() {
-    gr_ = 1.f;
-    limiting_ = false;
+namespace {
+constexpr float kCeiling = 0.98f;
 }
 
-void FinalMixer::mix(float* interleavedStereo, const float* const* left, const float* const* right, int frames,
-                     int voiceCount) {
-    const float master = dbToLin(masterDb_);
+void FinalMixer::prepare(float sampleRate) {
+    for (int v = 0; v < kMaxVoices; ++v) {
+        gainL_[v].prepare(sampleRate);
+        gainR_[v].prepare(sampleRate);
+    }
+    recover_ = 1.f - std::exp(-1.f / (0.15f * sampleRate));
+    reset();
+}
+
+void FinalMixer::reset() {
+    limiter_ = 1.f;
     limiting_ = false;
+    for (int v = 0; v < kMaxVoices; ++v) {
+        gainL_[v].reset();
+        gainR_[v].reset();
+    }
+}
+
+void FinalMixer::mix(float* out, const float* const* left, const float* const* right, int frames, int voiceCount) {
+    const float master = mixGain(masterDb_);
+    for (int v = 0; v < voiceCount; ++v) {
+        const float g = master * mixGain(levelDb_[v]);
+        const float pan = pan_[v];
+        gainL_[v].set(g * std::sqrt(0.5f * (1.f - pan)));  // equal power: -3 dB each side at the center
+        gainR_[v].set(g * std::sqrt(0.5f * (1.f + pan)));
+    }
+    float lowest = 1.f;
     for (int i = 0; i < frames; ++i) {
         float l = 0.f, r = 0.f;
         for (int v = 0; v < voiceCount; ++v) {
-            const float g = dbToLin(levelDb_[v]);
-            const float pan = pan_[v];
-            const float gl = g * std::sqrt(clampf(0.5f * (1.f - pan), 0.f, 1.f));
-            const float gr = g * std::sqrt(clampf(0.5f * (1.f + pan), 0.f, 1.f));
-            l += left[v][i] * gl;
-            r += right[v][i] * gr;
+            l += left[v][i] * gainL_[v].next();
+            r += right[v][i] * gainR_[v].next();
         }
-        l *= master;
-        r *= master;
+        // Turn down at once, come back slowly. Below the ceiling the signal passes untouched.
         const float peak = std::max(std::fabs(l), std::fabs(r));
-        if (peak > 1.f) {
-            limiting_ = true;
-            const float target = 1.f / peak;
-            gr_ = std::min(gr_, target);
-        } else {
-            gr_ = gr_ + 0.002f * (1.f - gr_);
-        }
-        l = std::tanh(l * gr_);
-        r = std::tanh(r * gr_);
-        interleavedStereo[i * 2] = l;
-        interleavedStereo[i * 2 + 1] = r;
+        limiter_ += recover_ * (1.f - limiter_);
+        if (peak * limiter_ > kCeiling) limiter_ = kCeiling / peak;
+        lowest = std::min(lowest, limiter_);
+        out[i * 2] = l * limiter_;
+        out[i * 2 + 1] = r * limiter_;
     }
+    limiting_ = lowest < 0.97f;
 }
 
 }  // namespace synth

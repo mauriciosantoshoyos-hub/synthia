@@ -1,41 +1,67 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
-#include "effect.h"
+
+#include "fx/effect.h"
+
+#include <array>
+
 namespace synth {
+
+/// @brief Return the gain change (0 or less, in dB) for a signal at `levelDb`.
+/// @param threshold Level where compression starts, in dB.
+/// @param ratio     How many dB of input give one dB of output above the threshold.
+/// @param knee      Width in dB of the soft corner around the threshold.
+float compressorGainDb(float levelDb, float threshold, float ratio, float knee);
+
 class CompressorFx final : public Effect {
 public:
     enum Param { POn, PThresh, PRatio, PAttack, PRelease, PKnee, PMakeup, PCount };
-    void prepare(float sampleRate, int maxBlock) override;
-    void reset() override;
-    void process(float* l, float* r, int n, const Context& ctx) override;
-    const ParamInfo* paramTable(int& count) const override;
-    void setParam(int index, float value) override;
-    float param(int index) const override;
+    CompressorFx();
+
+protected:
+    void allocate(int maxBlock) override;
+    void clear() override;
+    void render(float* l, float* r, int n, const Context& ctx) override;
+
 private:
-    float thresh_ = -18, ratio_ = 4, atk_ = 0.01f, rel_ = 0.12f, knee_ = 6, makeup_ = 0, env_ = 0;
+    float env_ = 0.f;
+    Smoother makeup_{};
 };
+
+/// @brief One normalized second-order filter section.
+struct Biquad {
+    float b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0;
+};
+
+struct EqSettings {
+    float lowHz, lowDb, midHz, midDb, midQ, highHz, highDb;
+};
+using EqBands = std::array<Biquad, 3>;
+
+/// @brief Design the low shelf, mid peak and high shelf (RBJ cookbook) for `s` at sample rate `sr`.
+EqBands designEq(const EqSettings& s, float sr);
+
+/// @brief Return the EQ's gain in dB at `hz`. The panel draws this curve.
+float eqGainDb(const EqBands& bands, float hz, float sr);
+
 class EqFx final : public Effect {
 public:
     enum Param { POn, PLoF, PLoG, PMidF, PMidG, PMidQ, PHiF, PHiG, PCount };
-    void prepare(float sampleRate, int maxBlock) override;
-    void reset() override;
-    void process(float* l, float* r, int n, const Context& ctx) override;
-    const ParamInfo* paramTable(int& count) const override;
-    void setParam(int index, float value) override;
-    float param(int index) const override;
+    EqFx();
+    EqSettings settings() const;
+
+protected:
+    void allocate(int maxBlock) override;
+    void clear() override;
+    void render(float* l, float* r, int n, const Context& ctx) override;
+
 private:
-    struct Bq {
-        float b0=1,b1=0,b2=0,a1=0,a2=0,z1l=0,z2l=0,z1r=0,z2r=0;
-        void reset() { z1l=z2l=z1r=z2r=0; }
-        float tick(float x, float& z1, float& z2) {
-            const float y = b0 * x + z1;
-            z1 = b1 * x - a1 * y + z2;
-            z2 = b2 * x - a2 * y;
-            return y;
-        }
+    struct State {
+        float z1 = 0, z2 = 0;
     };
-    void design();
-    Bq lo_, mid_, hi_;
-    float loF_=120, loG_=0, midF_=1200, midG_=0, midQ_=1.4f, hiF_=8000, hiG_=0;
+    std::array<Smoother, 7> knobs_{};
+    EqBands bands_{};
+    State state_[2][3]{};
 };
+
 }  // namespace synth

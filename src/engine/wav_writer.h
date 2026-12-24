@@ -1,64 +1,53 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
+#include <limits>
 #include <string>
 
 namespace synth {
 
-inline bool writeWav(const std::string& path, const float* interleaved, int frames, int channels,
-                     int sampleRate) {
-    if (!interleaved || frames <= 0 || channels <= 0) return false;
+using WavHeader = std::array<unsigned char, 44>;
+
+/// @brief Build the header of a 32-bit float WAV file that holds `dataBytes` bytes of samples.
+inline WavHeader wavHeader(uint32_t dataBytes, uint32_t channels, uint32_t sampleRate) {
+    WavHeader h{};
+    const auto text = [&](std::size_t at, const char* s) { std::memcpy(h.data() + at, s, 4); };
+    const auto number = [&](std::size_t at, uint32_t v, std::size_t bytes) {
+        for (std::size_t i = 0; i < bytes; ++i) h[at + i] = static_cast<unsigned char>(v >> (8 * i));
+    };
+    text(0, "RIFF");
+    number(4, 36 + dataBytes, 4);
+    text(8, "WAVE");
+    text(12, "fmt ");
+    number(16, 16, 4);
+    number(20, 3, 2);  // IEEE float
+    number(22, channels, 2);
+    number(24, sampleRate, 4);
+    number(28, sampleRate * channels * 4, 4);
+    number(32, channels * 4, 2);
+    number(34, 32, 2);
+    text(36, "data");
+    number(40, dataBytes, 4);
+    return h;
+}
+
+/// @brief Write interleaved float samples to `path`.
+/// @return False when the input is empty, too long for a WAV file, or can't be written completely.
+inline bool writeWav(const std::string& path, const float* interleaved, int frames, int channels, int sampleRate) {
+    if (!interleaved || frames <= 0 || channels <= 0 || sampleRate <= 0) return false;
+    const uint64_t bytes = static_cast<uint64_t>(frames) * static_cast<uint64_t>(channels) * sizeof(float);
+    if (bytes > std::numeric_limits<uint32_t>::max() - 36) return false;
     FILE* f = std::fopen(path.c_str(), "wb");
     if (!f) return false;
-
-    const int dataBytes = frames * channels * static_cast<int>(sizeof(float));
-    const int sr = sampleRate;
-    const int ch = channels;
-    const int bps = 32;
-    unsigned char hdr[44] = {};
-    auto put32 = [&](int o, uint32_t v) {
-        hdr[o] = static_cast<unsigned char>(v);
-        hdr[o + 1] = static_cast<unsigned char>(v >> 8);
-        hdr[o + 2] = static_cast<unsigned char>(v >> 16);
-        hdr[o + 3] = static_cast<unsigned char>(v >> 24);
-    };
-    auto put16 = [&](int o, uint16_t v) {
-        hdr[o] = static_cast<unsigned char>(v);
-        hdr[o + 1] = static_cast<unsigned char>(v >> 8);
-    };
-    hdr[0] = 'R';
-    hdr[1] = 'I';
-    hdr[2] = 'F';
-    hdr[3] = 'F';
-    put32(4, 36u + static_cast<uint32_t>(dataBytes));
-    hdr[8] = 'W';
-    hdr[9] = 'A';
-    hdr[10] = 'V';
-    hdr[11] = 'E';
-    hdr[12] = 'f';
-    hdr[13] = 'm';
-    hdr[14] = 't';
-    hdr[15] = ' ';
-    put32(16, 16);
-    put16(20, 3);  // IEEE float
-    put16(22, static_cast<uint16_t>(ch));
-    put32(24, static_cast<uint32_t>(sr));
-    put32(28, static_cast<uint32_t>(sr * ch * (bps / 8)));
-    put16(32, static_cast<uint16_t>(ch * (bps / 8)));
-    put16(34, static_cast<uint16_t>(bps));
-    hdr[36] = 'd';
-    hdr[37] = 'a';
-    hdr[38] = 't';
-    hdr[39] = 'a';
-    put32(40, static_cast<uint32_t>(dataBytes));
-
-    const bool ok = std::fwrite(hdr, 1, 44, f) == 44 &&
-                    std::fwrite(interleaved, 1, static_cast<size_t>(dataBytes), f) ==
-                        static_cast<size_t>(dataBytes);
-    std::fclose(f);
-    return ok;
+    const WavHeader h =
+        wavHeader(static_cast<uint32_t>(bytes), static_cast<uint32_t>(channels), static_cast<uint32_t>(sampleRate));
+    const bool wrote = std::fwrite(h.data(), 1, h.size(), f) == h.size() &&
+                       std::fwrite(interleaved, 1, static_cast<std::size_t>(bytes), f) == bytes;
+    return std::fclose(f) == 0 && wrote;  // a full disk may only show up when the file closes
 }
 
 }  // namespace synth

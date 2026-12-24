@@ -3,19 +3,20 @@
 
 namespace synth {
 
+/// @brief What every voice needs to know about the block being rendered.
 struct Context {
     float sampleRate = 48000.f;
-    float invSampleRate = 1.f / 48000.f;
     int blockSize = 256;
     float bpm = 120.f;
+    /// True while the transport runs. Sequencers follow it; arpeggiators run on the beat regardless.
     bool playing = true;
-    int ticks32 = 0;
-    double sampleTime = 0.0;  // samples since start
+    /// True on the first block after the transport starts, so sequencers begin at step 1.
+    bool restarted = false;
+    /// Position of the block's first sample in quarter notes, and how far each sample moves it.
+    double beatStart = 0.0;
+    double beatsPerSample = 0.0;
 
-    void setSampleRate(float sr) {
-        sampleRate = sr;
-        invSampleRate = (sr > 0.f) ? 1.f / sr : 0.f;
-    }
+    void setSampleRate(float sr) { sampleRate = sr; }
 };
 
 }  // namespace synth

@@ -6,51 +6,42 @@
 
 namespace synth {
 
-// Three parallel TPT/Cytomic SVF sections (LP, HP, BP).
+enum class FilterType { LowPass, HighPass, BandPass };
+
+/// @brief Return how much a filter passes at `hz`, as a linear gain. The panel draws this curve.
+/// @param cutoffHz Cutoff frequency.
+/// @param res      Resonance knob, 0..1.
+float filterGain(FilterType type, float hz, float cutoffHz, float res);
+
+/// @brief Three parallel TPT/Cytomic state-variable filters: low-pass, high-pass and band-pass.
 class FilterBank final : public Module {
 public:
-    enum Param {
-        PLpOn,
-        PLpCut,
-        PLpRes,
-        PHpOn,
-        PHpCut,
-        PHpRes,
-        PBpOn,
-        PBpCut,
-        PBpRes,
-        PVelOct,
-        PCount
-    };
+    enum Param { PLpOn, PLpCut, PLpRes, PHpOn, PHpCut, PHpRes, PBpOn, PBpCut, PBpRes, PVelOct, PCount };
 
+    FilterBank();
     void prepare(float sampleRate, int maxBlock) override;
     void reset() override;
     void process(AudioBlock& io, const Context& ctx) override;
-    const ParamInfo* paramTable(int& count) const override;
-    void setParam(int index, float value) override;
-    float param(int index) const override;
 
     void setCutoffModOct(const float* oct, int n) {
         mod_ = oct;
         modN_ = n;
     }
-    void setVelocityOct(float oct) { velOct_ = oct; }
+    /// @brief Set the note's velocity (0..1), which the Vel knob turns into octaves of cutoff.
+    void setVelocity(float v01) { velocity_ = v01; }
 
 private:
-    struct Svf {
-        float ic1 = 0, ic2 = 0;
-        void reset() { ic1 = ic2 = 0; }
-        void tick(float x, float g, float k, float& lp, float& bp, float& hp);
+    struct Section {
+        float ic1 = 0.f, ic2 = 0.f;
+        Smoother cutoff{}, k{}, gain{};
+        float tick(FilterType type, float x, float g, float damping);
+        void clear() { ic1 = ic2 = 0.f; }
     };
 
     float sr_ = 48000.f;
-    float lpOn_ = 1.f, hpOn_ = 0.f, bpOn_ = 0.f;
-    float lpCut_ = 2400.f, hpCut_ = 80.f, bpCut_ = 1000.f;
-    float lpRes_ = 0.3f, hpRes_ = 0.f, bpRes_ = 0.2f;
-    float velToCut_ = 0.f;
-    float velOct_ = 0.f;
-    Svf lp_, hp_, bp_;
-    Smoother lpCutS_, hpCutS_, bpCutS_;
+    float velocity_ = 0.f;
+    Section sections_[3];
+    Smoother dry_{}, velOct_{};
     const float* mod_ = nullptr;
     int modN_ = 0;
 };

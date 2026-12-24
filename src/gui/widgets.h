@@ -1,28 +1,109 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include "core/module.h"
-#include "fx/effect.h"
+#include "core/params.h"
+#include "gui/layout.h"
+#include "gui/theme.h"
 #include "imgui.h"
+
+#include <functional>
+#include <span>
+#include <string>
+#include <vector>
 
 namespace synth::ui {
 
-bool knob(const char* label, float* value, float min, float max, const char* fmt,
-          bool logScale = false, float size = 38.f);
-bool modeButtons(const char* id, int* current, const char* const* labels, int count);
-void moduleCard(const char* title, ImVec4 color, ImVec2 size);
-bool toggle(const char* label, bool* on);
-bool paramKnob(Module& m, int index, float size = 38.f);
-bool paramKnob(Effect& e, int index, float size = 38.f);
+/// @brief What every widget needs to draw itself. Made once per frame and passed down.
+struct Style {
+    const Theme& theme;
+    float px;  // pixels per em
+    ImFont* bold;
+    ImFont* small;
 
-bool onOff(const char* id, bool* on);
-void beginCard(const char* id, ImVec2 pos, ImVec2 size, ImVec4 bg);
-void beginCard(const char* id, ImVec2 size, ImVec4 bg);
-void cardTitle(const char* title, bool* on = nullptr);
+    ImVec2 size(float w, float h) const { return ImVec2(w * px, h * px); }
+};
+
+/// @brief Show an explanation when the mouse rests on the last widget, even a disabled one.
+void hint(const std::string& text);
+
+/// @brief Draw text at a screen position, cut with "…" when it is wider than `maxWidth`.
+/// @param align 0 left, 0.5 centered, 1 right.
+void textAt(ImFont* font, ImVec2 pos, float maxWidth, float align, ImU32 color, const std::string& text);
+
+/// @brief Continue the current row if the next item fits, else start a new one.
+/// @param nextWidth Width of the next item, in pixels.
+/// @param gap       Space before it, in pixels; negative uses the normal spacing.
+void flow(float nextWidth, float gap = -1.f);
+float buttonWidth(const char* label);
+
+/// @brief A push button.
+/// @param active Draws it in the accent color, for a choice that is selected.
+bool button(const Style& s, const char* label, bool active = false, ImVec2 size = ImVec2(0, 0));
+
+/// @brief An on/off pill. Returns true when clicked.
+bool toggle(const Style& s, const char* id, bool on);
+/// @brief An on/off pill for a parameter.
+void toggle(const Style& s, ParamOwner& owner, int index);
+
+/// @brief One button per choice of a parameter. Wraps when the row is full.
+void choices(const Style& s, ParamOwner& owner, int index);
+/// @brief A drop-down with a parameter's choices.
+/// @param width In ems.
+void choiceMenu(const Style& s, const char* label, ParamOwner& owner, int index, float width);
+
+/// @brief A drop-down list. Returns the newly picked index, or -1.
+int pick(const char* id, std::span<const std::string> items, int current, float widthPx);
+
+/// Any value a knob can turn. Lets the mixer and steps use the same knob as the modules.
+struct Value {
+    const ParamInfo& info;
+    float value;
+    std::function<void(float)> set;
+};
+Value valueOf(ParamOwner& owner, int index);
+
+/// @brief A rotary knob with its value and name underneath, `em::kKnobW` ems wide.
+///
+/// Drag up or right to turn it, with Shift for fine steps. Double-click resets. Right-click types a value.
+/// @param text Replaces the value shown, for example with a synced time. Empty shows the value itself.
+void knob(const Style& s, const Value& v, const std::string& text = {});
+void knob(const Style& s, ParamOwner& owner, int index);
+/// @brief A row of knobs that wraps to the width of the card.
+void knobs(const Style& s, ParamOwner& owner, std::initializer_list<int> indexes);
+/// @brief A small knob that fits in a row of text.
+void miniKnob(const Style& s, const Value& v);
+/// @brief A horizontal slider with its value written on it.
+/// @param meter Fills the track behind the handle, 0..1, or negative for none.
+void slider(const Style& s, const Value& v, float width, const std::string& text, float meter = -1.f);
+
+/// @brief Start a card at `box`, relative to `origin` on the screen. End it with endCard().
+/// @param on Draws the title dimmed when false.
+void beginCard(const Style& s, const char* id, ImVec2 origin, const Box& box, CardKind kind, const char* title,
+               bool on = true);
 void endCard();
-ImVec2 cardScreen();
-ImVec2 cardSize();
+/// @brief Put the next widget on the title row, at the right edge.
+void titleRight(float widthPx);
 
-void flowArrow(ImDrawList* dl, ImVec2 from, ImVec2 to, ImU32 col, bool dashed = false);
+/// Height left in the card after reserving `rows` rows of `rowHeight` ems below.
+float remainingHeight(const Style& s, int rows, float rowHeight);
+
+struct Curve {
+    std::span<const float> y;
+    float low, high;       // values at the bottom and top edge
+    ImVec4 color;
+    float fillFrom = 2e9f;  // shade between the curve and this value; huge means no shading
+};
+/// @brief Draw a graph's frame and return where its inside is on the screen. Takes up layout space.
+Box graphFrame(const Style& s, ImVec2 size, std::span<const float> verticalLines = {}, float horizontal = 0.5f);
+void drawCurve(const Style& s, const Box& area, const Curve& c);
+void drawBars(const Style& s, const Box& area, std::span<const float> heights, ImVec4 color);
+/// @brief A dot on a graph that can be dragged. Returns true, with the new 0..1 position, while it moves.
+bool dragHandle(const Style& s, const char* id, const Box& area, ImVec2* position, const char* label, bool active);
+
+/// @brief A level meter, 0..1.
+void meter(const Style& s, ImVec2 size, float level, bool hot);
+
+/// @brief Draw a right-angled arrow through `points` on the screen.
+void arrow(const Style& s, std::span<const ImVec2> points, bool dashed);
 
 }  // namespace synth::ui

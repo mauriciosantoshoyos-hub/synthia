@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 
 namespace synth {
 
@@ -52,9 +53,20 @@ inline float polyblep(float t, float dt) {
     return 0.f;
 }
 
+/// Move the phase `t` (in cycles) back into 0..1.
 inline float wrap01(float t) {
     t -= std::floor(t);
     return t;
+}
+
+constexpr float kTwoPi = 6.283185307179586f;
+
+/// Step a 32-bit generator. Callers use the high bits, because the low ones repeat quickly.
+inline uint32_t nextRandom(uint32_t state) { return state * 1664525u + 1013904223u; }
+
+/// Turn a generator state into an index from 0 to `count` - 1.
+inline int randomIndex(uint32_t state, int count) {
+    return static_cast<int>((static_cast<uint64_t>(state) * static_cast<uint64_t>(count)) >> 32);
 }
 
 }  // namespace synth

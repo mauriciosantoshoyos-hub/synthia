@@ -1,49 +1,72 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include "notes/clock.h"
 #include "engine/midi_event.h"
 #include "engine/ring_buffer.h"
+#include "notes/clock.h"
 #include "voice/voice_manager.h"
-
-#include <array>
 
 namespace synth {
 
+/// @brief The whole instrument, without any audio, MIDI or window library.
+///
+/// Threads: one thread renders with process(). The panel changes parameters (each one is a lock-free
+/// shared value) and sends notes with pushMidi(). A MIDI driver thread sends its events with
+/// pushDeviceMidi(). prepare() and reset() may only run while nothing else uses the engine.
 class AudioEngine {
 public:
-    static constexpr int kScopeCap = 4096;
+    static constexpr int kScopeCap = 8192;
+    static constexpr int kMaxEvents = 256;
 
     void prepare(float sampleRate, int blockSize);
     void reset();
-    void process(float* interleavedStereo, int frames, const MidiEvent* events, int eventCount);
 
-    void pushMidi(const MidiEvent& ev);
-    void drainMidiTo(MidiEvent* dest, int& count, int maxCount);
+    /// @brief Render `frames` samples of interleaved stereo.
+    /// @param events    MIDI from the host, in time order, with sampleOffset set.
+    /// @param blockTime Host time of the call, on the same clock as MidiEvent::time. 0 if unknown.
+    void process(float* interleavedStereo, int frames, const MidiEvent* events, int eventCount,
+                 double blockTime = 0.0);
 
-    VoiceManager& voices() { return voices_; }
-    const VoiceManager& voices() const { return voices_; }
-    const Context& context() const { return ctx_; }
-    float sampleRate() const { return ctx_.sampleRate; }
-    int blockSize() const { return ctx_.blockSize; }
-    float latencyMs() const {
-        return ctx_.sampleRate > 0.f ? 1000.f * static_cast<float>(ctx_.blockSize) / ctx_.sampleRate
-                                     : 0.f;
+    void pushMidi(const MidiEvent& ev) { panelMidi_.push(ev); }
+    void pushDeviceMidi(const MidiEvent& ev) { deviceMidi_.push(ev); }
+    /// @brief Silence everything at the start of the next block, and stop the transport so that
+    /// no sequencer starts up again. Any thread.
+    void panic() {
+        clock_.setPlaying(false);
+        panic_ = true;
     }
 
-    RingBuffer<float, kScopeCap>& scope() { return scope_; }
-    float outputPeak() const { return peak_; }
-
-    void panic();
+    VoiceManager& voices() { return voices_; }
     Clock& clock() { return clock_; }
 
+    float sampleRate() const { return sampleRate_; }
+    int blockSize() const { return blockSize_; }
+    float latencyMs() const { return 1000.f * static_cast<float>(blockSize()) / sampleRate(); }
+
+    /// The selected voice's output, for the panel's scope and spectrum.
+    RingBuffer<float, kScopeCap>& scope() { return scope_; }
+    /// @brief Return the loudest output sample since the last call.
+    float takeOutputPeak() { return peak_.exchange(0.f); }
+    /// Share of the available time that rendering takes, 0..1.
+    float load() const { return load_; }
+    /// The last note-on from any source as (channel << 8 | note), or -1.
+    int lastNote() const { return lastNote_; }
+
 private:
+    void processChunk(float* out, int frames, const MidiEvent* events, int eventCount);
+
     Context ctx_{};
     Clock clock_{};
     VoiceManager voices_{};
-    RingBuffer<MidiEvent, 256> midiIn_{};
+    RingBuffer<MidiEvent, 256> panelMidi_{};
+    RingBuffer<MidiEvent, 1024> deviceMidi_{};
     RingBuffer<float, kScopeCap> scope_{};
-    float peak_ = 0.f;
+    Shared<float> sampleRate_{48000.f};
+    Shared<int> blockSize_{256};
+    Shared<float> peak_{0.f};
+    Shared<float> load_{0.f};
+    Shared<int> lastNote_{-1};
+    Shared<bool> panic_{false};
 };
 
 }  // namespace synth

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include "context.h"
+#include "core/context.h"
+#include "core/params.h"
 
 namespace synth {
 
@@ -14,28 +15,22 @@ struct AudioBlock {
     const float* mono() const { return channels[0]; }
 };
 
-enum class ParamCurve { Linear, Log, Db };
+/// @brief Wrap one mono buffer of `frames` samples as an AudioBlock.
+inline AudioBlock monoBlock(float* data, int frames) {
+    AudioBlock b;
+    b.channels[0] = data;
+    b.numFrames = frames;
+    return b;
+}
 
-struct ParamInfo {
-    const char* id = "";
-    const char* name = "";
-    float min = 0.f;
-    float max = 1.f;
-    float defaultValue = 0.f;
-    const char* unit = "";
-    ParamCurve curve = ParamCurve::Linear;
-    bool automatable = true;
-};
-
-class Module {
+/// @brief A mono stage of the voice's sound path.
+class Module : public ParamOwner {
 public:
+    using ParamOwner::ParamOwner;
     virtual ~Module() = default;
     virtual void prepare(float sampleRate, int maxBlock) = 0;
     virtual void reset() = 0;
     virtual void process(AudioBlock& io, const Context& ctx) = 0;
-    virtual const ParamInfo* paramTable(int& count) const = 0;
-    virtual void setParam(int index, float value) = 0;
-    virtual float param(int index) const = 0;
 };
 
 }  // namespace synth
