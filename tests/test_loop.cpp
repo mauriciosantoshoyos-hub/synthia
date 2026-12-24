@@ -1,0 +1,259 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Recording, looping, mute and solo, the click, and which voice the keyboard plays.
+#include "doctest.h"
+#include "helpers.h"
+#include "presets/preset_store.h"
+
+#include <set>
+
+using namespace synth;
+using namespace test;
+
+namespace {
+constexpr int kBeat = 24000;  // samples per quarter note at 120 BPM and 48 kHz
+
+/// An engine whose transport starts at beat 0 with the next block, with a one-bar loop on voice 1.
+std::unique_ptr<AudioEngine> looping(float snap = 0.f) {
+    auto e = makeEngine();
+    e->voices().voice(0).looper().setParam(Looper::PBars, 0.f);
+    e->voices().voice(0).looper().setParam(Looper::PQuantize, snap);
+    return e;
+}
+/// Render `samples` and list when a new note starts, as (sample, note).
+std::vector<std::pair<int, int>> onsets(AudioEngine& e, int samples, int voice = 0) {
+    std::vector<std::pair<int, int>> out;
+    int last = e.voices().voice(voice).soundingNote();
+    for (int at = 0; at < samples; at += 32) {
+        render(e, 32);
+        const int now = e.voices().voice(voice).soundingNote();
+        if (now >= 0 && now != last) out.emplace_back(at, now);
+        last = now;
+    }
+    return out;
+}
+}  // namespace
+
+TEST_CASE("what is played while recording comes back on every round") {
+    auto e = looping();
+    Looper& loop = e->voices().voice(0).looper();
+    e->record(0, true);
+    CHECK(loop.on());
+    render(*e, kBeat);                               // beat 1: nothing yet
+    render(*e, kBeat / 2, {noteOnEvent(0, 60, 90)});  // beat 2, held for half a beat
+    render(*e, kBeat / 2, {noteOffEvent(0, 60)});
+    render(*e, kBeat / 4, {noteOnEvent(0, 67, 50)});  // beat 3
+    render(*e, kBeat * 7 / 4, {noteOffEvent(0, 67)});
+    REQUIRE(loop.size() == 2);
+    CHECK(loop.note(0) == LoopNote{kLoopTicks, kLoopTicks / 2, 60, 90});
+    CHECK(loop.note(1) == LoopNote{2 * kLoopTicks, kLoopTicks / 4, 67, 50});
+    e->record(0, false);
+    CHECK(loop.on());
+    for (int round = 0; round < 3; ++round) {
+        const auto heard = onsets(*e, 4 * kBeat);
+        REQUIRE(heard.size() == 2);
+        CHECK(std::abs(heard[0].first - kBeat) <= 32);
+        CHECK(heard[0].second == 60);
+        CHECK(std::abs(heard[1].first - 2 * kBeat) <= 32);
+        CHECK(heard[1].second == 67);
+    }
+    CHECK(loop.size() == 2);  // playing back records nothing
+    e->loop(0, false);
+    CHECK(onsets(*e, 4 * kBeat).empty());
+    CHECK(e->clock().playing());
+}
+
+TEST_CASE("recording goes on over the loop, and a note isn't heard twice on its own round") {
+    auto e = looping(3.f);  // snap to eighths, so late notes move and early ones move ahead
+    e->record(0, true);
+    render(*e, kBeat - 2000);
+    const auto live = render(*e, 1000, {noteOnEvent(0, 60, 100)});
+    render(*e, 256, {noteOffEvent(0, 60)});
+    CHECK(onsets(*e, 2 * kBeat).empty());  // it snapped to beat 2, which is just ahead, and stays silent there
+    CHECK(e->voices().voice(0).looper().note(0).start == kLoopTicks);
+    render(*e, kBeat);  // into the next round
+    render(*e, 1000, {noteOnEvent(0, 72, 100)});
+    render(*e, 256, {noteOffEvent(0, 72)});
+    CHECK(e->voices().voice(0).looper().size() == 2);
+}
+
+TEST_CASE("a note held past the end of the loop plays across it") {
+    auto e = looping();
+    e->record(0, true);
+    render(*e, 3 * kBeat + kBeat / 2);
+    render(*e, kBeat, {noteOnEvent(0, 60, 100)});  // from 4.5 to 1.5
+    render(*e, kBeat, {noteOffEvent(0, 60)});
+    e->record(0, false);
+    CHECK(e->voices().voice(0).looper().note(0).length == kLoopTicks);
+    render(*e, 2 * kBeat + 256);  // just into the held note on the next round
+    CHECK(e->voices().voice(0).soundingNote() == 60);
+    render(*e, kBeat / 2 + 256);  // past the end of the loop
+    CHECK(e->voices().voice(0).soundingNote() == 60);
+    render(*e, kBeat / 2);
+    CHECK(e->voices().voice(0).soundingNote() == -1);
+}
+
+TEST_CASE("nothing hangs when a loop stops in the middle of a note") {
+    for (int way = 0; way < 5; ++way) {
+        CAPTURE(way);
+        auto e = looping();
+        Looper& loop = e->voices().voice(0).looper();
+        loop.setNotes({{0, 4 * kLoopTicks - 10, 60, 100}});
+        e->loop(0, true);
+        render(*e, kBeat);
+        REQUIRE(e->voices().voice(0).soundingNote() == 60);
+        if (way == 0) e->loop(0, false);
+        if (way == 1) e->clock().setPlaying(false);
+        if (way == 2) e->panic();
+        if (way == 3) loop.setParam(Looper::PBars, 2.f);
+        if (way == 4) loop.clear();
+        render(*e, 3 * kBeat + 512);
+        CHECK(e->voices().voice(0).soundingNote() == -1);
+    }
+}
+
+TEST_CASE("a loop plays through the arpeggiator and is kept in a setup, not in a preset") {
+    auto e = looping();
+    Voice& v = e->voices().voice(0);
+    v.looper().setNotes({{0, 4 * kLoopTicks - 1, 60, 100}, {0, 4 * kLoopTicks - 1, 64, 100}, {0, 4 * kLoopTicks - 1, 67, 100}});
+    v.arp().setParam(Arpeggiator::POn, 1.f);
+    e->loop(0, true);
+    std::set<int> notes;
+    for (const auto& [at, note] : onsets(*e, 2 * kBeat)) notes.insert(note);
+    CHECK(notes == std::set<int>{60, 64, 67});
+
+    v.looper().setParam(Looper::PRecord, 1.f);
+    auto f = makeEngine();
+    REQUIRE(applySetup(*f, dumpSetup(*e)));
+    CHECK(f->voices().voice(0).looper().notes() == v.looper().notes());
+    CHECK(f->voices().voice(0).looper().on());
+    CHECK_FALSE(f->voices().voice(0).looper().recording());
+    const auto before = v.looper().notes();
+    REQUIRE(applyPreset(v, dumpPreset(f->voices().voice(3))));
+    CHECK(v.looper().notes() == before);
+}
+
+TEST_CASE("the loop takes no more notes than it can hold, and odd files are read safely") {
+    Looper loop;
+    for (int i = 0; i < 300; ++i) loop.add({i, 1, 60, 100});
+    CHECK(loop.size() == Looper::kCapacity);
+    CHECK(loop.add({0, 1, 60, 100}) == -1);
+    auto e = makeEngine();
+    REQUIRE(applySetup(*e, R"({"voices":1,"voice":[{"loop":{"on":1,"bars":99,"notes":[[1,2],7,[-5,1e99,500,0],["a",1,2,3]]}}]})"));
+    CHECK(e->voices().voice(0).looper().size() == 2);
+    render(*e, 48000);
+    auto many = looping();
+    std::vector<LoopNote> all;
+    for (int i = 0; i < Looper::kCapacity; ++i) all.push_back({0, 100, static_cast<uint8_t>(i % 128), 100});
+    many->voices().voice(0).looper().setNotes(all);
+    many->loop(0, true);
+    CHECK(peak(render(*many, 48000)) <= 1.f);
+}
+
+TEST_CASE("a chord is recorded on all the voices that share it") {
+    auto e = makeEngine();
+    e->voices().setVoiceCount(3);
+    e->voices().setRouting(Routing::RoundRobin);
+    e->record(1, true);
+    render(*e, kBeat, {noteOnEvent(0, 60, 100), noteOnEvent(0, 64, 100), noteOnEvent(0, 67, 100)});
+    render(*e, 256, {noteOffEvent(0, 60), noteOffEvent(0, 64), noteOffEvent(0, 67)});
+    std::set<int> notes;
+    for (int v = 0; v < 3; ++v) {
+        REQUIRE(e->voices().voice(v).looper().size() == 1);
+        notes.insert(e->voices().voice(v).looper().note(0).note);
+    }
+    CHECK(notes == std::set<int>{60, 64, 67});
+}
+
+TEST_CASE("the keyboard can follow the selected voice") {
+    auto e = makeEngine();
+    e->voices().setVoiceCount(3);
+    e->voices().setRouting(Routing::Selected);
+    render(*e, 256, {noteOnEvent(5, 60, 100), MidiEvent{0xE5, 127, 127}});
+    CHECK(e->voices().voice(0).soundingNote() == 60);
+    e->voices().setSelected(2);
+    render(*e, 256, {noteOnEvent(5, 69, 100)});
+    CHECK(e->voices().voice(2).soundingNote() == 69);
+    CHECK(e->voices().voice(1).soundingNote() == -1);
+    render(*e, 256, {noteOffEvent(5, 60), noteOffEvent(5, 69)});
+    CHECK(e->voices().voice(0).soundingNote() == -1);  // the key went up after the selection moved on
+    CHECK(e->voices().voice(2).soundingNote() == -1);
+    render(*e, 48000);
+    e->voices().setSelected(0);
+    e->voices().mixer().setMuted(2, true);
+    CHECK(risingCrossings(leftOf(render(*e, 48000, {noteOnEvent(5, 69, 100)}))) == doctest::Approx(440).epsilon(0.01));
+}
+
+TEST_CASE("mute and solo") {
+    auto e = makeEngine();
+    e->voices().setVoiceCount(2);
+    FinalMixer& mix = e->voices().mixer();
+    render(*e, 9600, {noteOnEvent(0, 60, 100), noteOnEvent(1, 60, 100)});
+    const auto level = [&] {
+        render(*e, 4800);
+        return rms(render(*e, 9600));
+    };
+    mix.setVoiceLevelDb(1, -20.f);
+    const float both = level();
+    mix.setSoloed(1, true);
+    const float second = level();
+    CHECK(second < 0.3f * both);
+    CHECK(second > 0.001f);
+    mix.setMuted(1, true);  // mute wins over solo
+    CHECK(level() < 1.0e-4f);
+    mix.setMuted(1, false);
+    mix.setSoloed(1, false);
+    CHECK(level() == doctest::Approx(both).epsilon(0.1));
+    // The solo of a voice that was taken away must not silence the rest.
+    mix.setSoloed(1, true);
+    e->voices().setVoiceCount(1);
+    CHECK(level() > 0.5f * both);
+}
+
+TEST_CASE("the click sounds on every beat, and only while it is on") {
+    auto e = makeEngine();
+    CHECK(peak(render(*e, kBeat)) == 0.f);
+    e->metronome().setOn(true);
+    const auto x = leftOf(render(*e, 4 * kBeat));
+    int clicks = 0;
+    for (int beat = 0; beat < 4; ++beat) {
+        const auto from = x.begin() + beat * kBeat;
+        clicks += peak({from, from + 1000}) > 0.1f;
+        CHECK(peak({from + 3000, from + kBeat - 200}) == 0.f);
+    }
+    CHECK(clicks == 4);
+    e->clock().setPlaying(false);
+    render(*e, 256);
+    CHECK(peak(render(*e, 2 * kBeat)) == 0.f);
+}
+
+TEST_CASE("removing a voice in the middle leaves the others as they were") {
+    PresetStore s(SYNTH_PRESET_DIR, "/nonexistent");
+    auto e = makeEngine();
+    s.clear(*e);
+    e->voices().setVoiceCount(4);
+    const char* names[] = {"Acid 303", "Pluck", "Marimba", "Aurora"};
+    for (int v = 0; v < 4; ++v) {
+        REQUIRE(s.load(*e, v, names[v]) == PresetResult::Ok);
+        e->voices().mixer().setVoiceLevelDb(v, -static_cast<float>(v));
+        e->voices().voice(v).looper().setNotes({{v, 10, static_cast<uint8_t>(60 + v), 100}});
+    }
+    e->voices().mixer().setMuted(3, true);
+    e->voices().voice(3).filters().setParam(FilterBank::PLpCut, 777.f);
+    const std::string last = dumpPreset(e->voices().voice(3));
+    e->voices().setSelected(2);
+    s.removeVoice(*e, 1);
+    CHECK(e->voices().voiceCount() == 3);
+    CHECK(e->voices().selectedIndex() == 1);
+    CHECK(s.current(0) == "Acid 303");
+    CHECK(s.current(1) == "Marimba");
+    CHECK(s.current(2) == "Aurora");
+    CHECK(dumpPreset(e->voices().voice(2)) == last);
+    CHECK(s.edited(*e, 2));
+    CHECK_FALSE(s.edited(*e, 1));
+    CHECK(e->voices().mixer().voiceLevelDb(2) == -3.f);
+    CHECK(e->voices().mixer().muted(2));
+    CHECK(e->voices().voice(2).looper().note(0).note == 63);
+    e->voices().setVoiceCount(4);
+    CHECK(s.current(3) == "Pluck");
+    CHECK(e->voices().voice(3).looper().note(0).note == 61);
+}

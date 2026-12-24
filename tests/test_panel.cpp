@@ -34,7 +34,7 @@ struct Panel {
     void frame() {
         ImGui::GetIO().DeltaTime = 1.f / 60.f;
         ImGui::NewFrame();
-        drawPanel(state, *engine, presets, host, theme, fonts);
+        drawPanel(state, *engine, presets, controllers, host, theme, fonts);
         ImGui::Render();
     }
     /// Point somewhere and return the control there, or 0.
@@ -64,6 +64,7 @@ struct Panel {
     TempDir user{"panel"};
     std::unique_ptr<AudioEngine> engine = makeEngine();
     PresetStore presets{SYNTH_PRESET_DIR, user.path()};
+    Controllers controllers{*engine, std::filesystem::path(SYNTH_PRESET_DIR).parent_path() / "maps", user.path() / "maps"};
     PanelState state;
     HostInfo host;
     Theme theme = makeTheme(true);
@@ -96,8 +97,10 @@ TEST_CASE("no two controls of the panel share an ID, not even in its menus") {
     Panel p;
     // Every click below may change what is on the panel, so each one starts from the same picture.
     const auto restart = [&] {
+        p.presets.clear(*p.engine);
         p.engine->voices().setVoiceCount(3);
         p.engine->voices().setSelected(0);
+        p.state.mapping = false;
         p.state.prefs = UiPrefs{};
         p.frame();
     };
@@ -146,7 +149,7 @@ TEST_CASE("the sequencer's Play button switches it on and starts at step 1, and 
     Sequencer& seq = p.engine->voices().voice(0).seq();
     render(*p.engine, 40000);  // the transport runs from the start, so it is somewhere in the middle by now
     const auto press = [&] {
-        for (const Spot& c : sweep(p, ImRect(300, 60, 1300, 160), 1.f)) {
+        for (const Spot& c : sweep(p, ImRect(300, 60, 1300, 260), 1.f)) {
             const bool on = seq.on(), playing = p.engine->clock().playing();
             p.point(c.x, c.y);
             if (std::string(GImGui->HoveredWindow ? GImGui->HoveredWindow->Name : "").find("seq") == std::string::npos) continue;
@@ -161,7 +164,78 @@ TEST_CASE("the sequencer's Play button switches it on and starts at step 1, and 
     CHECK(p.engine->clock().playing());
     render(*p.engine, 256);
     CHECK(seq.position() == 0);
+    // Stopping it leaves the loops alone, and stops the transport only when nothing else needs it.
+    p.engine->voices().voice(0).looper().setParam(Looper::POn, 1.f);
     REQUIRE(press());
-    CHECK(seq.on());
+    CHECK_FALSE(seq.on());
+    CHECK(p.engine->clock().playing());
+    p.engine->voices().voice(0).looper().setParam(Looper::POn, 0.f);
+    REQUIRE(press());
+    REQUIRE(press());
     CHECK_FALSE(p.engine->clock().playing());
+}
+
+TEST_CASE("mapping mode: a click on the panel and a move on the controller belong together") {
+    constexpr const char* kPort = "APC mini mk2 Contr";
+    Panel p(1300, 1000);
+    p.engine->voices().setVoiceCount(3);
+    p.controllers.use({kPort}, {});
+    p.state.mapping = true;
+    p.frame();
+    p.frame();
+    /// Click everywhere in an area until a target is chosen, and return it.
+    const auto choose = [&](const ImRect& area, const std::string& wanted) {
+        for (float y = area.Min.y; y < area.Max.y; y += 9)
+            for (float x = area.Min.x; x < area.Max.x; x += 14) {
+                p.point(x, y);
+                p.click();
+                p.state.prefs.showVoices = true;  // the click may have hit its header
+                if (p.state.mapTarget == wanted) return true;
+            }
+        return false;
+    };
+    const std::string before = dumpSetup(*p.engine);
+    REQUIRE(choose(ImRect(0, 130, 1300, 400), "voice2.loop.on"));
+    CHECK(p.engine->voices().selectedIndex() == 1);  // the click on its number came first, and shows the voice
+    p.engine->voices().setSelected(0);
+    CHECK(dumpSetup(*p.engine) == before);  // no click used a control
+    CHECK(p.controllers.mapper().handle({0xB0, 50, 9}, kPort));
+    p.frame();
+    CHECK(p.state.mapTarget.empty());
+    CHECK(p.controllers.controlsFor("voice2.loop.on") == "Fader 3");
+    CHECK(p.state.mapNote.find("Fader 3") != std::string::npos);
+    CHECK(p.controllers.maps().find("Akai APC mini mk2")->own);
+
+    p.state.mapTarget = "voice1.mixer.level";
+    p.controllers.mapper().handle(noteOnEvent(0, 0, 100), kPort);
+    p.frame();
+    CHECK(p.controllers.controlsFor("voice1.mixer.level") == "Pad 8-1");
+    CHECK(p.state.mapNote.find("fader or knob") != std::string::npos);
+
+    // A device without a map gets one, even if it was told to have none.
+    p.controllers.use({kPort, "Keys"}, {{"Keys", kNoMap}});
+    p.state.prefs.controllerMaps = {{"Keys", kNoMap}};
+    p.state.mapTarget = "selected.filters.lp.cutoff";
+    p.controllers.mapper().handle({0xB0, 21, 9}, "Keys");
+    p.frame();
+    CHECK(p.state.prefs.controllerMaps.empty());
+    REQUIRE(p.controllers.mapOf("Keys"));
+    CHECK(p.controllers.mapOf("Keys")->playsNotes);
+    CHECK(p.controllers.controlsFor("selected.filters.lp.cutoff") == "Knob 21");
+    REQUIRE(p.controllers.unassign("selected.filters.lp.cutoff"));
+    CHECK(p.controllers.controlsFor("selected.filters.lp.cutoff").empty());
+    REQUIRE(p.controllers.restore(kPort));
+    CHECK(p.controllers.controlsFor("voice1.mixer.level") == "Fader 1");
+
+    // The bar itself has no clashes either, and a controller's request for a new voice is followed.
+    sweep(p, ImRect(0, 0, 1300, 1000), 1.5f);
+    p.state.mapping = false;
+    p.frame();
+    p.controllers.mapper().handle(noteOnEvent(0, 118, 127), kPort);
+    p.frame();
+    CHECK(p.engine->voices().voiceCount() == 4);
+    p.controllers.mapper().handle(noteOnEvent(0, 117, 127), kPort);
+    p.frame();
+    CHECK(p.presets.current(3) != "Init");
+    CHECK(p.presets.current(0) == "Init");
 }

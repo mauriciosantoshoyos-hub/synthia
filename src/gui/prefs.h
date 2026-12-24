@@ -2,6 +2,7 @@
 #pragma once
 
 #include <filesystem>
+#include <map>
 #include <string>
 
 namespace synth {
@@ -17,6 +18,8 @@ struct UiPrefs {
     int windowWidth = 1500;
     int windowHeight = 960;
     bool showKeyboard = true;
+    bool tallMixer = true;    // upright faders, if the window has room for them
+    bool showVoices = true;   // the tracks
     bool showNotes = true;    // arpeggiator and sequencer section
     bool showSound = true;    // signal flow section
     bool showEffects = true;  // effect controls section
@@ -24,6 +27,7 @@ struct UiPrefs {
     int sampleRate = 48000;
     int bufferSize = 256;
     std::string midiDevice;   // empty = all devices
+    std::map<std::string, std::string> controllerMaps;  // see MapChoices
 
     bool operator==(const UiPrefs&) const = default;
 };

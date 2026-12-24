@@ -27,10 +27,17 @@ void FinalMixer::reset() {
     }
 }
 
-void FinalMixer::mix(float* out, const float* const* left, const float* const* right, int frames, int voiceCount) {
+bool FinalMixer::audible(int v, int voiceCount) const {
+    bool anySolo = false;
+    for (int i = 0; i < voiceCount; ++i) anySolo = anySolo || soloed(i);
+    return !muted(v) && (!anySolo || soloed(v) || v >= voiceCount);
+}
+
+void FinalMixer::mix(float* out, const float* const* left, const float* const* right, int frames, int voiceCount,
+                     int inUse) {
     const float master = mixGain(masterDb_);
     for (int v = 0; v < voiceCount; ++v) {
-        const float g = master * mixGain(levelDb_[v]);
+        const float g = audible(v, inUse) ? master * mixGain(levelDb_[v]) : 0.f;
         const float pan = pan_[v];
         gainL_[v].set(g * std::sqrt(0.5f * (1.f - pan)));  // equal power: -3 dB each side at the center
         gainR_[v].set(g * std::sqrt(0.5f * (1.f + pan)));

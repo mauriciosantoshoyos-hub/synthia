@@ -41,6 +41,10 @@ add_library(synth_core STATIC
   src/modules/oscillator.cpp
   src/modules/svf_filter.cpp
   src/plugin/plugin_params.cpp
+  src/control/control_map.cpp
+  src/control/controllers.cpp
+  src/control/mapper.cpp
+  src/control/targets.cpp
   src/presets/preset_store.cpp
   src/voice/voice.cpp
   src/voice/voice_manager.cpp
@@ -64,15 +68,18 @@ add_library(synth_panel STATIC
   src/gui/cards.cpp
   src/gui/font_data.cpp
   src/gui/layout.cpp
+  src/gui/mapping_bar.cpp
+  src/gui/preset_menus.cpp
   src/gui/prefs.cpp
   src/gui/theme.cpp
+  src/gui/tracks.cpp
   src/gui/widgets.cpp
 )
 target_link_libraries(synth_panel PUBLIC synth_core synth_imgui PRIVATE synth_warnings)
 
 add_library(synth_midi STATIC)
 if(ALSA_FOUND)
-  target_sources(synth_midi PRIVATE src/midi/alsa_input.cpp)
+  target_sources(synth_midi PRIVATE src/midi/alsa_input.cpp src/midi/alsa_output.cpp)
   target_link_libraries(synth_midi PUBLIC synth_core ALSA::ALSA PRIVATE synth_warnings)
   target_compile_definitions(synth_midi PUBLIC SYNTH_WITH_ALSA)
 else()
@@ -89,9 +96,11 @@ enable_testing()
 add_executable(synth_tests
   tests/allocation_trap.cpp
   tests/test_audit.cpp
+  tests/test_control.cpp
   tests/test_effects.cpp
   tests/test_engine.cpp
   tests/test_gui.cpp
+  tests/test_loop.cpp
   tests/test_main.cpp
   tests/test_modules.cpp
   tests/test_notes.cpp
@@ -134,6 +143,7 @@ else()
   message(WARNING "SDL2 or OpenGL not found: building without the synth program itself")
 endif()
 install(DIRECTORY presets/ DESTINATION ${CMAKE_INSTALL_DATADIR}/synth/presets FILES_MATCHING PATTERN "*.json")
+install(DIRECTORY maps/ DESTINATION ${CMAKE_INSTALL_DATADIR}/synth/maps FILES_MATCHING PATTERN "*.json")
 
 # VST3, CLAP and LV2 through DISTRHO Plugin Framework.
 option(SYNTH_WITH_DPF "Build plugins with DPF" OFF)

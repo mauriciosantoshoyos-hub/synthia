@@ -9,6 +9,7 @@ struct MidiEvent {
     uint8_t status = 0;
     uint8_t data1 = 0;
     uint8_t data2 = 0;
+    bool operator==(const MidiEvent&) const = default;
     /// Where in the block the event happens, in samples.
     int sampleOffset = 0;
     /// When the event arrived, in seconds on the host's steady clock. 0 means "at the start of the block".

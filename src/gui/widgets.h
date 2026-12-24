@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "control/controllers.h"
 #include "core/params.h"
 #include "gui/layout.h"
 #include "gui/theme.h"
@@ -13,18 +14,36 @@
 
 namespace synth::ui {
 
+/// @brief What a click means while the panel is in mapping mode: "this one", instead of using the control.
+struct Mapping {
+    const Controllers& controllers;
+    int selectedVoice = 0;
+    std::string chosen;           // the target that waits for a button, pad or fader
+    bool followSelection = false; // a voice's controls stand for the selected voice, not for the one shown
+    std::string clicked;          // set by mappable()
+};
+
 /// @brief What every widget needs to draw itself. Made once per frame and passed down.
 struct Style {
     const Theme& theme;
     float px;  // pixels per em
     ImFont* bold;
     ImFont* small;
+    Mapping* mapping = nullptr;  // only in mapping mode
 
     ImVec2 size(float w, float h) const { return ImVec2(w * px, h * px); }
 };
 
 /// @brief Show an explanation when the mouse rests on the last widget, even a disabled one.
 void hint(const std::string& text);
+
+/// @brief Let the last widget be assigned to a controller. Does nothing outside mapping mode.
+///
+/// In mapping mode, widgets are disabled. This outlines them, names what they are assigned to, and catches clicks.
+/// @param target See ControlTargets.
+void mappable(const Style& s, const std::string& target);
+void mappable(const Style& s, const std::string& target, ImVec2 min, ImVec2 max);
+void mappable(const Style& s, const ParamOwner& owner, int index);
 
 /// @brief Draw text at a screen position, cut with "…" when it is wider than `maxWidth`.
 /// @param align 0 left, 0.5 centered, 1 right.
@@ -39,6 +58,9 @@ float buttonWidth(const char* label);
 /// @brief A push button.
 /// @param active Draws it in the accent color, for a choice that is selected.
 bool button(const Style& s, const char* label, bool active = false, ImVec2 size = ImVec2(0, 0));
+
+/// @brief A push button that lights up in a color of its own while it is on.
+bool litButton(const Style& s, const char* label, bool on, ImVec4 color, ImVec4 ink, ImVec2 size = ImVec2(0, 0));
 
 /// @brief An on/off pill. Returns true when clicked.
 bool toggle(const Style& s, const char* id, bool on);
@@ -59,6 +81,9 @@ struct Value {
     const ParamInfo& info;
     float value;
     std::function<void(float)> set;
+    std::string target{};               // what a controller calls it, if anything
+    const ParamOwner* owner = nullptr;  // or the parameter that it is
+    int index = 0;
 };
 Value valueOf(ParamOwner& owner, int index);
 
@@ -75,6 +100,9 @@ void miniKnob(const Style& s, const Value& v);
 /// @brief A horizontal slider with its value written on it.
 /// @param meter Fills the track behind the handle, 0..1, or negative for none.
 void slider(const Style& s, const Value& v, float width, const std::string& text, float meter = -1.f);
+/// @brief An upright fader with a meter next to it.
+/// @param meter 0..1.
+void fader(const Style& s, const Value& v, ImVec2 size, const std::string& text, float meter);
 
 /// @brief Start a card at `box`, relative to `origin` on the screen. End it with endCard().
 /// @param on Draws the title dimmed when false.

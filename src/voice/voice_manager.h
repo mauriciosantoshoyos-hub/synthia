@@ -14,10 +14,11 @@ namespace synth {
 /// Most MIDI messages that one block can hold.
 constexpr int kMaxEvents = 512;
 
-/// @brief Which voices a note reaches: the one for its MIDI channel, the next free one, or all of them at once.
+/// @brief Which voices a note reaches: the one for its MIDI channel, the next free one, all of them at once, or
+/// the one that is selected on the panel.
 /// Presets store these numbers.
-enum class Routing { ByChannel, RoundRobin, Layered };
-constexpr int kRoutingCount = 3;
+enum class Routing { ByChannel, RoundRobin, Layered, Selected };
+constexpr int kRoutingCount = 4;
 
 /// @brief Owns the eight voices: sends them notes, renders them and mixes them.
 class VoiceManager {
@@ -38,6 +39,12 @@ public:
     Routing routing() const { return static_cast<Routing>(routing_.get()); }
     void setSelected(int i) { selected_ = std::clamp(i, 0, voiceCount() - 1); }
     int selectedIndex() const { return selected_; }
+    /// @brief Start or stop recording into a voice's loop. Voices that share a keyboard record together.
+    void setRecording(int voice, bool on);
+    /// @brief Start or stop a voice's loop. Voices that share a keyboard loop together.
+    void setLooping(int voice, bool on);
+    /// Whether one keyboard plays several voices, so that a chord is spread over them.
+    bool sharesKeyboard() const { return routing() == Routing::RoundRobin || routing() == Routing::Layered; }
     void setParallel(bool on) { parallel_ = on; }
     /// @brief Limit how many threads prepare() starts. 0 renders everything on the calling thread.
     void limitWorkers(int most) { mostWorkers_ = std::clamp(most, 0, kMaxVoices - 1); }
@@ -79,6 +86,7 @@ private:
     int mostWorkers_ = kMaxVoices - 1;
     int liveCount_ = 2;                     // voice count and routing that the audio thread last acted on
     Routing liveRouting_ = Routing::ByChannel;
+    int liveSelected_ = 0;
     std::array<int, kMaxVoices> noteOf_{};  // round robin: the key each voice plays, or -1
     std::array<uint32_t, kMaxVoices> age_{};
     uint32_t clock_ = 0;

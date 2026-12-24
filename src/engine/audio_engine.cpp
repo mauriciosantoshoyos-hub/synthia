@@ -99,6 +99,7 @@ void AudioEngine::processChunk(float* out, int frames, const MidiEvent* events, 
     ctx_.beatStart = span.start;
     ctx_.beatsPerSample = span.perSample;
     voices_.process(out, frames, ctx_, events, eventCount);
+    metronome_.process(out, frames, ctx_);
 
     float peak = peak_;
     for (int i = 0; i < frames * 2; ++i) peak = std::max(peak, std::fabs(out[i]));

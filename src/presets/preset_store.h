@@ -106,6 +106,8 @@ public:
     void clear(AudioEngine& eng);
     /// @brief Give all eight voices the sound of `voice`, and share a keyboard's notes out among them.
     void spreadForChords(AudioEngine& eng, int voice);
+    /// @brief Take one voice away. The others keep their sound, loop and place in the mix.
+    void removeVoice(AudioEngine& eng, int voice);
     /// Whether there are voices to bring back from before the last of these three.
     bool canRestoreVoices() const { return !before_.text.empty(); }
     /// @brief Bring them back. The voices as they are now trade places with them.

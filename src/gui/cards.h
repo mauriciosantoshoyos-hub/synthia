@@ -8,7 +8,8 @@
 namespace synth::ui {
 
 /// @brief The arpeggiator and sequencer.
-void drawNotes(const Style& s, PanelState& state, AudioEngine& engine, Voice& voice);
+/// @param number Which voice it is, from 0.
+void drawNotes(const Style& s, PanelState& state, AudioEngine& engine, Voice& voice, int number);
 /// @brief The signal flow, from the oscillator to the voice's output.
 void drawSound(const Style& s, PanelState& state, AudioEngine& engine, Voice& voice);
 /// @brief One card with every control for each effect.

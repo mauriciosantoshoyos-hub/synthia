@@ -1,6 +1,6 @@
 # Synthia
 
-A software synthesizer with one to eight voices for Linux. Each voice has its own sound, effects, arpeggiator and sequencer. What it does and why is in [spec.md](spec.md).
+A software synthesizer with one to eight voices for Linux. Each voice is a track with its own sound, effects, arpeggiator, sequencer and loop. What it does and why is in [spec.md](spec.md).
 
 ![The panel](docs/panel.png)
 
@@ -26,11 +26,34 @@ cmake --build build -j
 
 ## Play
 
-- **MIDI keyboard:** plug it in; it works at once. To play from another program, choose it in *Settings*. *Settings* has the choice of device, and whether notes go to voices by channel, to the next free voice (for chords) or to all voices at once.
-- **Presets:** every voice has its own. Pick a voice's tab, then its preset; the other voices stay as they are. **Setups…** loads or saves all voices together, and has complete grooves to start from.
-- **Computer keyboard:** `Z` to `M` and `Q` to `U` are two octaves of piano keys, with the black keys in the row above. `,` and `.` change the octave. `Space` starts and stops the sequencers. `Esc` silences everything.
+- **MIDI keyboard:** plug it in; it works at once. To play from another program, choose it in *Settings*. It plays the selected voice. *Settings* can also send notes to voices by channel, to the next free voice (for chords) or to all voices at once.
+- **Voices:** each one is a track with its preset, mute, solo and a loop. *Add a voice* makes another track, × takes one away, and neither changes the others. Click a track's number to see its sound below and to play it.
+- **Loops:** press *Rec* on a track and play. What you played comes back on every round, and you can add more on top. *Click* helps to keep time.
+- **Play** (or `Space`) starts all loops and sequencers together. The sequencer has a Play button of its own.
+- **Presets:** choosing one changes only that voice. **Setups…** loads or saves all voices together, and has complete grooves to start from.
+- **Computer keyboard:** `Z` to `M` and `Q` to `U` are two octaves of piano keys, with the black keys in the row above. `,` and `.` change the octave. `Esc` silences everything.
 - **Knobs:** drag, with `Shift` for fine steps. Double-click resets. Right-click types a value. "5" means the unit on display; "5 ms", "2.4k" and "-inf" work too.
+- **Mixer:** along the bottom, a fader, pan, mute and solo per voice.
 - **Size:** `Ctrl` with `+`, `-` and `0`, or the A− and A+ buttons.
+
+### Controllers
+
+An **Akai APC mini mk2** works as soon as it is plugged in, lights included. If Lampboard uses the same controller, stop it first: both would act on every button and set every light.
+
+| Control | What it does |
+|---|---|
+| Faders 1–8, last fader | Level of voices 1–8, master level |
+| Buttons under the pads | Mute voices 1–8 |
+| Pads, row 1 from the top | Select a voice (white) |
+| Pads, row 2 | Record (red) |
+| Pads, row 3 | Loop on or off (green) |
+| Pads, row 4 | Solo (blue) |
+| Pads, rows 5–8 | The 32 sequencer steps of the selected voice (orange; white where it plays) |
+| Buttons on the right, from the top | Play, click, record, clear the loop, previous preset, next preset, add a voice, panic |
+
+A fader does nothing until it reaches the value on the screen, so the sound never jumps.
+
+**To change it, or to use another controller:** press *Map controls*, click anything outlined on the panel, and then use the button, pad, knob or fader that should do it. *Done* or `Esc` ends it. Each controller's map is a text file in `~/.local/share/synth/maps`; [maps](maps) has the ones that come with Synthia, and [spec.md](spec.md#controller-maps) explains the format.
 
 Your presets are in `~/.local/share/synth/presets` (setups in `setups` below it), and settings in `~/.config/synth/ui.json`.
 

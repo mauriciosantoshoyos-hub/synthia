@@ -75,4 +75,11 @@ fs::path factoryPresetDir() {
     return {};
 }
 
+fs::path userMapDir() { return userPresetDir().parent_path() / "maps"; }
+// Both folders are installed side by side, and lie side by side in the source.
+fs::path factoryMapDir() {
+    const fs::path presets = factoryPresetDir();
+    return presets.empty() ? presets : (presets / "").parent_path().parent_path() / "maps";
+}
+
 }  // namespace synth

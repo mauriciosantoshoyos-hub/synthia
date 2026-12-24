@@ -18,8 +18,11 @@ struct SeqCloser {
 };
 using SeqHandle = std::unique_ptr<snd_seq_t, SeqCloser>;
 
-/// List every port that sends MIDI, except the system's, our own and ALSA's loopback.
-std::vector<MidiSource> findSources(snd_seq_t* seq) {
+}  // namespace
+
+std::vector<MidiSource> listPorts(snd_seq_t* seq, bool receiving) {
+    const unsigned need = receiving ? SND_SEQ_PORT_CAP_WRITE | SND_SEQ_PORT_CAP_SUBS_WRITE
+                                    : SND_SEQ_PORT_CAP_READ | SND_SEQ_PORT_CAP_SUBS_READ;
     std::vector<MidiSource> out;
     snd_seq_client_info_t* client;
     snd_seq_port_info_t* port;
@@ -34,7 +37,6 @@ std::vector<MidiSource> findSources(snd_seq_t* seq) {
         snd_seq_port_info_set_client(port, id);
         snd_seq_port_info_set_port(port, -1);
         while (snd_seq_query_next_port(seq, port) >= 0) {
-            constexpr unsigned need = SND_SEQ_PORT_CAP_READ | SND_SEQ_PORT_CAP_SUBS_READ;
             if ((snd_seq_port_info_get_capability(port) & need) != need) continue;
             const std::string portName = snd_seq_port_info_get_name(port);
             const bool repeats = portName.compare(0, clientName.size(), clientName) == 0;
@@ -43,6 +45,8 @@ std::vector<MidiSource> findSources(snd_seq_t* seq) {
     }
     return out;
 }
+
+namespace {
 
 bool isAnnouncement(const snd_seq_event_t& ev) {
     return ev.type == SND_SEQ_EVENT_PORT_START || ev.type == SND_SEQ_EVENT_PORT_CHANGE ||
@@ -98,7 +102,7 @@ ConnectionPlan planConnections(const std::set<MidiPort>& connected, const std::v
                                const std::string& wanted) {
     std::set<MidiPort> target;
     for (const MidiSource& s : sources)
-        if (wanted.empty() ? s.hardware : s.name == wanted) target.insert(s.address);
+        if (s.hardware || s.name == wanted) target.insert(s.address);
     ConnectionPlan plan;
     std::set_difference(connected.begin(), connected.end(), target.begin(), target.end(), std::back_inserter(plan.drop));
     std::set_difference(target.begin(), target.end(), connected.begin(), connected.end(), std::back_inserter(plan.add));
@@ -134,6 +138,11 @@ std::vector<std::string> AlsaMidiInput::devices() const {
     return devices_;
 }
 
+std::vector<std::string> AlsaMidiInput::heard() const {
+    const std::lock_guard lock(mutex_);
+    return heard_;
+}
+
 void AlsaMidiInput::run() {
     snd_seq_t* raw = nullptr;
     if (snd_seq_open(&raw, "default", SND_SEQ_OPEN_INPUT, SND_SEQ_NONBLOCK) < 0) return;
@@ -146,16 +155,19 @@ void AlsaMidiInput::run() {
     snd_seq_connect_from(seq.get(), port, SND_SEQ_CLIENT_SYSTEM, SND_SEQ_PORT_SYSTEM_ANNOUNCE);
 
     std::set<MidiPort> connected;
+    std::map<MidiPort, std::string> names;
+    std::string wanted;
+    // What isn't in `connected` was wired to us by hand, with aconnect or a patchbay, so it is meant to be heard.
+    const auto plays = [&](const MidiPort& p) { return wanted.empty() || names[p] == wanted || !connected.count(p); };
     std::map<MidiPort, HeldKeys> held;  // by the device that sent them
     const auto letGo = [&](const auto& which) {
         for (auto& [source, keys] : held)
             if (which(source))
-                for (const MidiEvent& e : keys.releaseAll()) sink_(e);
+                for (const MidiEvent& e : keys.releaseAll()) sink_(e, names[source], true);
     };
     const auto everything = [](const MidiPort&) { return true; };
     const auto connect = [&] {
-        const std::vector<MidiSource> sources = findSources(seq.get());
-        std::string wanted;
+        const std::vector<MidiSource> sources = listPorts(seq.get(), false);
         {
             const std::lock_guard lock(mutex_);
             wanted = selected_;
@@ -174,11 +186,22 @@ void AlsaMidiInput::run() {
             // A port can vanish between listing and connecting. Its exit is announced, so skip it here.
             if (snd_seq_connect_from(seq.get(), port, p.client, p.port) >= 0) connected.insert(p);
         }
+        names.clear();
+        for (const MidiSource& s : sources) names[s.address] = s.name;
+        {
+            const std::lock_guard lock(mutex_);
+            heard_.clear();
+            for (const MidiPort& p : connected)
+                if (std::find(heard_.begin(), heard_.end(), names[p]) == heard_.end()) heard_.push_back(names[p]);
+        }
+        // Keys that are down on a device that no longer plays would sound forever.
+        letGo([&](const MidiPort& source) { return !plays(source); });
+        if (!plan.drop.empty() || !plan.add.empty()) ++changes_;
     };
     /// Forget a port that is gone. The next one with the same address is a new connection.
     const auto forget = [&](const auto& gone) {
         letGo(gone);
-        std::erase_if(connected, gone);
+        if (std::erase_if(connected, gone) > 0) ++changes_;
         std::erase_if(held, [&](const auto& entry) { return gone(entry.first); });
     };
 
@@ -200,8 +223,10 @@ void AlsaMidiInput::run() {
                 reconnect_ = true;
             } else if (auto e = fromAlsa(*ev)) {
                 e->time = steadySeconds();
-                held[{ev->source.client, ev->source.port}].track(*e);
-                sink_(*e);
+                const MidiPort source{ev->source.client, ev->source.port};
+                const bool playing = plays(source);
+                if (playing) held[source].track(*e);
+                sink_(*e, names[source], playing);
             }
         }
         if (got == -ENOSPC) letGo(everything);  // events were lost, and one of them may have been a note-off

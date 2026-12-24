@@ -49,7 +49,7 @@ TEST_CASE("only connections that must change are touched") {
     const auto more = planConnections({{20, 0}}, {keys, pads, pads2}, "");
     CHECK(more.add == std::vector<MidiPort>{{24, 0}, {24, 1}});
     CHECK(more.drop.empty());
-    const auto one = planConnections({{20, 0}, {24, 0}}, {keys, pads, pads2}, "Pads");
+    const auto one = planConnections({{20, 0}, {24, 0}}, {pads, pads2}, "");
     CHECK(one.add == std::vector<MidiPort>{{24, 1}});
     CHECK(one.drop == std::vector<MidiPort>{{20, 0}});
     CHECK(planConnections({{20, 0}}, {}, "").drop.size() == 1);
@@ -60,7 +60,9 @@ TEST_CASE("another program's port is only heard when it is chosen") {
     const MidiSource pads{{24, 0}, "APC mini mk2 Contr"}, lights{{129, 0}, "Lampboard out", false};
     CHECK(planConnections({}, {pads, lights}, "").add == std::vector<MidiPort>{{24, 0}});
     CHECK(planConnections({{24, 0}, {129, 0}}, {pads, lights}, "").drop == std::vector<MidiPort>{{129, 0}});
-    CHECK(planConnections({}, {pads, lights}, "Lampboard out").add == std::vector<MidiPort>{{129, 0}});
+    CHECK(planConnections({}, {pads, lights}, "Lampboard out").add == std::vector<MidiPort>{{24, 0}, {129, 0}});
+    // Choosing one device to play on doesn't make the others deaf: their knobs may be assigned to something.
+    CHECK(planConnections({{24, 0}}, {pads, lights}, "Keystation").drop.empty());
 }
 
 TEST_CASE("unplugging a keyboard lets go of its keys and pedal") {

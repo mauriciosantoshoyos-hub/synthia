@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "engine/metronome.h"
 #include "engine/midi_event.h"
 #include "engine/ring_buffer.h"
 #include "notes/clock.h"
@@ -37,8 +38,24 @@ public:
         panic_ = true;
     }
 
+    /// @brief Start or stop recording into a voice's loop.
+    ///
+    /// Starting also turns the loop on, starts the transport, and selects the voice, so that what is played
+    /// next goes to the voice that listens.
+    void record(int voice, bool on) {
+        if (on) voices_.setSelected(voice);
+        voices_.setRecording(voice, on);
+        if (on) clock_.setPlaying(true);
+    }
+    /// @brief Start or stop a voice's loop. Starting also starts the transport.
+    void loop(int voice, bool on) {
+        voices_.setLooping(voice, on);
+        if (on) clock_.setPlaying(true);
+    }
+
     VoiceManager& voices() { return voices_; }
     Clock& clock() { return clock_; }
+    Metronome& metronome() { return metronome_; }
 
     float sampleRate() const { return sampleRate_; }
     int blockSize() const { return blockSize_; }
@@ -60,6 +77,7 @@ private:
 
     Context ctx_{};
     Clock clock_{};
+    Metronome metronome_{};
     VoiceManager voices_{};
     RingBuffer<MidiEvent, 256> panelMidi_{};
     RingBuffer<MidiEvent, 1024> deviceMidi_{};

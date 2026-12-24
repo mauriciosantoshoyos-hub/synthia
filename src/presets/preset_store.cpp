@@ -76,6 +76,29 @@ void loadSteps(Sequencer& seq, const json& steps) {
     }
 }
 
+json dumpLoop(const Looper& loop) {
+    json notes = json::array();
+    for (const LoopNote& n : loop.notes()) notes.push_back({n.start, n.length, n.note, n.velocity});
+    json j = dumpGroup(loop);
+    j.erase("record");  // a setup never starts recording by itself
+    j["notes"] = notes;
+    return j;
+}
+
+void loadLoop(Looper& loop, const json& j) {
+    loadGroup(loop, j);
+    loop.setParam(Looper::PRecord, 0.f);
+    std::vector<LoopNote> notes;
+    const json& list = member(j, "notes");
+    for (const json& n : list.is_array() ? list : json::array()) {
+        if (!n.is_array() || n.size() != 4) continue;
+        constexpr int kLongest = 8 * 4 * kLoopTicks;
+        notes.push_back({integer(n[0], 0, 0, kLongest - 1), integer(n[1], kLoopTicks / 4, 1, kLongest),
+                         static_cast<uint8_t>(integer(n[2], 60, 0, 127)), static_cast<uint8_t>(integer(n[3], 100, 1, 127))});
+    }
+    loop.setNotes(notes);
+}
+
 json dumpVoice(Voice& v) {
     json j = json::object();
     v.forEachGroup([&](const char* key, ParamOwner& m) { j[key] = dumpGroup(m); });
@@ -109,7 +132,10 @@ void applyJson(AudioEngine& eng, const json& j) {
     for (int i = 0; i < kMaxVoices; ++i) {
         voices.mixer().setVoiceLevelDb(i, number(item(member(mixer, "levels"), i), 0.f));
         voices.mixer().setVoicePan(i, number(item(member(mixer, "pans"), i), 0.f));
+        voices.mixer().setMuted(i, number(item(member(mixer, "mutes"), i), 0.f) >= 0.5f);
+        voices.mixer().setSoloed(i, number(item(member(mixer, "solos"), i), 0.f) >= 0.5f);
         loadVoice(voices.voice(i), item(member(j, "voice"), i));
+        loadLoop(voices.voice(i).looper(), member(item(member(j, "voice"), i), "loop"));
     }
 }
 
@@ -173,10 +199,13 @@ void applyDefaults(AudioEngine& eng) { applyJson(eng, json::object()); }
 
 std::string dumpSetup(AudioEngine& eng, const std::string& name, const VoiceNames& names) {
     VoiceManager& vm = eng.voices();
-    json voices = json::array(), levels = json::array(), pans = json::array();
+    json voices = json::array(), levels = json::array(), pans = json::array(), mutes = json::array(), solos = json::array();
     for (int i = 0; i < kMaxVoices; ++i) {
         voices.push_back(dumpVoice(vm.voice(i)));
         voices.back()["name"] = names[static_cast<std::size_t>(i)];
+        voices.back()["loop"] = dumpLoop(vm.voice(i).looper());
+        mutes.push_back(vm.mixer().muted(i));
+        solos.push_back(vm.mixer().soloed(i));
         levels.push_back(vm.mixer().voiceLevelDb(i));
         pans.push_back(vm.mixer().voicePan(i));
     }
@@ -186,7 +215,7 @@ std::string dumpSetup(AudioEngine& eng, const std::string& name, const VoiceName
         {"voices", vm.voiceCount()},
         {"routing", static_cast<int>(vm.routing())},
         {"bpm", eng.clock().bpm()},
-        {"mixer", {{"master", vm.mixer().masterDb()}, {"levels", levels}, {"pans", pans}}},
+        {"mixer", {{"master", vm.mixer().masterDb()}, {"levels", levels}, {"pans", pans}, {"mutes", mutes}, {"solos", solos}}},
         {"voice", voices},
     });
 }
@@ -374,6 +403,7 @@ void PresetStore::clear(AudioEngine& eng) {
     keepVoices(eng);
     applyDefaults(eng);
     eng.voices().setVoiceCount(1);
+    eng.voices().setRouting(Routing::Selected);
     slots_ = Slots{};
     setup_.clear();
     voicesReplaced(eng);
@@ -394,6 +424,39 @@ void PresetStore::spreadForChords(AudioEngine& eng, int voice) {
     voices.setVoiceCount(kMaxVoices);
     voices.setRouting(Routing::RoundRobin);
     voicesReplaced(eng);
+}
+
+void PresetStore::removeVoice(AudioEngine& eng, int voice) {
+    VoiceManager& vm = eng.voices();
+    FinalMixer& mix = vm.mixer();
+    const int last = vm.voiceCount() - 1;
+    if (last < 1 || voice < 0 || voice > last) return;
+    struct Track {
+        json voice, loop;
+        float level, pan;
+        bool muted, soloed;
+        Slot slot;
+    };
+    const auto take = [&](int i) {
+        return Track{dumpVoice(vm.voice(i)), dumpLoop(vm.voice(i).looper()), mix.voiceLevelDb(i), mix.voicePan(i),
+                     mix.muted(i), mix.soloed(i), slot(i)};
+    };
+    const auto put = [&](int i, const Track& t) {
+        loadVoice(vm.voice(i), t.voice);
+        loadLoop(vm.voice(i).looper(), t.loop);
+        mix.setVoiceLevelDb(i, t.level);
+        mix.setVoicePan(i, t.pan);
+        mix.setMuted(i, t.muted);
+        mix.setSoloed(i, t.soloed);
+        slot(i) = t.slot;
+    };
+    // The voices behind it move up. The removed one goes last, so adding a voice brings it back.
+    const Track removed = take(voice);
+    const int selected = vm.selectedIndex();
+    for (int i = voice; i < last; ++i) put(i, take(i + 1));
+    if (voice < last) put(last, removed);
+    vm.setVoiceCount(last);
+    vm.setSelected(selected > voice ? selected - 1 : selected);
 }
 
 void PresetStore::restoreVoices(AudioEngine& eng) {

@@ -56,6 +56,8 @@ UiPrefs parseUiPrefs(const std::string& jsonText) {
     p.windowWidth = readInt(j, "window_width", d.windowWidth);
     p.windowHeight = readInt(j, "window_height", d.windowHeight);
     p.showKeyboard = readBool(j, "show_keyboard", d.showKeyboard);
+    p.tallMixer = readBool(j, "tall_mixer", d.tallMixer);
+    p.showVoices = readBool(j, "show_voices", d.showVoices);
     p.showNotes = readBool(j, "show_notes", d.showNotes);
     p.showSound = readBool(j, "show_sound", d.showSound);
     p.showEffects = readBool(j, "show_effects", d.showEffects);
@@ -63,6 +65,9 @@ UiPrefs parseUiPrefs(const std::string& jsonText) {
     p.sampleRate = readInt(j, "sample_rate", d.sampleRate);
     p.bufferSize = readInt(j, "buffer_size", d.bufferSize);
     p.midiDevice = readText(j, "midi_device");
+    if (const auto it = j.find("controller_maps"); it != j.end() && it->is_object())
+        for (const auto& [device, map] : it->items())
+            if (map.is_string()) p.controllerMaps[device] = map.get<std::string>();
     return sanitizePrefs(std::move(p));
 }
 
@@ -74,13 +79,16 @@ std::string dumpUiPrefs(const UiPrefs& prefs) {
                     {"window_width", p.windowWidth},
                     {"window_height", p.windowHeight},
                     {"show_keyboard", p.showKeyboard},
+                    {"tall_mixer", p.tallMixer},
+                    {"show_voices", p.showVoices},
                     {"show_notes", p.showNotes},
                     {"show_sound", p.showSound},
                     {"show_effects", p.showEffects},
                     {"audio_device", p.audioDevice},
                     {"sample_rate", p.sampleRate},
                     {"buffer_size", p.bufferSize},
-                    {"midi_device", p.midiDevice}};
+                    {"midi_device", p.midiDevice},
+                    {"controller_maps", p.controllerMaps}};
     return j.dump(2, ' ', false, json::error_handler_t::replace);
 }
 

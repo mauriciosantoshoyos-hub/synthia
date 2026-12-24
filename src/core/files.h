@@ -28,5 +28,8 @@ std::filesystem::path userPresetDir();
 /// Looks at $SYNTH_PRESET_DIR, then ../share/synth/presets next to the program (how it is installed),
 /// then in a presets folder one or two levels up (running from a build folder).
 std::filesystem::path factoryPresetDir();
+/// @brief Controller maps: the user's own, and the ones that came with the program.
+std::filesystem::path userMapDir();
+std::filesystem::path factoryMapDir();
 
 }  // namespace synth

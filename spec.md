@@ -1,6 +1,6 @@
 # Synthia spec
 
-A multitimbral software synthesizer with 1–8 voices (2 by default), written in C++ for Linux (Guix, X11).
+A multitimbral software synthesizer with 1–8 voices (one to start with), written in C++ for Linux (Guix, X11).
 Each voice is a self-contained mono synth with its own settings, note sources and effects.
 The design reference is the "Synth UI" canvas and the "Simple synth routing" whiteboard.
 
@@ -20,14 +20,23 @@ The same words are used in this spec, the code and the panel.
 | **Step** | One position in the sequencer's pattern, or one tick of the arpeggiator. |
 | **Gate** | How long a step's note lasts, as a share of the step. 100% ties it to the next step. |
 | **Swing** | How late every second step comes, as a share of a step. 33% is a triplet feel. |
-| **Transport** | The shared play/stop state. Sequencers follow it. |
+| **Transport** | The shared play/stop state. Loops, sequencers and the click follow it. |
+| **Track** | A voice's row in the Voices section. |
+| **Loop** | Notes that a voice recorded and repeats. `Looper` in the code. |
+| **Click** | The metronome. |
+| **Controller** | A MIDI device with buttons, pads, knobs or faders. |
+| **Control** | One button, pad, knob or fader of a controller. |
+| **Target** | Something in Synthia that a control can work, with an id such as `voice1.mixer.level`. |
+| **Assignment** | One control paired with one target. |
+| **Map** | A file with a controller's controls, lights and assignments. |
+| **Mapping mode** | Clicks on the panel choose targets, and the next control that is used gets the target. |
 | **Trigger mode** | Retrigger restarts the envelope on every note. Legato slides between overlapping notes. |
 | **Tail** | What an echo or reverb still plays after its input went quiet. |
 | **Block** | The stretch of audio rendered in one go, 64 to 1024 samples. |
 | **Panel** | The program's window. |
 | **em** | The height of the panel's text. All sizes in the panel are multiples of it. |
 | **Preset** | The sound of one voice: its modules, effects, arpeggiator and sequencer pattern. |
-| **Setup** | All eight voices together, with the voice count, routing, tempo and final mixer. |
+| **Setup** | All eight voices together with their loops, the voice count, routing, tempo and final mixer. |
 | **Category** | The kind of sound a preset is: Bass, Leads, Keys, Plucks, Pads, Sequences, Drums, Effects or Other. |
 | **Factory preset** | A read-only preset or setup that comes with the program. The user's own are **user presets**. |
 
@@ -36,7 +45,7 @@ The same words are used in this spec, the code and the panel.
 ## 1. Goals
 
 - Play from a MIDI keyboard with low enough latency to feel responsive (target ≤ 10 ms buffer).
-- 1–8 independent voices (a setting, 2 by default), each with its own sound, routed by MIDI channel.
+- 1–8 independent voices (one to start with), each a track with its own sound and loop.
 - Voices render in parallel across CPU cores, so 8 voices with all effects run on a laptop (ThinkPad X1).
 - Every module from the design: oscillator, noise, mixer, three filters, amp, envelope, two LFOs, ten effects, arpeggiator, 32-step sequencer, presets, final mixer.
 - Plugin versions (VST3, CLAP, LV2) built from the same core, in Phase 8.
@@ -93,7 +102,7 @@ Arp / Sequencer ──► note + gate
 - **The GUI talks to the engine only through parameters and messages.** Every parameter is one lock-free shared value that any thread may read or write. Notes and Panic are messages in a queue. The GUI never touches playing state, so the same panel code can run in the standalone app and inside a DAW.
 - **A parameter's table is its only definition.** Range, default, steps and choice names live in `ParamInfo`, and the panel, presets and plugin parameters all come from it.
 - **Parameter IDs are stable** once released, because DAWs save automation and projects by ID.
-- **Threads:** audio (SDL callback, or the host's audio thread in a plugin), a pool of voice workers, MIDI, GUI (main thread). Only the audio thread and the voice workers touch DSP state.
+- **Threads:** audio (SDL callback, or the host's audio thread in a plugin), a pool of voice workers, MIDI, GUI (main thread). Only the audio thread and the voice workers touch DSP state. Controllers are handled on the MIDI thread, which sets parameters directly; what needs the panel (presets, adding a voice) waits for the GUI thread, and so do the lights. Those two share a lock that the audio thread never takes.
 - **Voice count is a setting (1–8).** Voices live in a fixed array of 8, preallocated at startup; changing the count only turns voices on or off, never allocates. Inactive and silent voices cost nothing.
 - **Parallel voice rendering.** Voices share nothing until the final mixer, so each block they render in parallel:
   - A pool of worker threads (up to cores − 1, at most 7) is created at startup, never during playback, and runs at real-time priority where the system allows (`SCHED_FIFO` for the `audio` group). Between blocks they sleep on an atomic, so an idle synth uses no CPU.
@@ -125,9 +134,11 @@ Ranges and defaults are decisions for v1; change them here if they don't sound r
 
 | Module | Parameters |
 |---|---|
-| MIDI input (shared) | Device: one, or all connected hardware (default). Ports of other programs are only heard when chosen, because some send notes that aren't meant as music, such as Lampboard's, which light a controller's buttons. Routing: by MIDI channel (default; channel N → voice N, and channels without a voice are ignored) round robin, or layered (every voice plays every note, so that sounds stack up). When a device disappears, its keys and pedal are let go; the other devices play on undisturbed. A change of routing lets go of all keys, because their note-offs would go elsewhere. |
-| Voice manager | Voice count 1–8 (default 2). Round robin prefers a silent voice, then one that is only releasing, then one that only the pedal holds, then takes the oldest note. Pitch bend, mod wheel and pedal then act on all voices. Voices that are switched off keep following the controllers, so they are in tune when they come back. |
+| MIDI input (shared) | Device: one, or all connected hardware (default). Ports of other programs are only heard when chosen, because some send notes that aren't meant as music, such as Lampboard's, which light a controller's buttons. Routing: the selected voice (default), by MIDI channel (channel N → voice N, and channels without a voice are ignored), round robin, or layered (every voice plays every note, so that sounds stack up). With the selected voice, a key that goes up always ends its note, even after another voice was selected. When a device disappears, its keys and pedal are let go; the other devices play on undisturbed. A change of routing lets go of all keys, because their note-offs would go elsewhere. |
+| Voice manager | Voice count 1–8 (the program starts with 1, the plugins with 2). Round robin prefers a silent voice, then one that is only releasing, then one that only the pedal holds, then takes the oldest note. Pitch bend, mod wheel and pedal then act on all voices. Voices that are switched off keep following the controllers, so they are in tune when they come back. |
 | Sequencer (per voice) | On/off; 32 steps; per step: on, note (0–127), velocity (1–127), gate (10–100% of a step); length 1–32 steps; rate 1/4, 1/8, 1/16, 1/32 (+ triplets); direction: forward, reverse, ping-pong, random; swing 0–75%; patterns saved per voice, and can be copied between voices |
+| Loop (per voice) | On/off, record; length 1, 2, 4 or 8 bars; notes move to the nearest 1/8, 1/16 (default) or 1/32, or stay as played. Holds 256 notes. Recording adds to what is there, round after round. A note joins the loop when its key goes up, and is first repeated on the next round. Recording takes the notes of keys, not those of the sequencer or the loop itself. It selects the voice, switches its loop on and starts the transport. Stopping the transport stops recording. The loop plays through the arpeggiator, like keys do. |
+| Click (shared) | On/off; a click on every beat while the transport runs, higher on the first of a bar. It isn't part of a setup. |
 | Arpeggiator (per voice) | On/off; pattern: up, down, up-down, random, as played; rate 1/4–1/32 (+ triplets); octaves 1–4; gate 10–100%; swing 0–75%; hold (latch) |
 | Clock (shared) | Tempo 40–240 BPM (standalone: internal, with play/stop; plugin: follows the host's tempo and transport). Sequencers and arps of all voices use it. Starting the transport goes back to step 1. The step a sequencer plays depends only on the place in the song, so sequencers that start at different times agree, and a plugin plays the right step wherever the host starts. Arpeggiators keep running on the beat while the transport is stopped, and a new chord starts from its first note. |
 
@@ -194,9 +205,9 @@ Bypassed effects cost no CPU. Delay and reverb tails keep ringing after the note
 | Module | Parameters |
 |---|---|
 | Voice output (display only) | Scope, spectrum and level meter of the selected voice, before the final mixer; no controls |
-| Final mixer | For each active voice: level −inf to +6 dB (default 0; −60 dB and below is silence) and pan L–R (equal power, −3 dB in the middle); master level −inf to +6 dB; a limiter on the master output that never lets the peak past 0.98 and leaves everything below it untouched (with a "limiting" light) |
+| Final mixer | For each active voice: level −inf to +6 dB (default 0; −60 dB and below is silence) and pan L–R (equal power, −3 dB in the middle); mute and solo (while any voice in use is soloed, only soloed voices are heard; mute wins over solo); master level −inf to +6 dB; a limiter on the master output that never lets the peak past 0.98 and leaves everything below it untouched (with a "limiting" light) |
 | Audio engine | Sample rate 44.1 or 48 kHz; buffer 64–1024 samples; shows latency (buffer ÷ rate); parallel rendering on or off; shows the share of the available time that rendering takes |
-| Presets | Each voice has its own preset, shown on its tab. Loading one changes only the selected voice: never another voice, the voice count, the mixer or the tempo. Adding or removing voices changes no sound, and a voice that was removed comes back as it was. The preset list shows categories on the left and their presets on the right, stays open while sounds are tried, and has a "Your own" group. Also previous/next, Save, Save as (with a name and a category), Rename, change of category, Delete, and Init. Anything a file leaves out gets its default, so no preset depends on the one before. Factory presets are read-only; saving under the same name makes a user preset that takes its place until it is deleted. Save lights up while the voice has unsaved changes. Loading another preset keeps them, and More… brings them back. |
+| Presets | Each voice has its own preset, shown on its track. Loading one changes only the selected voice: never another voice, the voice count, the mixer or the tempo. Any voice can be removed, and the ones after it move up. That changes no sound, and the voice comes back as it was when a voice is added again. Loops, mute and solo belong to the setup, not to the preset. The preset list shows categories on the left and their presets on the right, stays open while sounds are tried, and has a "Your own" group. Also previous/next, Save, Save as (with a name and a category), Rename, change of category, Delete, and Init. Anything a file leaves out gets its default, so no preset depends on the one before. Factory presets are read-only; saving under the same name makes a user preset that takes its place until it is deleted. Save lights up while the voice has unsaved changes. Loading another preset keeps them, and More… brings them back. |
 | Play chords | In More…: gives all eight voices the selected voice's sound and shares the notes of a keyboard among them, because a voice plays one note at a time. |
 | Setups | A menu of their own, because they replace all voices, the mixer and the tempo. Load, Save, Rename, Delete, and starting over with one empty voice. The voices from before can be brought back. Files from older versions with more than one voice are setups; those with one voice are presets. |
 
@@ -210,9 +221,54 @@ Bypassed effects cost no CPU. Delay and reverb tails keep ringing after the note
 - **Knobs:** drag up or right, Shift for fine steps, double-click to reset, right-click to type a value. The mouse wheel always scrolls the page and never changes a value.
 - **Sequencer steps:** click for on or off, drag up or down for the note, right-click to select without changing.
 - **The computer keyboard and the on-screen piano play the selected voice.** A key lets go even if it is released in a text field or another window.
-- **Remembered between launches:** text size, theme, window size, open sections, audio and MIDI device, sample rate and buffer.
-- **Play and Stop are on the sequencer card,** because they only drive the sequencers. Play switches the card's own sequencer on and starts those of all voices that are on; Stop stops them all. The tempo stays in the top bar, because arpeggiators and synced effects follow it too.
+- **Remembered between launches:** text size, theme, window size, open sections, mixer height, audio and MIDI device, each controller's map, sample rate and buffer.
+- **Voices come first,** in a section that folds. Each track has the number (click to select), preset, Save, More…, mute, solo, Rec, Loop, length, a picture of the loop and ×. Folded, the header still tells how many voices there are and which one is shown.
+- **The mixer stays at the bottom:** an upright fader with a meter, pan, mute and solo per voice. In a low or narrow window, or when *Tall mixer* is off, it is a row of sliders.
+- **Nothing sounds at the start.** The transport stands still until Play, unless a preset was named on the command line.
+- **Play in the top bar drives everything:** all loops, all sequencers that are on, and the click. **Play on the sequencer card** is for that sequencer: it switches it on and starts it at step 1, or joins what is playing already. Its Stop leaves other loops and sequencers playing.
+- **Mapping mode** outlines everything that can be assigned and marks what is. Nothing on the panel can be changed by accident meanwhile. A voice's sound controls are assigned for the selected voice unless *Voice N only* is chosen; those on tracks and in the mixer are for their own voice.
 - **Problems are shown in the top bar** in plain words: no sound card, a preset that can't be saved, and so on.
+
+### Controller maps
+
+A map says what a controller has and what each control does. It is a JSON file, so that people can edit and share it. Device facts are only in these files, never in the code.
+
+- **Which map:** by default, the one with a `ports` entry that is part of the device's port name. The user can choose another one per device, or none. A device without a map gets one when something is first assigned.
+- **Files:** `maps/` in the source, installed to `share/synth/maps`, holds the factory maps. The user's are in `~/.local/share/synth/maps`. A change to a factory map is saved there under the same name and takes its place; throwing it away brings the factory map back.
+- **Pickup:** a fader or knob does nothing until it reaches or passes the value on the screen. The top bar then says which way to move it.
+- **Buttons** switch a switch, step through choices, start an action, or put a value back to its default. Faders and knobs move values and choices.
+- **Notes:** a controller whose map says `"plays_notes": false` never plays notes. One that does keeps playing all keys that aren't assigned.
+- **Lights** show the state of their target, and only changes are sent, at most 16 per frame. All go out when the program ends, and all are sent again when the device is plugged back in.
+
+```json
+{
+ "name": "My controller",
+ "ports": ["Part of the port's name"],
+ "start": ["F0 47 7F 4F 62 00 01 00 F7"],
+ "plays_notes": false,
+ "pickup": true,
+ "colors": {"red": 5, "white": 3},
+ "lights": {"pad": {
+  "dark": {"channel": 1, "value": 0}, "off": {"channel": 2, "value": "color"},
+  "on": {"channel": 7, "value": "color"}, "active": {"channel": 7, "value": "color"}}},
+ "map": {"Fader 1": "voice1.mixer.level", "Pad 1-1": {"target": "voice1.select", "color": "white"}},
+ "controls": [{"name": "Fader 1", "control": 48}, {"name": "Pad 1-1", "note": 56, "light": "pad"}]
+}
+```
+
+`start` holds SysEx messages to send when the device is connected. `lights` says which message shows each state: `dark` (it can do nothing now), `off`, `on` and `active` (such as the step that plays, always white). `"color"` sends the assignment's color, or one that suits the target. A control has a `note` or a `control` number, a `channel` if it isn't 1, and a kind of `light` if it has one. `start`, `colors`, `lights` and `light` may be left out.
+
+**Targets.** `voice1` to `voice8`, or `selected` for the selected voice:
+
+| Id | What |
+|---|---|
+| `voice1.mixer.level`, `.pan`, `.mute`, `.solo` | The mixer |
+| `voice1.loop.record`, `.on`, `.clear`, `.bars`, `.quantize` | The loop |
+| `voice1.preset.next`, `.previous` | Presets |
+| `voice1.steps.1` to `.32` | Sequencer steps |
+| `voice1.select` | Select it (not with `selected`) |
+| `voice1.<group>.<parameter>` | Any parameter, with the names used in preset files, such as `selected.filters.lp.cutoff` |
+| `master.level`, `transport.play`, `transport.tempo`, `transport.click`, `transport.panic`, `voices.add`, `voices.remove` | For all voices |
 
 ---
 
@@ -227,6 +283,7 @@ synthia/
   data/             # synth.desktop, icon
   docs/             # screenshot
   presets/          # factory presets, one voice each; setups/ holds the factory setups
+  maps/             # factory maps for controllers
   src/
     core/       parameters and their text, shared values, smoothing, files
     engine/     audio engine, worker pool, final mixer, ring buffer, WAV files
@@ -234,11 +291,12 @@ synthia/
     modules/    oscillator, noise, mixer, filters, amp, envelope, LFO
     fx/         effect base, delay line, distortion + bitcrusher, compressor + EQ,
                 chorus + flanger + phaser + tremolo, delay + reverb
-    notes/      held notes, arpeggiator, sequencer, clock, step rates
-    midi/       ALSA input
+    notes/      held notes, arpeggiator, sequencer, loop, clock, step rates
+    control/    controller maps, targets, and the mapper between them
+    midi/       ALSA input, and output for lights
     presets/    preset files and the preset store
     gui/        layout, theme, analysis and prefs (no window needed, so they are tested);
-                widgets, cards and app (drawing)
+                widgets, cards, tracks, mapping bar and app (drawing)
     standalone/ main, audio output, display scale, synth-render
     plugin/     DPF front end, host parameters
   third_party/  doctest, imgui, inter (license), nlohmann

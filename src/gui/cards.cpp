@@ -44,10 +44,11 @@ void arpeggiatorCard(const Style& s, ImVec2 origin, const Box& box, Arpeggiator&
     const bool hold = arp.flag(Arpeggiator::PHold);
     if (button(s, "Hold", hold)) arp.setParam(Arpeggiator::PHold, hold ? 0.f : 1.f);
     hint("Keep playing the last chord after you let go of the keys.");
+    mappable(s, arp, Arpeggiator::PHold);
     endCard();
 }
 
-void stepButton(const Style& s, PanelState& state, Sequencer& seq, int i, ImVec2 size) {
+void stepButton(const Style& s, PanelState& state, Sequencer& seq, int voice, int i, ImVec2 size) {
     const Theme& t = s.theme;
     SeqStep step = seq.step(i);
     const ImVec2 p = ImGui::GetCursorScreenPos();
@@ -96,6 +97,7 @@ void stepButton(const Style& s, PanelState& state, Sequencer& seq, int i, ImVec2
     }
     if (seq.position() == i) dl->AddRect(p, q, packColor(t.text), round, 0, std::max(2.f, 0.16f * s.px));
     else if (state.editStep == i) dl->AddRect(p, q, packColor(t.modulation), round, 0, std::max(1.5f, 0.12f * s.px));
+    mappable(s, "voice" + std::to_string(voice + 1) + ".steps." + std::to_string(i + 1), p, q);
     ImGui::PopID();
 }
 
@@ -135,29 +137,35 @@ void stepEditor(const Style& s, PanelState& state, Sequencer& seq) {
     ImGui::PopID();
 }
 
-/// Play or stop, for the sequencers of all voices.
-void playButton(const Style& s, AudioEngine& engine, Sequencer& seq) {
+/// Report whether anything but one voice's sequencer follows the transport now.
+bool othersRun(AudioEngine& engine, int voice) {
+    for (int v = 0; v < engine.voices().voiceCount(); ++v) {
+        Voice& other = engine.voices().voice(v);
+        if (other.looper().on() || (v != voice && other.seq().on())) return true;
+    }
+    return false;
+}
+
+/// Play or stop one sequencer. What the other voices play goes on.
+void playButton(const Style& s, AudioEngine& engine, Sequencer& seq, int voice) {
     Clock& clock = engine.clock();
     // The transport may run while this sequencer is off. Then nothing plays here, so the button says Play.
     const bool playing = clock.playing() && seq.on();
     if (button(s, playing ? "■ Stop##play" : "▶ Play##play", playing, s.size(5.2f, em::kRow))) {
-        // Join the other sequencers where they are, or else begin at step 1.
-        bool othersPlay = false;
-        for (int v = 0; v < engine.voices().voiceCount(); ++v) othersPlay |= engine.voices().voice(v).seq().on();
-        seq.setParam(Sequencer::POn, 1.f);
-        if (playing) clock.setPlaying(false);
-        else if (othersPlay) clock.setPlaying(true);
-        else clock.restart();
+        const bool others = othersRun(engine, voice);
+        seq.setParam(Sequencer::POn, playing && others ? 0.f : 1.f);
+        if (playing && !others) clock.setPlaying(false);
+        if (!playing && others) clock.setPlaying(true);  // join the others where they are
+        if (!playing && !others) clock.restart();        // or begin at step 1
     }
-    hint(playing ? "Stop the sequencers of all voices (space bar)."
-                 : "Play this sequencer, together with those of the other voices that are on (space bar starts and stops them).");
+    hint(playing ? "Stop this sequencer. Other voices play on." : "Play this sequencer.");
 }
 
 void sequencerCard(const Style& s, PanelState& state, ImVec2 origin, const Box& box, int columns, Sequencer& seq,
-                   AudioEngine& engine) {
+                   AudioEngine& engine, int voice) {
     beginCard(s, "seq", origin, box, CardKind::Note, "Sequencer", seq.on());
     ImGui::SameLine(0, 0.8f * s.px);
-    playButton(s, engine, seq);
+    playButton(s, engine, seq, voice);
     powerSwitch(s, seq);
 
     const ParamInfo& length = seq.paramInfo(Sequencer::PLength);
@@ -192,7 +200,7 @@ void sequencerCard(const Style& s, PanelState& state, ImVec2 origin, const Box& 
     for (int i = 0; i < seq.length(); ++i) {
         ImGui::SetCursorScreenPos(ImVec2(grid.x + static_cast<float>(i % columns) * (w + gap),
                                          grid.y + static_cast<float>(i / columns) * (h + gap)));
-        stepButton(s, state, seq, i, ImVec2(w, h));
+        stepButton(s, state, seq, voice, i, ImVec2(w, h));
     }
     ImGui::SetCursorScreenPos(grid);
     ImGui::Dummy(ImVec2(1, static_cast<float>(rows) * (h + gap) - gap));
@@ -588,11 +596,11 @@ constexpr std::array<EffectShape, kFxCount> kEffectShapes{{{18.5f, 3, true},
 
 }  // namespace
 
-void drawNotes(const Style& s, PanelState& state, AudioEngine& engine, Voice& v) {
+void drawNotes(const Style& s, PanelState& state, AudioEngine& engine, Voice& v, int voice) {
     const NotesLayout l = notesLayout(ImGui::GetContentRegionAvail().x, s.px, v.seq().length());
     const ImVec2 origin = ImGui::GetCursorScreenPos();
     arpeggiatorCard(s, origin, l.arpeggiator, v.arp());
-    sequencerCard(s, state, origin, l.sequencer, l.stepColumns, v.seq(), engine);
+    sequencerCard(s, state, origin, l.sequencer, l.stepColumns, v.seq(), engine, voice);
     ImGui::SetCursorScreenPos(origin);
     ImGui::Dummy(ImVec2(1, l.height));
 }

@@ -86,7 +86,7 @@
        (let ((built (stat:mtime (stat bin))))
          (every (lambda (name)
                   (<= (newest-change (string-append root "/" name)) built))
-                '("CMakeLists.txt" "guix.scm" "src" "third_party" "presets" "data" "tests")))))
+                '("CMakeLists.txt" "guix.scm" "src" "third_party" "presets" "maps" "data" "tests")))))
 
 (define (delete-tree path)
   (when (file-exists? path)

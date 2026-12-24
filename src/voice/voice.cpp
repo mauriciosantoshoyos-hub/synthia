@@ -68,6 +68,9 @@ void Voice::reset() {
     seqTrack_.random = seed_;
     arpTrack_.random = nextRandom(seed_);
     expectedBeat_ = kTied;
+    loopHeldCount_ = recordedCount_ = 0;
+    looping_ = recording_ = false;
+    looper_.setPosition(-1.f);
     seqRunning_ = false;
     seq_.setPosition(-1);
     arpWasOn_ = arp_.on();
@@ -80,6 +83,8 @@ void Voice::reset() {
 }
 
 void Voice::silence() {
+    finishAllRecording();
+    loopHeldCount_ = 0;
     held_ = HeldNotes{};
     pedalDown_ = false;
     seqTrack_.note = arpTrack_.note = -1;
@@ -157,6 +162,7 @@ void Voice::setHeld(const HeldNotes& now) {
 }
 
 void Voice::handleMidi(const MidiEvent& ev) {
+    if (recording_) record(ev);
     if (ev.isNoteOn()) {
         keyDown(ev.data1, ev.data2);
     } else if (ev.isNoteOff()) {
@@ -202,7 +208,8 @@ void Voice::stopSequencer() {
 
 /// Keep the step tracks on the beat grid. While the song simply goes on, each track counts on by itself:
 /// hosts round the position they report, and starting over from it could play a step twice or skip one.
-void Voice::followBeat(const Context& ctx, int frames) {
+/// Returns whether the song jumped to another place.
+bool Voice::followBeat(const Context& ctx, int frames) {
     constexpr double kRounding = 0.01;  // quarter notes; 5 ms at 120 BPM
     const bool jumped = ctx.restarted || !(std::fabs(ctx.beatStart - expectedBeat_) <= kRounding);
     expectedBeat_ = ctx.beatStart + ctx.beatsPerSample * frames;
@@ -217,6 +224,7 @@ void Voice::followBeat(const Context& ctx, int frames) {
     };
     follow(seqTrack_, seqRunning_, kStepRateBeats[seq_.choice(Sequencer::PRate)], static_cast<double>(seq_.param(Sequencer::PSwing)));
     follow(arpTrack_, arpWasOn_, kStepRateBeats[arp_.choice(Arpeggiator::PRate)], static_cast<double>(arp_.param(Arpeggiator::PSwing)));
+    return jumped;
 }
 
 /// Play one sequencer step. The sequencer "holds" its note like a second pair of hands.
@@ -239,6 +247,101 @@ void Voice::stepSequencer() {
     if (previous >= 0 && !(s.on && previous == s.note)) setHeld(withoutReasons(held_, kHeldBySequencer, previous));
 }
 
+// --- The loop ----------------------------------------------------------------------------------
+
+/// Start, stop or move the loop as its switches and the transport ask.
+void Voice::followLoop(const Context& ctx, bool jumped) {
+    nowBeat_ = ctx.beatStart;
+    const bool record = ctx.playing && looper_.recording();
+    if (recording_ && (!record || jumped || loopBeats_ != looper_.beats())) finishAllRecording();
+    recording_ = record;
+
+    const bool loop = ctx.playing && looper_.on();
+    if (looping_ && (!loop || jumped || loopBeats_ != looper_.beats())) stopLoop();
+    loopBeats_ = looper_.beats();
+    if (loop && !looping_) loopDone_ = ctx.beatStart - 1.0e-9;  // a note right here still plays
+    if ((loop && !looping_) || loopGeneration_ != looper_.generation()) {
+        loopGeneration_ = looper_.generation();
+        notBefore_.fill(-kTied);
+    }
+    looping_ = loop;
+    looper_.setPosition(loop ? static_cast<float>(ctx.beatStart / loopBeats_ - std::floor(ctx.beatStart / loopBeats_)) : -1.f);
+}
+
+/// Return when the next note of the loop starts, or infinity if it is empty.
+double Voice::nextLoopBeat() const {
+    double next = kTied;
+    const int notes = looping_ ? looper_.size() : 0;
+    for (int i = 0; i < notes; ++i) {
+        const double start = static_cast<double>(looper_.note(i).start) / kLoopTicks;
+        if (start >= loopBeats_) continue;  // recorded when the loop was longer
+        next = std::min(next, nextLoopStart(start, loopBeats_, std::max(loopDone_, notBefore_[static_cast<std::size_t>(i)])));
+    }
+    return next;
+}
+
+/// Play every loop note that starts at `beat`. Like the sequencer, the loop "holds" its notes like another
+/// pair of hands, so they feed the arpeggiator too.
+void Voice::stepLoop(double beat) {
+    for (int i = 0; i < looper_.size(); ++i) {
+        const LoopNote n = looper_.note(i);
+        const double start = static_cast<double>(n.start) / kLoopTicks;
+        if (start >= loopBeats_) continue;
+        if (nextLoopStart(start, loopBeats_, std::max(loopDone_, notBefore_[static_cast<std::size_t>(i)])) > beat) continue;
+        if (loopHeldCount_ == static_cast<int>(loopHeld_.size())) break;
+        for (int k = loopHeldCount_ - 1; k >= 0; --k)  // the same note again: the earlier one ends here
+            if (loopHeld_[static_cast<std::size_t>(k)].note == n.note)
+                loopHeld_[static_cast<std::size_t>(k)] = loopHeld_[static_cast<std::size_t>(--loopHeldCount_)];
+        loopHeld_[static_cast<std::size_t>(loopHeldCount_++)] = {n.note, beat + static_cast<double>(n.length) / kLoopTicks};
+        held_ = withNote(held_, n.note, n.velocity, kHeldByLoop);
+        if (!arp_.on()) startNote(n.note, n.velocity, sounding_ >= 0);
+    }
+    loopDone_ = beat;
+}
+
+void Voice::stopLoop() {
+    looping_ = false;
+    loopHeldCount_ = 0;
+    setHeld(withoutReasons(held_, kHeldByLoop));
+}
+
+/// Take a key into the recording. It joins the loop when it is let go, because only then its length is known.
+void Voice::record(const MidiEvent& ev) {
+    const auto at = [&](int i) -> Recorded& { return recorded_[static_cast<std::size_t>(i)]; };
+    if (ev.isNoteOn()) {
+        for (int i = recordedCount_ - 1; i >= 0; --i)
+            if (at(i).note == ev.data1) finishRecording(i);
+        if (recordedCount_ == static_cast<int>(recorded_.size())) finishRecording(0);
+        at(recordedCount_++) = {ev.data1, ev.data2, nowBeat_, false};
+    } else if (ev.isNoteOff()) {
+        for (int i = recordedCount_ - 1; i >= 0; --i) {
+            if (at(i).note != ev.data1) continue;
+            if (pedalDown_) at(i).pedal = true;
+            else finishRecording(i);
+        }
+    } else if (ev.isControl(64) && ev.data2 < 64) {
+        for (int i = recordedCount_ - 1; i >= 0; --i)
+            if (at(i).pedal) finishRecording(i);
+    }
+}
+
+void Voice::finishRecording(int index) {
+    const Recorded key = recorded_[static_cast<std::size_t>(index)];
+    recorded_[static_cast<std::size_t>(index)] = recorded_[static_cast<std::size_t>(--recordedCount_)];
+    if (loopBeats_ <= 0.0) return;
+    const double start = quantized(key.beat, looper_.grid());
+    const double length = std::clamp(nowBeat_ - key.beat, 1.0 / 16.0, loopBeats_ - 1.0 / 16.0);
+    const double place = start - std::floor(start / loopBeats_) * loopBeats_;
+    const int ticks = static_cast<int>(std::lround(place * kLoopTicks)) % static_cast<int>(loopBeats_ * kLoopTicks);
+    const int i = looper_.add({ticks, static_cast<int>(std::lround(length * kLoopTicks)), key.note, key.velocity});
+    // It was just heard live. Snapping may have moved it a little ahead, but it is not to sound again now.
+    if (i >= 0) notBefore_[static_cast<std::size_t>(i)] = start + 0.5 * loopBeats_;
+}
+
+void Voice::finishAllRecording() {
+    while (recordedCount_ > 0) finishRecording(recordedCount_ - 1);
+}
+
 void Voice::stepArpeggiator(double beat) {
     arpTrack_.random = nextRandom(arpTrack_.random);
     const HeldNote n = arpNote(held_, arp_.pattern(), arp_.choice(Arpeggiator::POctaves), arpTrack_.count++,
@@ -257,7 +360,7 @@ void Voice::process(float* left, float* right, int frames, const Context& ctx, c
 
     if (seqRunning_ && (!ctx.playing || !seq_.on() || ctx.restarted)) stopSequencer();
     seqRunning_ = ctx.playing && seq_.on();
-    followBeat(ctx, frames);
+    followLoop(ctx, followBeat(ctx, frames));
     const auto nextBeat = [](const StepTrack& t) { return gridBeat(t.next, t.length, t.swing); };
 
     int pos = 0, ev = 0;
@@ -273,7 +376,15 @@ void Voice::process(float* left, float* right, int frames, const Context& ctx, c
             arpTrack_.note = -1;
             stopNote();
         }
+        nowBeat_ = ctx.beatStart + ctx.beatsPerSample * pos;
+        for (int i = loopHeldCount_ - 1; i >= 0; --i) {
+            const LoopHeld h = loopHeld_[static_cast<std::size_t>(i)];
+            if (!due(h.offBeat)) continue;
+            loopHeld_[static_cast<std::size_t>(i)] = loopHeld_[static_cast<std::size_t>(--loopHeldCount_)];
+            setHeld(withoutReasons(held_, kHeldByLoop, h.note));
+        }
         while (ev < eventCount && events[ev].sampleOffset <= pos) handleMidi(events[ev++]);
+        for (double beat = nextLoopBeat(); looping_ && due(beat); beat = nextLoopBeat()) stepLoop(beat);
         while (seqRunning_ && due(nextBeat(seqTrack_))) stepSequencer();
         while (arpWasOn_ && due(nextBeat(arpTrack_))) {
             const double beat = nextBeat(arpTrack_);
@@ -288,6 +399,8 @@ void Voice::process(float* left, float* right, int frames, const Context& ctx, c
         if (ev < eventCount) stopAt(events[ev].sampleOffset);
         if (seqTrack_.note >= 0) stopAt(offsetOf(seqTrack_.offBeat, ctx, frames));
         if (arpTrack_.note >= 0) stopAt(offsetOf(arpTrack_.offBeat, ctx, frames));
+        for (int i = 0; i < loopHeldCount_; ++i) stopAt(offsetOf(loopHeld_[static_cast<std::size_t>(i)].offBeat, ctx, frames));
+        if (looping_) stopAt(offsetOf(nextLoopBeat(), ctx, frames));
         if (seqRunning_) stopAt(offsetOf(nextBeat(seqTrack_), ctx, frames));
         if (arpWasOn_) stopAt(offsetOf(nextBeat(arpTrack_), ctx, frames));
 

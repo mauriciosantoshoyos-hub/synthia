@@ -7,7 +7,7 @@
 namespace synth {
 
 /// Reasons a note counts as held. A note stays in the set until every reason is gone.
-enum HeldBy : uint8_t { kHeldByKey = 1, kHeldByPedal = 2, kHeldByLatch = 4, kHeldBySequencer = 8 };
+enum HeldBy : uint8_t { kHeldByKey = 1, kHeldByPedal = 2, kHeldByLatch = 4, kHeldBySequencer = 8, kHeldByLoop = 16 };
 
 struct HeldNote {
     uint8_t note = 0;

@@ -21,8 +21,9 @@ constexpr Theme kDark{
     rgb(0x2B3038), rgb(0x3B424D),
     rgb(0x3A4048), rgb(0x565E69),
     rgb(0x0B0D10), rgb(0x2C323A),
-    rgb(0xF2A33A), rgb(0x7FD491),
+    rgb(0xF2A33A), rgb(0x7FD491), rgb(0x0C1F11),
     rgb(0x7A2630), rgb(0xFFE9EA),
+    rgb(0xF0626A), rgb(0x240507),
     {
         {rgb(0x2A2119), rgb(0x5B4630), rgb(0xF3BC85)},   // sources
         {rgb(0x272519), rgb(0x524D33), rgb(0xE8DDA9)},   // levels
@@ -42,8 +43,9 @@ constexpr Theme kLight{
     rgb(0xE2DAC3), rgb(0xD3CAB0),
     rgb(0xFFFDF6), rgb(0xB9B097),
     rgb(0xFFFCF2), rgb(0xDDD5BE),
-    rgb(0xB4470C), rgb(0x24702F),
+    rgb(0xB4470C), rgb(0x24702F), rgb(0xFFFFFF),
     rgb(0xA8232B), rgb(0xFFFFFF),
+    rgb(0xC0232C), rgb(0xFFFFFF),
     {
         {rgb(0xF8E6CC), rgb(0xD9B98C), rgb(0x7A3E05)},
         {rgb(0xF3ECC9), rgb(0xCFC28A), rgb(0x5C4D00)},

@@ -115,7 +115,7 @@ TEST_CASE("the output never passes full scale, and quiet sound passes untouched"
     const auto in = sine(440.f, 256, 0.9f);
     const float* ch[1] = {in.data()};
     std::vector<float> out(512);
-    m.mix(out.data(), ch, ch, 256, 1);
+    m.mix(out.data(), ch, ch, 256, 1, 1);
     for (std::size_t i = 0; i < 256; ++i) CHECK(out[i * 2] == doctest::Approx(in[i] * 0.70711f).epsilon(0.001));
     CHECK_FALSE(m.limiting());
 }

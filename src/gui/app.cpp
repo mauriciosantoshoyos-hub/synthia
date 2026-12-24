@@ -3,6 +3,9 @@
 
 #include "core/param_text.h"
 #include "gui/cards.h"
+#include "gui/mapping_bar.h"
+#include "gui/preset_menus.h"
+#include "gui/tracks.h"
 #include "gui/widgets.h"
 #include "imgui_internal.h"  // ClosePopupToLevel: ImGui has no public way to close a menu from outside it
 
@@ -15,29 +18,6 @@ namespace {
 
 using ui::Style;
 constexpr std::size_t kScopeLength = 4096;
-
-void say(PanelState& state, std::string text, double seconds = 5.0) {
-    state.message = std::move(text);
-    state.messageUntil = ImGui::GetTime() + seconds;
-}
-
-/// Tell the user about a preset action: the reason if it failed, otherwise `success`.
-bool report(PanelState& state, PresetResult r, const std::string& success = {}) {
-    if (r != PresetResult::Ok) say(state, presetMessage(r), 8.0);
-    else if (!success.empty()) say(state, success);
-    return r == PresetResult::Ok;
-}
-
-/// Load a preset into the selected voice through `load`. Nothing is lost if the old sound had unsaved changes.
-template <typename Fn>
-void changePreset(PanelState& state, AudioEngine& engine, PresetStore& presets, Fn load) {
-    const int voice = engine.voices().selectedIndex();
-    const std::string before = presets.current(voice);
-    const bool edited = presets.edited(engine, voice);
-    const bool ok = report(state, load(voice));
-    if (ok && edited) say(state, "Your changes to “" + before + "” weren't saved. “More…” brings them back.", 10.0);
-    state.editedCheck = 0.0;
-}
 
 // --- Playing from the computer keyboard and the mouse -----------------------------------------
 
@@ -95,6 +75,8 @@ void playFromKeyboard(PanelState& state, AudioEngine& engine) {
     if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
         // An open menu is what Escape is about; it takes another one to silence the synth.
         if (ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup)) ImGui::ClosePopupToLevel(0, false);
+        else if (!state.mapTarget.empty()) state.mapTarget.clear();
+        else if (state.mapping) state.mapping = false;
         else engine.panic();
     }
 }
@@ -175,288 +157,22 @@ void drawPiano(const Style& s, PanelState& state, AudioEngine& engine) {
 
 // --- Top bar -----------------------------------------------------------------------------------
 
-/// A text field bound to a std::string.
-bool nameField(const Style& s, const char* id, std::string& text) {
-    std::array<char, 101> buf{};
-    text.copy(buf.data(), buf.size() - 1);
-    ImGui::SetNextItemWidth(16 * s.px);
-    const bool enter = ImGui::InputText(id, buf.data(), buf.size(), ImGuiInputTextFlags_EnterReturnsTrue);
-    text = buf.data();
-    return enter;
-}
-
-/// What the preset list can show besides one category.
-constexpr int kBrowseAll = -1;
-constexpr int kBrowseOwn = -2;
-
-/// A line of a list, with its text in the middle and a note at the right end. Clicking doesn't close the menu.
-bool listRow(const Style& s, const std::string& name, bool selected, const std::string& note) {
-    const float height = 1.5f * s.px, inset = 0.4f * s.px;
-    const ImVec2 at = ImGui::GetCursorScreenPos();
-    const float width = ImGui::GetContentRegionAvail().x - 2 * inset;
-    ImGui::PushID(name.c_str());
-    const bool hit = ImGui::Selectable("##row", selected, ImGuiSelectableFlags_NoAutoClosePopups, ImVec2(0, height));
-    ImGui::PopID();
-    ui::textAt(s.small, ImVec2(at.x + inset, at.y + (height - s.small->FontSize) * 0.5f), width, 1.f, packColor(s.theme.muted), note);
-    const float noteW = note.empty() ? 0.f : 3.f * s.px;
-    ui::textAt(ImGui::GetFont(), ImVec2(at.x + inset, at.y + (height - ImGui::GetFontSize()) * 0.5f), width - noteW, 0.f,
-               packColor(s.theme.text), name);
-    return hit;
-}
-
-bool shownIn(const PresetEntry& e, int browse) {
-    if (browse == kBrowseAll) return true;
-    return browse == kBrowseOwn ? e.own : e.category == browse && e.name != "Init";
-}
-
-/// The list of presets: categories on the left, their presets on the right. It stays open after a click, so
-/// that sounds can be tried one after the other. Returns the picked name, or an empty one.
-std::string presetBrowser(const Style& s, PanelState& state, const PresetStore& presets, int voice) {
-    const std::vector<PresetEntry>& all = presets.sounds();
-    const PresetEntry& current = all[static_cast<std::size_t>(presets.index(voice))];
-    std::string picked;
-    ImGui::SetNextItemWidth(13 * s.px);
-    const float listW = 14.5f * s.px, sideW = 9.5f * s.px;
-    const float room = ImGui::GetMainViewport()->Size.y * 0.7f;
-    ImGui::SetNextWindowSizeConstraints(ImVec2(0, 0), ImVec2(FLT_MAX, FLT_MAX));  // the lists inside set the size
-    if (!ImGui::BeginCombo("##preset", presets.current(voice).c_str())) {
-        ui::hint("The sound of voice " + std::to_string(voice + 1) + ". Choosing another one leaves the other voices alone.");
-        return picked;
-    }
-    int& browse = state.browseCategory;
-    const auto count = [&](int which) {
-        return static_cast<int>(std::count_if(all.begin(), all.end(), [&](const PresetEntry& e) { return shownIn(e, which); }));
-    };
-    const bool opening = ImGui::IsWindowAppearing();
-    if (opening && !shownIn(current, browse)) browse = current.name == "Init" ? kBrowseAll : current.category;
-    if (count(browse) == 0) browse = kBrowseAll;
-    const float height = std::min(room, 12.f * (1.5f * s.px + ImGui::GetStyle().ItemSpacing.y));
-
-    ImGui::BeginChild("categories", ImVec2(sideW, height));
-    const auto category = [&](const char* name, int which) {
-        const int n = count(which);
-        if (n == 0) return;
-        if (listRow(s, name, browse == which, std::to_string(n))) browse = which;
-    };
-    category("All", kBrowseAll);
-    for (int i = 0; i < static_cast<int>(kPresetCategories.size()); ++i) category(kPresetCategories[static_cast<std::size_t>(i)], i);
-    category("Your own", kBrowseOwn);
-    ImGui::EndChild();
-
-    ImGui::SameLine();
-    // A list of its own per category, so that each one opens at its top.
-    ImGui::PushID(browse);
-    ImGui::BeginChild("presets", ImVec2(listW, height), ImGuiChildFlags_None);
-    int heading = -1;
-    for (const PresetEntry& e : all) {
-        if (!shownIn(e, browse)) continue;
-        if (browse < 0 && e.name != "Init" && e.category != heading) {
-            heading = e.category;
-            ImGui::PushFont(s.bold);
-            ImGui::TextDisabled("%s", kPresetCategories[static_cast<std::size_t>(heading)]);
-            ImGui::PopFont();
-        }
-        const bool isCurrent = e.name == presets.current(voice);
-        if (listRow(s, e.name, isCurrent, e.own && browse != kBrowseOwn ? "yours" : "")) picked = e.name;
-        if (isCurrent && opening) ImGui::SetScrollHereY(0.4f);
-    }
-    ImGui::EndChild();
-    ImGui::PopID();
-    ImGui::EndCombo();
-    return picked;
-}
-
-/// A drop-down list of the categories. Returns true when `category` changed.
-bool categoryMenu(const Style& s, int& category) {
-    static const std::vector<std::string> names(kPresetCategories.begin(), kPresetCategories.end());
-    const int picked = ui::pick("##category", names, category, 16 * s.px);
-    if (picked < 0 || picked == category) return false;
-    category = picked;
-    return true;
-}
-
-void savePopup(const Style& s, PanelState& state, AudioEngine& engine, PresetStore& presets) {
-    if (!ImGui::BeginPopup("Save as")) return;
-    const int voice = engine.voices().selectedIndex();
-    ImGui::Text("Save the sound of voice %d as", voice + 1);
-    if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
-    const bool enter = nameField(s, "##name", state.nameBuffer);
-    const bool taken = presets.isOwn(PresetKind::Sound, state.nameBuffer);
-    const bool valid = validPresetName(state.nameBuffer);
-    if (taken) ImGui::TextDisabled("You already have a preset with that name.");
-    ImGui::TextUnformatted("Category");
-    categoryMenu(s, state.saveCategory);
-    ImGui::BeginDisabled(!valid);
-    if (ui::button(s, taken ? "Replace it" : "Save", true) || (enter && valid && !taken)) {
-        if (report(state, presets.save(engine, voice, state.nameBuffer, taken, state.saveCategory),
-                   "Saved “" + state.nameBuffer + "”."))
-            ImGui::CloseCurrentPopup();
-        state.editedCheck = 0.0;
-    }
-    ImGui::EndDisabled();
-    ImGui::SameLine();
-    if (ui::button(s, "Cancel")) ImGui::CloseCurrentPopup();
-    ImGui::EndPopup();
-}
-
-/// Rename and delete, for a preset or a setup that belongs to the user.
-void ownFileActions(const Style& s, PanelState& state, PresetStore& presets, PresetKind kind, const std::string& name) {
-    ImGui::TextUnformatted("Rename");
-    const bool enter = nameField(s, "##rename", state.nameBuffer);
-    ImGui::SameLine();
-    if (ui::button(s, "Rename") || enter) {
-        if (report(state, presets.rename(kind, name, state.nameBuffer), "Renamed.")) ImGui::CloseCurrentPopup();
-    }
-    if (ImGui::BeginMenu(("Delete “" + name + "”").c_str())) {
-        if (ImGui::MenuItem("Yes, delete it")) report(state, presets.remove(kind, name), "Deleted “" + name + "”.");
-        ImGui::EndMenu();
-    }
-}
-
-void managePopup(const Style& s, PanelState& state, AudioEngine& engine, PresetStore& presets) {
-    if (!ImGui::BeginPopup("Manage")) return;
-    const int voice = engine.voices().selectedIndex();
-    const std::string current = presets.current(voice);
-    if (ImGui::MenuItem("Start this voice from scratch (Init)"))
-        changePreset(state, engine, presets, [&](int v) { return presets.load(engine, v, "Init"); });
-    if (!presets.recoverable(voice).empty() &&
-        ImGui::MenuItem(("Bring back your changes to “" + presets.recoverable(voice) + "”").c_str())) {
-        presets.recover(engine, voice);
-        state.editedCheck = 0.0;
-    }
-    if (ImGui::MenuItem("Play chords with this sound (uses all 8 voices)")) {
-        presets.spreadForChords(engine, voice);
-        say(state, "All voices share the keyboard now. “Setups…” brings your other voices back.", 10.0);
-    }
-    ui::hint("A voice plays one note at a time. This gives every voice the same sound and shares a keyboard's notes among them.");
-    ImGui::Separator();
-    if (presets.isOwn(PresetKind::Sound, current)) {
-        ImGui::TextUnformatted("Category");
-        int category = presets.sounds()[static_cast<std::size_t>(presets.index(voice))].category;
-        if (categoryMenu(s, category))
-            report(state, presets.setCategory(current, category),
-                   "Moved to " + std::string(kPresetCategories[static_cast<std::size_t>(category)]) + ".");
-        ownFileActions(s, state, presets, PresetKind::Sound, current);
-    } else {
-        ImGui::TextDisabled("Built-in presets can't be renamed or deleted.");
-    }
-    ImGui::EndPopup();
-}
-
-/// The selected voice's preset. It touches no other voice.
-void drawVoicePreset(const Style& s, PanelState& state, AudioEngine& engine, PresetStore& presets) {
-    const int voice = engine.voices().selectedIndex();
-    if (state.editedVoice != voice) {
-        state.editedVoice = voice;
-        state.editedCheck = 0.0;
-    }
-    const ImVec2 square(em::kRow * s.px, em::kRow * s.px);
-    const std::string label = "Voice " + std::to_string(voice + 1) + " plays";
-    const float gap = 0.2f * s.px;
-    // Everything about this voice stays on one line, next to the tabs if there is room.
-    const float buttons = ui::buttonWidth("Save") + ui::buttonWidth("Save as…") + ui::buttonWidth("More…");
-    ui::flow(ImGui::CalcTextSize(label.c_str()).x + 2 * square.x + 13 * s.px + 2 * gap + buttons + 4 * ImGui::GetStyle().ItemSpacing.x);
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted(label.c_str());
-    ImGui::SameLine();
-    if (ui::button(s, "‹", false, square))
-        changePreset(state, engine, presets, [&](int v) { return presets.step(engine, v, -1); });
-    ui::hint("Previous preset for this voice");
-    ImGui::SameLine(0, gap);
-    const std::string picked = presetBrowser(s, state, presets, voice);
-    if (!picked.empty()) changePreset(state, engine, presets, [&](int v) { return presets.load(engine, v, picked); });
-    ImGui::SameLine(0, gap);
-    if (ui::button(s, "›", false, square))
-        changePreset(state, engine, presets, [&](int v) { return presets.step(engine, v, 1); });
-    ui::hint("Next preset for this voice");
-
-    ui::flow(ui::buttonWidth("Save"));
-    const std::string current = presets.current(voice);
-    const bool own = presets.isOwn(PresetKind::Sound, current);
-    const auto askName = [&] {
-        state.nameBuffer = current == "Init" ? "" : current;
-        state.saveCategory = presets.sounds()[static_cast<std::size_t>(presets.index(voice))].category;
-        ImGui::OpenPopup("Save as");
-    };
-    if (ImGui::GetTime() >= state.editedCheck) {
-        state.edited = presets.edited(engine, voice);
-        state.editedCheck = ImGui::GetTime() + 0.5;
-    }
-    if (ui::button(s, "Save", state.edited)) {
-        state.editedCheck = 0.0;
-        if (own) report(state, presets.save(engine, voice, current, true), "Saved “" + current + "”.");
-        else askName();
-    }
-    ui::hint(std::string(state.edited ? "This voice has changes that aren't saved. " : "") +
-             (own ? "Save over this preset." : "Save as a preset of your own."));
-    ui::flow(ui::buttonWidth("Save as…"));
-    if (ui::button(s, "Save as…")) askName();
-    ui::flow(ui::buttonWidth("More…"));
-    if (ui::button(s, "More…")) {
-        state.nameBuffer = current;
-        ImGui::OpenPopup("Manage");
-    }
-    savePopup(s, state, engine, presets);
-    managePopup(s, state, engine, presets);
-}
-
-/// Setups replace all voices at once, so they live apart from the presets and say so.
-void drawSetups(const Style& s, PanelState& state, AudioEngine& engine, PresetStore& presets) {
-    if (ui::button(s, "Setups…")) {
-        state.nameBuffer = presets.currentSetup();
-        ImGui::OpenPopup("Setups");
-    }
-    ui::hint("Load or save all voices together, with the mixer and tempo.");
-    ImGui::SetNextWindowPos(ImVec2(ImGui::GetItemRectMin().x, ImGui::GetItemRectMax().y + 0.3f * s.px), ImGuiCond_Appearing);
-    if (!ImGui::BeginPopup("Setups")) return;
-    ImGui::PushFont(s.bold);
-    ImGui::TextUnformatted("Load a setup");
-    ImGui::PopFont();
-    ImGui::TextDisabled("This replaces all voices, the mixer and the tempo.");
-    const float rowH = 1.5f * s.px + ImGui::GetStyle().ItemSpacing.y;
-    const float height = std::min(ImGui::GetMainViewport()->Size.y * 0.4f, 9.f * rowH);
-    std::string picked;
-    ImGui::BeginChild("list", ImVec2(24 * s.px, height));
-    for (const PresetEntry& e : presets.setups())
-        if (listRow(s, e.name, e.name == presets.currentSetup(), e.own ? "yours" : "")) picked = e.name;
-    ImGui::EndChild();
-    if (!picked.empty()) {
-        report(state, presets.loadSetup(engine, picked));
-        state.nameBuffer = picked;
-        state.editedCheck = 0.0;
-    }
-    if (presets.canRestoreVoices() && ImGui::MenuItem("Bring back the voices you had before", nullptr, false, true)) {
-        presets.restoreVoices(engine);
-        state.editedCheck = 0.0;
-    }
-    if (ImGui::MenuItem("Start over with one empty voice")) {
-        presets.clear(engine);
-        state.editedCheck = 0.0;
-    }
-    ImGui::Separator();
-    ImGui::TextUnformatted("Save all voices as a setup");
-    ImGui::PushID("save");
-    nameField(s, "##setup", state.nameBuffer);
-    const std::string name = state.nameBuffer;
-    const bool taken = presets.isOwn(PresetKind::Setup, name);
-    ImGui::SameLine();
-    ImGui::BeginDisabled(!validPresetName(name));
-    if (ui::button(s, taken ? "Replace it" : "Save")) report(state, presets.saveSetup(engine, name, taken), "Saved the setup “" + name + "”.");
-    ImGui::EndDisabled();
-    ImGui::PopID();
-    if (presets.isOwn(PresetKind::Setup, presets.currentSetup())) {
-        ImGui::Separator();
-        ownFileActions(s, state, presets, PresetKind::Setup, presets.currentSetup());
-    }
-    ImGui::EndPopup();
-}
-
-/// The tempo is up here, because arpeggiators, echoes and tremolos follow it too. Play is with the sequencer.
-void drawTempo(const Style& s, AudioEngine& engine) {
+/// Play, the tempo and the click. They are shared by the loops and sequencers of all voices.
+void drawTransport(const Style& s, AudioEngine& engine) {
     static const ParamInfo tempo{"bpm", "Tempo", 40, 240, 120, "BPM", ParamCurve::Linear, false, 1};
+    const bool playing = engine.clock().playing();
+    ui::flow(6.f * s.px);
+    if (ui::button(s, playing ? "■ Stop##all" : "▶ Play##all", playing, ImVec2(5.2f * s.px, 0))) engine.clock().setPlaying(!playing);
+    ui::hint(playing ? "Stop everything: the loops, the sequencers and the click (space bar)."
+                     : "Play everything together: the loops, the sequencers that are on, and the click (space bar).");
+    ui::mappable(s, "transport.play");
     ui::flow(8.f * s.px);
-    ui::slider(s, {tempo, engine.clock().bpm(), [&](float v) { engine.clock().setBpm(v); }}, 8.f * s.px,
+    ui::slider(s, {tempo, engine.clock().bpm(), [&](float v) { engine.clock().setBpm(v); }, "transport.tempo"}, 8.f * s.px,
                paramText(tempo, engine.clock().bpm()));
+    ui::flow(ui::buttonWidth("Click"));
+    if (ui::button(s, "Click", engine.metronome().on())) engine.metronome().setOn(!engine.metronome().on());
+    ui::hint("A click on every beat while playing. It helps when you record a loop.");
+    ui::mappable(s, "transport.click");
 }
 
 void settingsPopup(const Style& s, PanelState& state, AudioEngine& engine, const HostInfo& host) {
@@ -502,6 +218,8 @@ void settingsPopup(const Style& s, PanelState& state, AudioEngine& engine, const
     if (ui::button(s, "Light", !p.dark)) p.dark = false;
     label("Piano");
     if (ui::toggle(s, "piano", p.showKeyboard)) p.showKeyboard = !p.showKeyboard;
+    label("Tall mixer");
+    if (ui::toggle(s, "tall mixer", p.tallMixer)) p.tallMixer = !p.tallMixer;
 
     heading("Audio");
     label("Output");
@@ -537,6 +255,8 @@ void settingsPopup(const Style& s, PanelState& state, AudioEngine& engine, const
         if (ui::button(s, name, engine.voices().routing() == r)) engine.voices().setRouting(r);
         ui::hint(what);
     };
+    routing("Selected voice", Routing::Selected, "Your keyboard plays the voice that is selected on the panel.");
+    ui::flow(ui::buttonWidth("Voice by channel"));
     routing("Voice by channel", Routing::ByChannel, "MIDI channel 1 plays voice 1, channel 2 plays voice 2, and so on.");
     ui::flow(ui::buttonWidth("Next free voice"));
     routing("Next free voice", Routing::RoundRobin, "Each new note takes the next free voice, so one keyboard can play chords.");
@@ -552,49 +272,6 @@ void settingsPopup(const Style& s, PanelState& state, AudioEngine& engine, const
     ImGui::Spacing();
     if (ui::button(s, "Look for devices again")) state.refreshDevices = true;
     ImGui::EndPopup();
-}
-
-void drawVoiceTabs(const Style& s, AudioEngine& engine, const PresetStore& presets) {
-    VoiceManager& voices = engine.voices();
-    const ImVec2 size = s.size(9.4f, em::kRow);
-    for (int i = 0; i < voices.voiceCount(); ++i) {
-        ImGui::PushID(i);
-        if (i) ui::flow(size.x);
-        const bool selected = voices.selectedIndex() == i;
-        const ImVec2 at = ImGui::GetCursorScreenPos();
-        if (ui::button(s, "##tab", selected, size)) voices.setSelected(i);
-        const float pad = 0.55f * s.px, textY = at.y + (size.y - ImGui::GetFontSize()) * 0.5f;
-        const ImU32 ink = packColor(selected ? s.theme.onAccent : s.theme.text);
-        ui::textAt(s.bold, ImVec2(at.x + pad, textY), s.px, 0.f, ink, std::to_string(i + 1));
-        ui::textAt(ImGui::GetFont(), ImVec2(at.x + pad + 1.1f * s.px, textY), size.x - 2 * pad - 1.1f * s.px, 0.f, ink, presets.current(i));
-        // A light under each tab shows which voices sound.
-        const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
-        const float level = clampf((linToDb(voices.voice(i).peak()) + 60.f) / 60.f, 0.f, 1.f);
-        if (level > 0.f)
-            ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(a.x, b.y + 0.08f * s.px),
-                                                      ImVec2(a.x + (b.x - a.x) * level, b.y + 0.24f * s.px),
-                                                      packColor(s.theme.modulation), 0.08f * s.px);
-        const std::string number = std::to_string(i + 1);
-        ui::hint("Voice " + number + " plays “" + presets.current(i) + "”" +
-                 (voices.routing() == Routing::ByChannel ? ", and plays MIDI channel " + number + "."
-                  : voices.routing() == Routing::Layered ? ", and plays every note along with the others."
-                                                         : ", and takes its turn when notes are shared out."));
-        ImGui::PopID();
-    }
-    const ImVec2 square(em::kRow * s.px, em::kRow * s.px);
-    ui::flow(2 * square.x);
-    ImGui::BeginDisabled(voices.voiceCount() <= 1);
-    if (ui::button(s, "−##voices", false, square)) voices.setVoiceCount(voices.voiceCount() - 1);
-    ImGui::EndDisabled();
-    ui::hint("Remove the last voice. The others stay as they are, and it comes back with its sound when you add it again.");
-    ImGui::SameLine(0, 0.2f * s.px);
-    ImGui::BeginDisabled(voices.voiceCount() >= kMaxVoices);
-    if (ui::button(s, "+##voices", false, square)) {
-        voices.setVoiceCount(voices.voiceCount() + 1);
-        voices.setSelected(voices.voiceCount() - 1);  // ready to pick its preset
-    }
-    ImGui::EndDisabled();
-    ui::hint("Add a voice, up to eight. The others stay as they are.");
 }
 
 void drawStatus(const Style& s, const PanelState& state, AudioEngine& engine, const HostInfo& host) {
@@ -619,14 +296,19 @@ void drawStatus(const Style& s, const PanelState& state, AudioEngine& engine, co
     ImGui::PopStyleColor();
 }
 
-void drawTopBar(const Style& s, PanelState& state, AudioEngine& engine, PresetStore& presets, const HostInfo& host) {
+void drawTopBar(const Style& s, PanelState& state, AudioEngine& engine, PresetStore& presets,
+                const HostInfo& host) {
+    // Settings and text size keep working in mapping mode; what a controller can do is outlined instead.
+    const Style plain{s.theme, s.px, s.bold, s.small};
     ImGui::PushFont(s.bold);
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted("Synthia");
     ImGui::PopFont();
     ImGui::SameLine();
-    drawSetups(s, state, engine, presets);
-    drawTempo(s, engine);
+    ui::drawSetups(s, state, engine, presets);
+    ImGui::BeginDisabled(state.mapping);
+    drawTransport(s, engine);
+    ImGui::EndDisabled();
     ui::flow(ui::buttonWidth("A−"));
     if (ui::button(s, "A−")) state.prefs = withFontChange(state.prefs, -1);
     ui::hint("Make everything smaller (Ctrl and minus). Ctrl and 0 resets.");
@@ -639,57 +321,25 @@ void drawTopBar(const Style& s, PanelState& state, AudioEngine& engine, PresetSt
         ImGui::OpenPopup("Settings");
     }
     ImGui::SetNextWindowPos(ImVec2(ImGui::GetItemRectMin().x, ImGui::GetItemRectMax().y + 0.3f * s.px), ImGuiCond_Appearing);
-    settingsPopup(s, state, engine, host);
+    settingsPopup(plain, state, engine, host);
+    ui::flow(ui::buttonWidth("Map controls"));
+    if (ui::button(s, "Map controls", state.mapping)) {
+        state.mapping = !state.mapping;
+        state.mapNote.clear();
+    }
+    ui::hint("Assign anything on the panel to the buttons, pads and faders of a MIDI controller.");
     ui::flow(ui::buttonWidth("Panic"));
     ImGui::PushStyleColor(ImGuiCol_Button, s.theme.danger);
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, s.theme.danger);
     ImGui::PushStyleColor(ImGuiCol_ButtonActive, s.theme.danger);
     ImGui::PushStyleColor(ImGuiCol_Text, s.theme.onDanger);
+    ImGui::BeginDisabled(state.mapping);
     if (ImGui::Button("Panic")) engine.panic();
+    ImGui::EndDisabled();
     ImGui::PopStyleColor(4);
     ui::hint("Silence everything at once (Escape).");
+    ui::mappable(s, "transport.panic");
     drawStatus(s, state, engine, host);
-    drawVoiceTabs(s, engine, presets);
-    drawVoicePreset(s, state, engine, presets);
-}
-
-// --- Bottom bar --------------------------------------------------------------------------------
-
-void drawMixer(const Style& s, PanelState& state, AudioEngine& engine) {
-    static const ParamInfo level{"level", "Level", kSilentDb, kMaxMixDb, 0, "dB", ParamCurve::Linear, false};
-    static const ParamInfo pan{"pan", "Pan", -1, 1, 0, "%", ParamCurve::Linear, false};
-    FinalMixer& mix = engine.voices().mixer();
-    const int count = engine.voices().voiceCount();
-    const float gap = ImGui::GetStyle().ItemSpacing.x, knobW = 1.6f * s.px + 0.3f * s.px;
-    const float masterW = 15.f * s.px;
-    const float room = ImGui::GetContentRegionAvail().x - masterW - gap;
-    const int columns = std::clamp(static_cast<int>(room / (9.f * s.px)), 1, count);
-    const float stripW = std::min(13.f * s.px, room / static_cast<float>(columns) - gap);
-    for (int i = 0; i < count; ++i) {
-        ImGui::PushID(i);
-        if (i) ui::flow(stripW);
-        const float db = mix.voiceLevelDb(i);
-        const float peak = clampf((linToDb(engine.voices().voice(i).peak()) + 60.f) / 66.f, 0.f, 1.f);
-        ui::slider(s, {level, db, [&mix, i](float v) { mix.setVoiceLevelDb(i, v); }}, stripW - knobW,
-                   (stripW > 10.5f * s.px ? "Voice " : "") + std::to_string(i + 1) + ":  " + decibelText(db), peak);
-        ImGui::SameLine(0, 0.3f * s.px);
-        ui::miniKnob(s, {pan, mix.voicePan(i), [&mix, i](float v) { mix.setVoicePan(i, v); }});
-        ImGui::PopID();
-    }
-    state.outputLevel = std::max(engine.takeOutputPeak(), state.outputLevel * std::exp(-6.f * ImGui::GetIO().DeltaTime));
-    ui::flow(masterW);
-    const float db = mix.masterDb();
-    ImGui::PushID("master");
-    ui::slider(s, {level, db, [&mix](float v) { mix.setMasterDb(v); }}, masterW - 4.6f * s.px, "Master:  " + decibelText(db),
-               clampf((linToDb(state.outputLevel) + 60.f) / 60.f, 0.f, 1.f));
-    ImGui::PopID();
-    ImGui::SameLine(0, 0.4f * s.px);
-    const bool limiting = mix.limiting();
-    const ImVec2 p = ImGui::GetCursorScreenPos();
-    ImGui::Dummy(s.size(4.2f, 1.6f));
-    ui::textAt(s.small, ImVec2(p.x, p.y + 0.3f * s.px), 4.2f * s.px, 0.f,
-               packColor(limiting ? s.theme.accent : s.theme.muted), limiting ? "● Limit" : "○ Limit");
-    ui::hint("Lights up while the limiter turns the mix down to prevent clipping.");
 }
 
 /// A bar across the top of a section that folds it away. Returns whether the section is open.
@@ -725,9 +375,20 @@ void bar(const Style& s, const char* id, Fn content) {
 
 }  // namespace
 
-void drawPanel(PanelState& state, AudioEngine& engine, PresetStore& presets, const HostInfo& host, const Theme& theme,
-               const Fonts& fonts) {
-    const Style s{theme, fonts.px, fonts.bold, fonts.small};
+void drawPanel(PanelState& state, AudioEngine& engine, PresetStore& presets, Controllers& controllers, const HostInfo& host,
+               const Theme& theme, const Fonts& fonts) {
+    ui::Mapping mapping{controllers, engine.voices().selectedIndex(), state.mapTarget, false, {}};
+    const Style s{theme, fonts.px, fonts.bold, fonts.small, state.mapping ? &mapping : nullptr};
+    if (!state.mapping) {
+        controllers.mapper().listen(false);
+        state.mapTarget.clear();
+        state.mapHeard.reset();
+    }
+    ui::followControllers(state, engine, presets, controllers);
+    if (ImGui::GetTime() >= state.editedCheck) {
+        for (int v = 0; v < engine.voices().voiceCount(); ++v) state.edited[static_cast<std::size_t>(v)] = presets.edited(engine, v);
+        state.editedCheck = ImGui::GetTime() + 0.5;
+    }
     for (float x = 0.f; engine.scope().pop(x);) state.scope.push_back(x);
     while (state.scope.size() > kScopeLength) state.scope.pop_front();
     playFromKeyboard(state, engine);
@@ -737,7 +398,10 @@ void drawPanel(PanelState& state, AudioEngine& engine, PresetStore& presets, con
     ImGui::Begin("Synthia", nullptr,
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
                      ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoScrollWithMouse);
+    // Disabled widgets look the same as others. In mapping mode the outlines tell what can be clicked.
+    ImGui::PushStyleVar(ImGuiStyleVar_DisabledAlpha, s.mapping ? 1.f : ImGui::GetStyle().DisabledAlpha);
     bar(s, "top", [&] { drawTopBar(s, state, engine, presets, host); });
+    if (s.mapping) bar(s, "mapping", [&] { ui::drawMappingBar(s, state, engine, controllers, host); });
 
     // The top and bottom bars stay put; only the selected voice's page scrolls. The bottom bar's height is
     // known from the last frame, because it depends on how its content wraps.
@@ -745,29 +409,51 @@ void drawPanel(PanelState& state, AudioEngine& engine, PresetStore& presets, con
     const ImGuiID heightId = ImGui::GetID("bottom height");
     const float bottomH = store->GetFloat(heightId, 9.f * s.px);
     const float pageH = std::max(8.f * s.px, ImGui::GetContentRegionAvail().y - bottomH - ImGui::GetStyle().ItemSpacing.y);
-    // Each voice keeps its own scroll position and focus.
-    Voice& voice = engine.voices().selected();
     ImGui::BeginChild("page", ImVec2(0, pageH), ImGuiChildFlags_None, ImGuiWindowFlags_AlwaysVerticalScrollbar);
-    ImGui::PushID(engine.voices().selectedIndex());
+    /// Draw a section's content. In mapping mode its widgets only show and take assignments.
+    const auto content = [&](bool ofSelectedVoice, auto draw) {
+        mapping.followSelection = ofSelectedVoice;
+        ImGui::BeginDisabled(s.mapping != nullptr);
+        draw();
+        ImGui::EndDisabled();
+        mapping.followSelection = false;
+    };
+    const int count = engine.voices().voiceCount();
+    const auto label = [&](int v) { return std::to_string(v + 1) + " (" + presets.current(v) + ")"; };
+    if (sectionHeader(s, "Voices", (count == 1 ? "1 voice" : std::to_string(count) + " voices") + ", showing " +
+                                       label(engine.voices().selectedIndex()), state.prefs.showVoices))
+        content(false, [&] { ui::drawTracks(s, state, engine, presets); });
 
+    // Each voice keeps its own focus. Selecting another one above already counts for this frame.
+    const int number = engine.voices().selectedIndex();
+    Voice& voice = engine.voices().voice(number);
+    ImGui::PushID(number);
     const std::string notesOn = std::string(voice.arp().on() ? "Arpeggiator on" : "Arpeggiator off") +
                                 (voice.seq().on() ? ", sequencer on" : ", sequencer off");
-    if (sectionHeader(s, "Arpeggiator and sequencer", notesOn, state.prefs.showNotes)) ui::drawNotes(s, state, engine, voice);
+    if (sectionHeader(s, "Arpeggiator and sequencer", notesOn, state.prefs.showNotes))
+        content(true, [&] { ui::drawNotes(s, state, engine, voice, number); });
     if (sectionHeader(s, "Sound", "Solid arrows carry sound, dashed arrows move a setting", state.prefs.showSound))
-        ui::drawSound(s, state, engine, voice);
+        content(true, [&] { ui::drawSound(s, state, engine, voice); });
     int effectsOn = 0;
     for (const Effect* fx : voice.effects()) effectsOn += fx->on() ? 1 : 0;
     if (sectionHeader(s, "Effects", std::to_string(effectsOn) + " of 10 on", state.prefs.showEffects))
-        ui::drawEffects(s, state, engine, voice);
+        content(true, [&] { ui::drawEffects(s, state, engine, voice); });
     ImGui::PopID();
     ImGui::EndChild();
 
     bar(s, "bottom", [&] {
-        drawMixer(s, state, engine);
+        content(false, [&] { ui::drawMixer(s, state, engine, presets, state.prefs.tallMixer && ImGui::GetIO().DisplaySize.y > 40.f * s.px); });
         // In a very low window the controls need the room more than the piano does.
         if (state.prefs.showKeyboard && ImGui::GetIO().DisplaySize.y > 32.f * s.px) drawPiano(s, state, engine);
     });
     store->SetFloat(heightId, ImGui::GetItemRectSize().y);
+    ImGui::PopStyleVar();
+    if (!mapping.clicked.empty()) {
+        // Clicking a voice's number also shows that voice, or its controls couldn't be reached in this mode.
+        if (mapping.clicked.ends_with(".select")) engine.voices().setSelected(mapping.clicked[5] - '1');
+        state.mapTarget = mapping.clicked;
+        state.mapNote.clear();
+    }
     ImGui::End();
 }
 

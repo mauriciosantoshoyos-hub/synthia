@@ -15,6 +15,7 @@
 #include <vector>
 
 struct snd_seq_event;
+typedef struct _snd_seq snd_seq_t;
 
 namespace synth {
 
@@ -54,18 +55,25 @@ struct ConnectionPlan {
 ///
 /// Connections that are still right are left out, so playing one keyboard isn't interrupted when an
 /// unrelated program or device comes or goes.
-/// @param wanted Name of the only device to listen to, or empty for all hardware. Other programs are only heard
-///               when they are chosen: one that drives a controller's lights does it with notes, which would
-///               sound here as keys that are never let go.
+/// All hardware is heard. Other programs are only heard when they are chosen: one that drives a controller's
+/// lights does it with notes, which would sound here as keys that are never let go.
+/// @param wanted The device that was chosen to play on, or empty.
 ConnectionPlan planConnections(const std::set<MidiPort>& connected, const std::vector<MidiSource>& sources,
                                const std::string& wanted);
 
-/// @brief Reads MIDI keyboards through the ALSA sequencer on its own thread.
+/// @brief Return every port that sends MIDI, or every one that receives it.
+///
+/// The system's ports, ALSA's loopback and `seq`'s own are left out.
+std::vector<MidiSource> listPorts(snd_seq_t* seq, bool receiving);
+
+/// @brief Reads MIDI keyboards and controllers through the ALSA sequencer on its own thread.
 ///
 /// Devices may come and go at any time. Other programs can keep using the same device.
 class AlsaMidiInput {
 public:
-    using Sink = std::function<void(const MidiEvent&)>;
+    /// @param device The name of the port that sent the event.
+    /// @param plays  Whether the user wants to play notes on this device.
+    using Sink = std::function<void(const MidiEvent&, const std::string& device, bool plays)>;
 
     AlsaMidiInput() = default;
     AlsaMidiInput(const AlsaMidiInput&) = delete;
@@ -78,9 +86,16 @@ public:
     bool start(Sink sink);
     const std::string& error() const { return error_; }
 
-    /// @brief Listen to the device with this name, or to all hardware if `name` is empty.
+    /// @brief Play notes from the device with this name, or from all hardware if `name` is empty.
+    ///
+    /// Other hardware is still heard, because its knobs and pads may have been assigned to something.
     void select(const std::string& name);
+    /// @brief Return every device and program that could be chosen.
     std::vector<std::string> devices() const;
+    /// @brief Return the ones that are listened to now.
+    std::vector<std::string> heard() const;
+    /// @brief Return a number that changes whenever a device was plugged in or taken away.
+    int changes() const { return changes_; }
 
 private:
     void run();
@@ -90,9 +105,11 @@ private:
     std::thread thread_;
     std::atomic<bool> stopping_{false};
     std::atomic<bool> reconnect_{true};
-    mutable std::mutex mutex_;  // guards the two below; the audio thread never touches them
+    std::atomic<int> changes_{0};
+    mutable std::mutex mutex_;  // guards the three below; the audio thread never touches them
     std::string selected_;
     std::vector<std::string> devices_;
+    std::vector<std::string> heard_;
 };
 
 }  // namespace synth

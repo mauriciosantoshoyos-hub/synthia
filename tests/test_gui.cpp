@@ -74,6 +74,9 @@ TEST_CASE("both themes are easy to read") {
         }
         CHECK(contrastRatio(t.onAccent, t.accent) >= 4.5f);
         CHECK(contrastRatio(t.onDanger, t.danger) >= 4.5f);
+        CHECK(contrastRatio(t.onRecord, t.record) >= 4.5f);
+        CHECK(contrastRatio(t.record, t.graph) >= 3.f);
+        CHECK(contrastRatio(t.onModulation, t.modulation) >= 4.5f);
         CHECK(contrastRatio(t.signal, t.graph) >= 3.f);
         CHECK(contrastRatio(t.modulation, t.graph) >= 3.f);
         CHECK(contrastRatio(t.signal, t.background) >= 3.f);

@@ -29,11 +29,25 @@ void VoiceManager::reset() {
     clock_ = 0;
     liveCount_ = count_;
     liveRouting_ = routing();
+    liveSelected_ = selected_;
 }
 
 void VoiceManager::setVoiceCount(int n) {
     count_ = std::clamp(n, 1, kMaxVoices);
     if (selected_ >= count_) selected_ = count_ - 1;
+}
+
+void VoiceManager::setRecording(int v, bool on) {
+    for (int i = 0; i < voiceCount(); ++i) {
+        if (i != v && !sharesKeyboard()) continue;
+        voice(i).looper().setParam(Looper::PRecord, on ? 1.f : 0.f);
+        if (on) voice(i).looper().setParam(Looper::POn, 1.f);
+    }
+}
+
+void VoiceManager::setLooping(int v, bool on) {
+    for (int i = 0; i < voiceCount(); ++i)
+        if (i == v || sharesKeyboard()) voice(i).looper().setParam(Looper::POn, on ? 1.f : 0.f);
 }
 
 void VoiceManager::silenceAll() {
@@ -82,6 +96,13 @@ void VoiceManager::route(const MidiEvent& e) {
         if (e.channel() < kMaxVoices) send(e.channel(), e);
         return;
     }
+    if (liveRouting_ == Routing::Selected) {
+        // Letting go reaches every voice: another one may have been selected since the key went down.
+        const bool letsGo = e.isNoteOff() || e.isSilence() || e.isControl(121) || (e.isControl(64) && e.data2 < 64);
+        if (letsGo) sendToAll(e);
+        else send(liveSelected_, e);
+        return;
+    }
     if (liveRouting_ == Routing::Layered) {
         sendToAll(e);
         return;
@@ -109,6 +130,11 @@ void VoiceManager::followSettings() {
         noteOf_[static_cast<std::size_t>(v)] = -1;
     }
     liveCount_ = count;
+    if (selected_ != liveSelected_) {
+        // The wheel follows to the new voice. The old one must not stay bent.
+        if (liveRouting_ == Routing::Selected) voice(liveSelected_).handleMidi(MidiEvent{0xE0, 0, 64});
+        liveSelected_ = selected_;
+    }
     if (routing() == liveRouting_) return;
     // The note-off of a key that is down now would go to another voice, and its note would never end.
     liveRouting_ = routing();
@@ -158,7 +184,7 @@ void VoiceManager::process(float* interleavedStereo, int frames, const Context& 
         lp[v] = left_[static_cast<std::size_t>(v)].data();
         rp[v] = right_[static_cast<std::size_t>(v)].data();
     }
-    mixer_.mix(interleavedStereo, lp, rp, frames, kMaxVoices);
+    mixer_.mix(interleavedStereo, lp, rp, frames, kMaxVoices, count);
 }
 
 }  // namespace synth

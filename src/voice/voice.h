@@ -16,6 +16,7 @@
 #include "modules/svf_filter.h"
 #include "notes/arpeggiator.h"
 #include "notes/held_notes.h"
+#include "notes/looper.h"
 #include "notes/sequencer.h"
 
 #include <array>
@@ -90,6 +91,8 @@ public:
     Arpeggiator& arp() { return arp_; }
     Sequencer& seq() { return seq_; }
     VoiceOutput& output() { return output_; }
+    /// What was recorded on this voice. It belongs to the setup, not to the preset.
+    Looper& looper() { return looper_; }
     NoteSettings& notes() { return notes_; }
     /// The effects in the order the sound passes through them.
     std::array<Effect*, kFxCount> effects() {
@@ -144,6 +147,19 @@ private:
     /// The note lasts until the next step arrives.
     static constexpr double kTied = std::numeric_limits<double>::infinity();
 
+    /// A note of the loop that sounds now.
+    struct LoopHeld {
+        uint8_t note = 0;
+        double offBeat = 0.0;
+    };
+    /// A key that is being recorded.
+    struct Recorded {
+        uint8_t note = 0;
+        uint8_t velocity = 0;
+        double beat = 0.0;
+        bool pedal = false;  // the key is up, but the pedal keeps the note
+    };
+
     void resetSound();
     void keyDown(uint8_t note, uint8_t velocity);
     void setHeld(const HeldNotes& now);
@@ -151,10 +167,17 @@ private:
     void stopNote();
     void centerControllers();
     void followSettings();
-    void followBeat(const Context& ctx, int frames);
+    bool followBeat(const Context& ctx, int frames);
     void stepSequencer();
     void stepArpeggiator(double beat);
     void stopSequencer();
+    void followLoop(const Context& ctx, bool jumped);
+    void stepLoop(double beat);
+    void stopLoop();
+    double nextLoopBeat() const;
+    void record(const MidiEvent& ev);
+    void finishRecording(int index);
+    void finishAllRecording();
     bool fxRinging() const;
     void render(float* left, float* right, int frames, const Context& ctx);
     void renderModulation(int frames, const Context& ctx);
@@ -180,6 +203,7 @@ private:
     Arpeggiator arp_;
     Sequencer seq_;
     VoiceOutput output_;
+    Looper looper_;
     NoteSettings notes_;
 
     float sr_ = 48000.f;
@@ -187,6 +211,18 @@ private:
     StepTrack seqTrack_, arpTrack_;
     double expectedBeat_ = kTied;  // where the next block starts if the song just goes on
     uint32_t seed_ = 1;
+
+    std::array<LoopHeld, 16> loopHeld_{};
+    int loopHeldCount_ = 0;
+    std::array<Recorded, 16> recorded_{};
+    int recordedCount_ = 0;
+    std::array<double, Looper::kCapacity> notBefore_{};  // when a new loop note may sound for the first time
+    double loopBeats_ = 0.0;       // length of the loop now
+    double loopDone_ = 0.0;        // everything up to this beat has been played
+    double nowBeat_ = 0.0;         // where in the block we are
+    int loopGeneration_ = 0;
+    bool looping_ = false;
+    bool recording_ = false;
     bool seqRunning_ = false;
     bool arpWasOn_ = false;
     bool pedalDown_ = false;

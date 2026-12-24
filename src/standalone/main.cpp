@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The standalone program: a window, a sound card and MIDI input around the engine and panel.
+#include "control/controllers.h"
 #include "core/files.h"
 #include "engine/audio_engine.h"
 #include "gui/app.h"
@@ -11,6 +12,7 @@
 #include "standalone/display_scale.h"
 #ifdef SYNTH_WITH_ALSA
 #include "midi/alsa_input.h"
+#include "midi/alsa_output.h"
 #endif
 
 #include "imgui.h"
@@ -26,6 +28,7 @@
 #include <cstring>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -86,6 +89,45 @@ void renderSilently(AudioEngine& engine, double seconds) {
     for (; frames > 0; frames -= kMaxBlock) engine.process(discard.data(), std::min(frames, kMaxBlock), nullptr, 0);
 }
 
+#ifdef SYNTH_WITH_ALSA
+/// Keeps controllers and their lights up to date. Belongs to the main thread.
+class ControllerLights {
+public:
+    /// @param midi        Says which devices are connected.
+    /// @param controllers Knows their maps and what their lights should show.
+    void update(const AlsaMidiInput& midi, Controllers& controllers, const MapChoices& choices) {
+        const int changes = midi.changes();
+        controllers.use(midi.heard(), choices);
+        if (changes != changes_) {
+            changes_ = changes;
+            output_.refresh();
+            started_.clear();
+            controllers.mapper().forgetLights();
+        }
+        for (const std::string& device : controllers.devices()) {
+            const auto messages = controllers.startMessages(device);
+            if (messages.empty() || !started_.insert(device).second) continue;
+            for (const auto& message : messages) output_.send(device, message);
+        }
+        // Cheap controllers lose messages that come in bursts. A full redraw takes a tenth of a second this way.
+        constexpr std::size_t kPerFrame = 16;
+        for (const DeviceMessage& m : controllers.mapper().lightChanges(kPerFrame)) output_.send(m.port, m.message);
+    }
+    void allOff(const ControlMapper& mapper) {
+        int sent = 0;
+        for (const DeviceMessage& m : mapper.allDark()) {
+            output_.send(m.port, m.message);
+            if (++sent % 16 == 0) SDL_Delay(10);
+        }
+    }
+
+private:
+    AlsaMidiOutput output_;
+    std::set<std::string> started_;
+    int changes_ = -1;
+};
+#endif
+
 bool sameAudio(const UiPrefs& a, const UiPrefs& b) {
     return a.audioDevice == b.audioDevice && a.sampleRate == b.sampleRate && a.bufferSize == b.bufferSize;
 }
@@ -124,6 +166,8 @@ int run(const std::string& presetName) {
     engine->prepare(static_cast<float>(panel.prefs.sampleRate), panel.prefs.bufferSize);
     PresetStore presets(factoryPresetDir(), userPresetDir());
     presets.clear(*engine);
+    engine->clock().setPlaying(!presetName.empty());  // nothing should sound before the user asks for it
+    Controllers controllers(*engine, factoryMapDir(), userMapDir());
     if (!presetName.empty()) {
         const PresetResult r = presets.loadNamed(*engine, presetName);
         if (r != PresetResult::Ok) {
@@ -138,7 +182,11 @@ int run(const std::string& presetName) {
     host.audioDevices = AudioOutput::devices();
 #ifdef SYNTH_WITH_ALSA
     AlsaMidiInput midi;  // declared after the engine, so its thread ends first
-    if (!midi.start([&engine](const MidiEvent& e) { engine->pushDeviceMidi(e); })) host.midiProblem = midi.error();
+    const auto receive = [&](const MidiEvent& e, const std::string& device, bool plays) {
+        if (!controllers.mapper().handle(e, device) && plays) engine->pushDeviceMidi(e);
+    };
+    if (!midi.start(receive)) host.midiProblem = midi.error();
+    ControllerLights lights;
     midi.select(panel.prefs.midiDevice);
 #else
     host.midiProblem = "this build has no MIDI support";
@@ -169,6 +217,7 @@ int run(const std::string& presetName) {
 #ifdef SYNTH_WITH_ALSA
         if (applied.midiDevice != panel.prefs.midiDevice) midi.select(panel.prefs.midiDevice);
         host.midiDevices = midi.devices();
+        lights.update(midi, controllers, panel.prefs.controllerMaps);
 #endif
         if (applied.fontSize != panel.prefs.fontSize || applied.dark != panel.prefs.dark) {
             if (applied.fontSize != panel.prefs.fontSize) {
@@ -191,7 +240,7 @@ int run(const std::string& presetName) {
         ImGui_ImplOpenGL3_NewFrame();
         ImGui_ImplSDL2_NewFrame();
         ImGui::NewFrame();
-        drawPanel(panel, *engine, presets, host, theme, fonts);
+        drawPanel(panel, *engine, presets, controllers, host, theme, fonts);
         ImGui::Render();
         int w = 0, h = 0;
         SDL_GL_GetDrawableSize(window.get(), &w, &h);
@@ -219,6 +268,9 @@ int run(const std::string& presetName) {
     }
 
     audio.close();
+#ifdef SYNTH_WITH_ALSA
+    lights.allOff(controllers.mapper());
+#endif
     ImGui_ImplOpenGL3_Shutdown();
     ImGui_ImplSDL2_Shutdown();
     ImGui::DestroyContext();

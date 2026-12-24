@@ -23,14 +23,14 @@ void arc(ImDrawList* dl, ImVec2 c, float r, float from, float to, ImU32 color, f
 
 /// Turn mouse movement into a new value. The raw position lives in ImGui's storage while dragging,
 /// so slow drags also move parameters that only take whole steps.
-void turn(const Style& s, const Value& v, ImGuiID id, float travel) {
+void turn(const Style& s, const Value& v, ImGuiID id, float travel, bool uprightOnly = false) {
     ImGuiStorage* store = ImGui::GetStateStorage();
     if (ImGui::IsItemActivated()) store->SetFloat(id, paramToKnob(v.info, v.value));
     if (!ImGui::IsItemActive()) return;
     const ImVec2 d = ImGui::GetIO().MouseDelta;
     if (d.x == 0.f && d.y == 0.f) return;
     const float fine = ImGui::GetIO().KeyShift ? 0.1f : 1.f;
-    const float raw = clampf(store->GetFloat(id) + (d.x - d.y) * fine / (travel * s.px), 0.f, 1.f);
+    const float raw = clampf(store->GetFloat(id) + ((uprightOnly ? 0.f : d.x) - d.y) * fine / (travel * s.px), 0.f, 1.f);
     store->SetFloat(id, raw);
     v.set(knobToParam(v.info, raw));
 }
@@ -66,6 +66,12 @@ void valueActions(const Style& s, const Value& v, const std::string& shown) {
     }
 }
 
+/// Let a control that holds a value be assigned. Call it after valueActions(), whose tooltip it replaces.
+void mappable(const Style& s, const Value& v, ImVec2 min, ImVec2 max) {
+    if (!s.mapping) return;
+    ui::mappable(s, v.owner ? s.mapping->controllers.targets().idOf(v.owner, v.index) : v.target, min, max);
+}
+
 void drawKnob(const Style& s, ImVec2 c, float r, const Value& v, bool hot, bool enabled) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const Theme& t = s.theme;
@@ -90,6 +96,57 @@ void hint(const std::string& text) {
     ImGui::TextUnformatted(text.c_str());
     ImGui::PopTextWrapPos();
     ImGui::EndTooltip();
+}
+
+void mappable(const Style& s, const std::string& target) {
+    if (s.mapping) mappable(s, target, ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
+}
+
+void mappable(const Style& s, const ParamOwner& owner, int index) {
+    if (s.mapping) mappable(s, s.mapping->controllers.targets().idOf(&owner, index));
+}
+
+void mappable(const Style& s, const std::string& exact, ImVec2 a, ImVec2 b) {
+    if (!s.mapping || exact.empty()) return;
+    Mapping& m = *s.mapping;
+    const std::string following = ControlTargets::followingSelection(exact);
+    const std::string id = m.followSelection ? following : exact;
+    const Target* target = m.controllers.targets().find(id);
+    if (!target) return;
+    // The control may be assigned as this voice's or as the selected voice's.
+    std::string assigned = m.controllers.controlsFor(exact);
+    if (following != exact && ControlTargets::forVoice(following, m.selectedVoice) == exact) {
+        const std::string other = m.controllers.controlsFor(following);
+        assigned += (assigned.empty() || other.empty() ? "" : ", ") + other;
+    }
+    const bool hot = ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(a, b);
+    const bool chosen = m.chosen == exact || m.chosen == following;
+    const Theme& t = s.theme;
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const float round = 0.25f * s.px, line = std::max(1.f, 0.08f * s.px);
+    if (chosen) {
+        dl->AddRectFilled(a, b, packColor(t.accent, 0.35f), round);
+        dl->AddRect(a, b, packColor(t.accent), round, 0, 2.5f * line);
+    } else {
+        dl->AddRectFilled(a, b, packColor(t.modulation, hot ? 0.3f : assigned.empty() ? 0.06f : 0.18f), round);
+        dl->AddRect(a, b, packColor(assigned.empty() && !hot ? t.muted : t.modulation, assigned.empty() && !hot ? 0.6f : 1.f), round, 0, line);
+    }
+    const float pad = 0.25f * s.px, width = s.small->CalcTextSizeA(s.small->FontSize, FLT_MAX, 0.f, assigned.c_str()).x + 2 * pad;
+    if (!assigned.empty() && (width > b.x - a.x + 1.f || b.y - a.y < 2.f * s.px)) {
+        // The name would cover the control's own label. A dot says that it has one, and the tooltip which.
+        const ImVec2 c(b.x - 0.3f * s.px, a.y + 0.3f * s.px);
+        dl->AddCircleFilled(c, 0.3f * s.px, packColor(t.graph));
+        dl->AddCircleFilled(c, 0.22f * s.px, packColor(t.modulation));
+    } else if (!assigned.empty()) {
+        dl->AddRectFilled(a, ImVec2(a.x + width, a.y + s.small->FontSize * 1.1f), packColor(t.graph), round);
+        dl->AddRect(a, ImVec2(a.x + width, a.y + s.small->FontSize * 1.1f), packColor(t.modulation), round, 0, line);
+        textAt(s.small, ImVec2(a.x + pad, a.y), width - 2 * pad + 1.f, 0.f, packColor(t.text), assigned);
+    }
+    if (!hot) return;
+    ImGui::SetTooltip("%s\n%s", target->name.c_str(),
+                      assigned.empty() ? "Not assigned. Click, then use a control on your controller."
+                                       : ("Assigned to " + assigned + ". Click to change it.").c_str());
+    if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) m.clicked = id;
 }
 
 void textAt(ImFont* font, ImVec2 pos, float maxWidth, float align, ImU32 color, const std::string& full) {
@@ -120,14 +177,18 @@ float buttonWidth(const char* label) {
 }
 
 bool button(const Style& s, const char* label, bool active, ImVec2 size) {
-    if (active) {
-        ImGui::PushStyleColor(ImGuiCol_Button, s.theme.accent);
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, s.theme.accent);
-        ImGui::PushStyleColor(ImGuiCol_ButtonActive, s.theme.accent);
-        ImGui::PushStyleColor(ImGuiCol_Text, s.theme.onAccent);
+    return litButton(s, label, active, s.theme.accent, s.theme.onAccent, size);
+}
+
+bool litButton(const Style&, const char* label, bool on, ImVec4 color, ImVec4 ink, ImVec2 size) {
+    if (on) {
+        ImGui::PushStyleColor(ImGuiCol_Button, color);
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, color);
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, color);
+        ImGui::PushStyleColor(ImGuiCol_Text, ink);
     }
     const bool hit = ImGui::Button(label, size);
-    if (active) ImGui::PopStyleColor(4);
+    if (on) ImGui::PopStyleColor(4);
     return hit;
 }
 
@@ -148,18 +209,24 @@ bool toggle(const Style& s, const char* id, bool on) {
 
 void toggle(const Style& s, ParamOwner& owner, int index) {
     if (toggle(s, owner.paramInfo(index).id, owner.flag(index))) owner.setParam(index, owner.flag(index) ? 0.f : 1.f);
+    mappable(s, owner, index);
 }
 
 void choices(const Style& s, ParamOwner& owner, int index) {
     const ParamInfo& p = owner.paramInfo(index);
     const float gap = 0.25f * s.px;
+    ImVec2 a(FLT_MAX, FLT_MAX), b(-FLT_MAX, -FLT_MAX);
     ImGui::PushID(p.id);
     for (int i = 0; i < p.choiceCount; ++i) {
         const float value = p.min + p.step * static_cast<float>(i);
         if (i) flow(buttonWidth(p.choices[i]), gap);
         if (button(s, p.choices[i], owner.param(index) == value, ImVec2(0, em::kRow * s.px))) owner.setParam(index, value);
+        const ImVec2 min = ImGui::GetItemRectMin(), max = ImGui::GetItemRectMax();
+        a = ImVec2(std::min(a.x, min.x), std::min(a.y, min.y));
+        b = ImVec2(std::max(b.x, max.x), std::max(b.y, max.y));
     }
     ImGui::PopID();
+    if (s.mapping) mappable(s, s.mapping->controllers.targets().idOf(&owner, index), a, b);
 }
 
 void choiceMenu(const Style& s, const char* label, ParamOwner& owner, int index, float width) {
@@ -179,6 +246,7 @@ void choiceMenu(const Style& s, const char* label, ParamOwner& owner, int index,
     }
     ImGui::EndGroup();
     ImGui::PopID();
+    mappable(s, owner, index);
 }
 
 int pick(const char* id, std::span<const std::string> items, int current, float widthPx) {
@@ -198,7 +266,7 @@ int pick(const char* id, std::span<const std::string> items, int current, float 
 }
 
 Value valueOf(ParamOwner& owner, int index) {
-    return {owner.paramInfo(index), owner.param(index), [&owner, index](float v) { owner.setParam(index, v); }};
+    return {owner.paramInfo(index), owner.param(index), [&owner, index](float v) { owner.setParam(index, v); }, {}, &owner, index};
 }
 
 void knob(const Style& s, const Value& v, const std::string& text) {
@@ -214,6 +282,7 @@ void knob(const Style& s, const Value& v, const std::string& text) {
     textAt(ImGui::GetFont(), ImVec2(p.x, p.y + 2.75f * s.px), cell.x, 0.5f, packColor(s.theme.text), shown);
     textAt(s.small, ImVec2(p.x, p.y + 4.05f * s.px), cell.x, 0.5f, packColor(s.theme.muted), v.info.name);
     valueActions(s, v, shown);
+    mappable(s, v, p, ImVec2(p.x + cell.x, p.y + cell.y));
     ImGui::PopID();
 }
 
@@ -236,6 +305,7 @@ void miniKnob(const Style& s, const Value& v) {
     turn(s, v, ImGui::GetItemID(), 9.f);
     drawKnob(s, ImVec2(p.x + d * 0.5f, p.y + d * 0.5f), d * 0.5f, v, ImGui::IsItemHovered() || ImGui::IsItemActive(), true);
     valueActions(s, v, paramText(v.info, v.value));
+    mappable(s, v, p, ImVec2(p.x + d, p.y + d));
     ImGui::PopID();
 }
 
@@ -263,6 +333,38 @@ void slider(const Style& s, const Value& v, float width, const std::string& text
     textAt(s.small, ImVec2(p.x + 0.5f * s.px, p.y + (size.y - s.small->FontSize) * 0.5f), size.x - s.px, 0.f,
            packColor(t.text), text);
     valueActions(s, v, text);
+    mappable(s, v, p, ImVec2(p.x + size.x, p.y + size.y));
+    ImGui::PopID();
+}
+
+void fader(const Style& s, const Value& v, ImVec2 size, const std::string& text, float level) {
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    const Theme& t = s.theme;
+    const float meterW = 0.4f * s.px, gap = 0.2f * s.px, trackW = size.x - meterW - gap;
+    const float cap = 0.9f * s.px, travel = size.y - cap;
+    ImGui::PushID(v.info.id);
+    ImGui::InvisibleButton("fader", size);
+    turn(s, v, ImGui::GetItemID(), travel / s.px, true);
+    const bool hot = ImGui::IsItemHovered() || ImGui::IsItemActive();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const float slot = std::max(2.f, 0.22f * s.px), middle = p.x + trackW * 0.5f, round = 0.2f * s.px;
+    const auto heightOf = [&](float value) { return p.y + cap * 0.5f + travel * (1.f - paramToKnob(v.info, value)); };
+    dl->AddRectFilled(ImVec2(middle - slot * 0.5f, p.y), ImVec2(middle + slot * 0.5f, p.y + size.y), packColor(t.knobTrack), slot * 0.5f);
+    // A tick marks the value that a double-click goes back to.
+    const float rest = heightOf(v.info.defaultValue);
+    dl->AddLine(ImVec2(p.x, rest), ImVec2(p.x + trackW, rest), packColor(t.muted, 0.7f), std::max(1.f, 0.06f * s.px));
+    const float y = heightOf(v.value);
+    dl->AddRectFilled(ImVec2(middle - slot * 0.5f, y), ImVec2(middle + slot * 0.5f, p.y + size.y), packColor(t.accent, 0.6f), slot * 0.5f);
+    dl->AddRectFilled(ImVec2(p.x, y - cap * 0.5f), ImVec2(p.x + trackW, y + cap * 0.5f), packColor(hot ? t.controlHover : t.knobFace), round);
+    dl->AddRect(ImVec2(p.x, y - cap * 0.5f), ImVec2(p.x + trackW, y + cap * 0.5f), packColor(t.muted), round);
+    dl->AddLine(ImVec2(p.x + round, y), ImVec2(p.x + trackW - round, y), packColor(t.accent), std::max(2.f, 0.14f * s.px));
+    const ImVec2 m(p.x + trackW + gap, p.y);
+    dl->AddRectFilled(m, ImVec2(m.x + meterW, m.y + size.y), packColor(t.graph), 0.1f * s.px);
+    if (level > 0.f)
+        dl->AddRectFilled(ImVec2(m.x, m.y + size.y * (1.f - std::min(level, 1.f))), ImVec2(m.x + meterW, m.y + size.y),
+                          packColor(t.modulation), 0.1f * s.px);
+    valueActions(s, v, text);
+    mappable(s, v, p, ImVec2(p.x + size.x, p.y + size.y));
     ImGui::PopID();
 }
 

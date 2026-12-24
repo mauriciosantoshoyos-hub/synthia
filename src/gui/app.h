@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "control/controllers.h"
 #include "engine/audio_engine.h"
 #include "gui/prefs.h"
 #include "gui/theme.h"
@@ -49,9 +50,12 @@ struct PanelState {
     std::string nameBuffer;
     int saveCategory = 0;         // chosen in Save as
     int browseCategory = -1;      // what the preset list shows: a category, or one of the kBrowse values
-    bool edited = false;          // the sound has changes that aren't saved; looked up twice a second
-    double editedCheck = 0.0;
-    int editedVoice = 0;          // the voice that `edited` is about
+    std::array<bool, kMaxVoices> edited{};  // sounds with changes that aren't saved; looked up twice a second
+    double editedCheck = 0.0;     // when to look again
+    bool mapping = false;         // in mapping mode, clicks choose what a controller should do
+    std::string mapTarget;        // what was chosen, see ControlTargets
+    std::string mapNote;          // what happened last in mapping mode
+    std::optional<HeardControl> mapHeard;  // the control that mapNote is about
     std::string message;          // shown for a few seconds after something went wrong or was saved
     double messageUntil = 0.0;
     int octave = 4;               // of the computer keyboard's lower row
@@ -63,7 +67,7 @@ struct PanelState {
 };
 
 /// @brief Draw one frame of the whole panel and act on what the user does.
-void drawPanel(PanelState& state, AudioEngine& engine, PresetStore& presets, const HostInfo& host, const Theme& theme,
-               const Fonts& fonts);
+void drawPanel(PanelState& state, AudioEngine& engine, PresetStore& presets, Controllers& controllers, const HostInfo& host,
+               const Theme& theme, const Fonts& fonts);
 
 }  // namespace synth
