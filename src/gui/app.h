@@ -8,6 +8,7 @@
 #include "presets/preset_store.h"
 
 #include <array>
+#include <utility>
 #include <deque>
 #include <map>
 #include <optional>
@@ -56,6 +57,12 @@ struct PanelState {
     std::string mapTarget;        // what was chosen, see ControlTargets
     std::string mapNote;          // what happened last in mapping mode
     std::optional<HeardControl> mapHeard;  // the control that mapNote is about
+    std::string openFolder;       // set by the panel for the host to show in a file manager, then cleared
+    std::array<std::pair<RecordFormat, std::string>, kMaxVoices> sentFormats{};  // what the recorder knows already
+    std::vector<Recording> recordings;       // in the mix's folder
+    bool tapeReady = false;                  // the newest recording was put in at the start
+    std::string recordingsFrom;              // the folder they were read from
+    int recordingsCount = -1;                // and Recorder::filesWritten() then
     std::string message;          // shown for a few seconds after something went wrong or was saved
     double messageUntil = 0.0;
     int octave = 4;               // of the computer keyboard's lower row

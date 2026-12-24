@@ -26,6 +26,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <memory>
 #include <optional>
 #include <set>
@@ -177,6 +178,8 @@ int run(const std::string& presetName) {
     }
 
     HostInfo host;
+    Recorder recorder;  // before the audio output, so that it outlives it
+    engine->attach(&recorder);
     AudioOutput audio(*engine);
     audio.open(panel.prefs);
     host.audioDevices = AudioOutput::devices();
@@ -210,6 +213,15 @@ int run(const std::string& presetName) {
             }
         }
 
+        if (!panel.openFolder.empty()) {
+            std::error_code ec;
+            std::filesystem::create_directories(panel.openFolder, ec);
+            if (ec || SDL_OpenURL(panel.openFolder.c_str()) != 0) {
+                panel.message = "The folder can't be opened: " + panel.openFolder;
+                panel.messageUntil = ImGui::GetTime() + 8.0;
+            }
+            panel.openFolder.clear();
+        }
         // The panel asks for things by changing its preferences.
         if (reopenAudio || !sameAudio(applied, panel.prefs)) audio.open(panel.prefs);
         if (panel.refreshDevices) host.audioDevices = AudioOutput::devices();
@@ -268,6 +280,7 @@ int run(const std::string& presetName) {
     }
 
     audio.close();
+    engine->attach(nullptr);
 #ifdef SYNTH_WITH_ALSA
     lights.allOff(controllers.mapper());
 #endif

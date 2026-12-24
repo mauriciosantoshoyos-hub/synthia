@@ -32,4 +32,9 @@ std::filesystem::path factoryPresetDir();
 std::filesystem::path userMapDir();
 std::filesystem::path factoryMapDir();
 
+/// @brief Return the user's home folder.
+std::filesystem::path homeDir();
+/// @brief Return where recordings go unless the user chose something else: Synthia in the music folder.
+std::filesystem::path userRecordingDir();
+
 }  // namespace synth

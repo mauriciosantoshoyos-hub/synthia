@@ -24,6 +24,17 @@ std::string readText(const json& j, const char* key) {
     const auto it = j.find(key);
     return it != j.end() && it->is_string() ? it->get<std::string>() : std::string{};
 }
+RecordFormat readFormat(const json& j) {
+    RecordFormat f;
+    if (!j.is_object()) return f;
+    f.wav = readBool(j, "wav", f.wav);
+    f.midi = readBool(j, "midi", f.midi);
+    f.bits = readInt(j, "bits", f.bits);
+    f.folder = readText(j, "folder");
+    return sanitized(f);
+}
+json dumpFormat(const RecordFormat& f) { return {{"wav", f.wav}, {"midi", f.midi}, {"bits", f.bits}, {"folder", f.folder}}; }
+
 std::string lower(std::string s) {
     std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return std::tolower(c); });
     return s;
@@ -38,6 +49,13 @@ UiPrefs sanitizePrefs(UiPrefs p) {
     int buffer = 64;
     while (buffer < p.bufferSize && buffer < 1024) buffer *= 2;
     p.bufferSize = buffer;
+    p.mixRecording = sanitized(p.mixRecording);
+    p.mixRecording.wav = true;
+    p.mixRecording.midi = false;
+    for (VoiceRecording& v : p.voiceRecording) {
+        v.file = sanitized(v.file);
+        v.loop = v.loop || (!v.file.wav && !v.file.midi);  // Rec always records into something
+    }
     return p;
 }
 
@@ -65,6 +83,12 @@ UiPrefs parseUiPrefs(const std::string& jsonText) {
     p.sampleRate = readInt(j, "sample_rate", d.sampleRate);
     p.bufferSize = readInt(j, "buffer_size", d.bufferSize);
     p.midiDevice = readText(j, "midi_device");
+    if (const auto it = j.find("record_mix"); it != j.end()) p.mixRecording = readFormat(*it);
+    if (const auto it = j.find("record_voices"); it != j.end() && it->is_array())
+        for (std::size_t v = 0; v < std::min(p.voiceRecording.size(), it->size()); ++v) {
+            const json& one = (*it)[v];
+            if (one.is_object()) p.voiceRecording[v] = {readBool(one, "loop", true), readFormat(one)};
+        }
     if (const auto it = j.find("controller_maps"); it != j.end() && it->is_object())
         for (const auto& [device, map] : it->items())
             if (map.is_string()) p.controllerMaps[device] = map.get<std::string>();
@@ -73,6 +97,11 @@ UiPrefs parseUiPrefs(const std::string& jsonText) {
 
 std::string dumpUiPrefs(const UiPrefs& prefs) {
     const UiPrefs p = sanitizePrefs(prefs);
+    json voices = json::array();
+    for (const VoiceRecording& v : p.voiceRecording) {
+        voices.push_back(dumpFormat(v.file));
+        voices.back()["loop"] = v.loop;
+    }
     const json j = {{"version", 2},
                     {"font_size", p.fontSize},
                     {"theme", p.dark ? "dark" : "light"},
@@ -88,7 +117,9 @@ std::string dumpUiPrefs(const UiPrefs& prefs) {
                     {"sample_rate", p.sampleRate},
                     {"buffer_size", p.bufferSize},
                     {"midi_device", p.midiDevice},
-                    {"controller_maps", p.controllerMaps}};
+                    {"controller_maps", p.controllerMaps},
+                    {"record_mix", dumpFormat(p.mixRecording)},
+                    {"record_voices", voices}};
     return j.dump(2, ' ', false, json::error_handler_t::replace);
 }
 

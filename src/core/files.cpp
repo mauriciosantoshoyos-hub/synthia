@@ -75,6 +75,13 @@ fs::path factoryPresetDir() {
     return {};
 }
 
+fs::path homeDir() {
+    std::error_code ec;
+    return envPath("HOME").value_or(fs::temp_directory_path(ec));
+}
+
+fs::path userRecordingDir() { return envPath("XDG_MUSIC_DIR").value_or(homeDir() / "Music") / "Synthia"; }
+
 fs::path userMapDir() { return userPresetDir().parent_path() / "maps"; }
 // Both folders are installed side by side, and lie side by side in the source.
 fs::path factoryMapDir() {

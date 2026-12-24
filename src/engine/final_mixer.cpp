@@ -34,7 +34,7 @@ bool FinalMixer::audible(int v, int voiceCount) const {
 }
 
 void FinalMixer::mix(float* out, const float* const* left, const float* const* right, int frames, int voiceCount,
-                     int inUse) {
+                     int inUse, const float* tape) {
     const float master = mixGain(masterDb_);
     for (int v = 0; v < voiceCount; ++v) {
         const float g = audible(v, inUse) ? master * mixGain(levelDb_[v]) : 0.f;
@@ -44,7 +44,7 @@ void FinalMixer::mix(float* out, const float* const* left, const float* const* r
     }
     float lowest = 1.f;
     for (int i = 0; i < frames; ++i) {
-        float l = 0.f, r = 0.f;
+        float l = tape ? tape[i * 2] : 0.f, r = tape ? tape[i * 2 + 1] : 0.f;
         for (int v = 0; v < voiceCount; ++v) {
             l += left[v][i] * gainL_[v].next();
             r += right[v][i] * gainR_[v].next();
@@ -52,6 +52,7 @@ void FinalMixer::mix(float* out, const float* const* left, const float* const* r
         // Turn down at once, come back slowly. Below the ceiling the signal passes untouched.
         const float peak = std::max(std::fabs(l), std::fabs(r));
         limiter_ += recover_ * (1.f - limiter_);
+        if (limiter_ > 0.9995f) limiter_ = 1.f;  // the steps get too small for a float to ever arrive
         if (peak * limiter_ > kCeiling) limiter_ = kCeiling / peak;
         lowest = std::min(lowest, limiter_);
         out[i * 2] = l * limiter_;

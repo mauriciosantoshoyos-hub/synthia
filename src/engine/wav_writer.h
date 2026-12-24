@@ -12,8 +12,10 @@ namespace synth {
 
 using WavHeader = std::array<unsigned char, 44>;
 
-/// @brief Build the header of a 32-bit float WAV file that holds `dataBytes` bytes of samples.
-inline WavHeader wavHeader(uint32_t dataBytes, uint32_t channels, uint32_t sampleRate) {
+/// @brief Build the header of a WAV file that holds `dataBytes` bytes of samples.
+/// @param bits 16 or 24 for whole numbers, or 32 for floating point.
+inline WavHeader wavHeader(uint32_t dataBytes, uint32_t channels, uint32_t sampleRate, uint32_t bits = 32) {
+    const uint32_t sample = bits / 8;
     WavHeader h{};
     const auto text = [&](std::size_t at, const char* s) { std::memcpy(h.data() + at, s, 4); };
     const auto number = [&](std::size_t at, uint32_t v, std::size_t bytes) {
@@ -24,12 +26,12 @@ inline WavHeader wavHeader(uint32_t dataBytes, uint32_t channels, uint32_t sampl
     text(8, "WAVE");
     text(12, "fmt ");
     number(16, 16, 4);
-    number(20, 3, 2);  // IEEE float
+    number(20, bits == 32 ? 3 : 1, 2);  // IEEE float or PCM
     number(22, channels, 2);
     number(24, sampleRate, 4);
-    number(28, sampleRate * channels * 4, 4);
-    number(32, channels * 4, 2);
-    number(34, 32, 2);
+    number(28, sampleRate * channels * sample, 4);
+    number(32, channels * sample, 2);
+    number(34, bits, 2);
     text(36, "data");
     number(40, dataBytes, 4);
     return h;

@@ -34,6 +34,9 @@ cmake --build build -j
 - **Computer keyboard:** `Z` to `M` and `Q` to `U` are two octaves of piano keys, with the black keys in the row above. `,` and `.` change the octave. `Esc` silences everything.
 - **Knobs:** drag, with `Shift` for fine steps. Double-click resets. Right-click types a value. "5" means the unit on display; "5 ms", "2.4k" and "-inf" work too.
 - **Mixer:** along the bottom, a fader, pan, mute and solo per voice.
+- **Record the full mix:** *Record* beside the faders saves everything you hear as a WAV file, and *Play* plays it back.
+- **Record one voice:** the button next to a track's *Rec* says what Rec records into: its loop, a MIDI file, a WAV file, or several of them. To use the notes again with another sound, load the MIDI file into any track's loop from the same menu.
+- **Quality and folder:** set for the mix under *Files and quality…*, and for each track under the button next to *Rec*. Files go to `~/Music/Synthia` unless you choose another folder.
 - **Size:** `Ctrl` with `+`, `-` and `0`, or the A− and A+ buttons.
 
 ### Controllers

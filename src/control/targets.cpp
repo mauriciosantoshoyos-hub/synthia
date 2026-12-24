@@ -75,6 +75,24 @@ ControlTargets::ControlTargets(AudioEngine& engine) : engine_(engine) {
                                    [e](float x) { e->metronome().setOn(x >= 0.5f); },
                                    [e] { e->metronome().setOn(!e->metronome().on()); },
                                    [e, lit] { return lit(e->metronome().on()); }};
+    // Without a recorder, as in a plugin, these stay dark.
+    const auto tape = [e, lit](bool (Recorder::*on)() const) -> std::function<Light()> {
+        return [e, lit, on] {
+            const Recorder* r = e->recorder();
+            return r ? lit((r->*on)()) : Light::Dark;
+        };
+    };
+    const auto recordMix = [e](bool on) {
+        if (Recorder* r = e->recorder()) r->recordMix(on);
+    };
+    const auto playMix = [e](bool on) { e->playRecording(on); };
+    const auto recording = [e] { return e->recorder() && e->recorder()->recordingMix(); };
+    const auto playing = [e] { return e->recorder() && e->recorder()->playing(); };
+    targets_["mix.record"] = {Target::Kind::Switch, "Record the mix", "red", false, [recording] { return recording() ? 1.f : 0.f; },
+                              [recordMix](float x) { recordMix(x >= 0.5f); }, [=] { recordMix(!recording()); },
+                              tape(&Recorder::recordingMix)};
+    targets_["mix.play"] = {Target::Kind::Switch, "Play the recording", "green", false, [playing] { return playing() ? 1.f : 0.f; },
+                            [playMix](float x) { playMix(x >= 0.5f); }, [=] { playMix(!playing()); }, tape(&Recorder::playing)};
     targets_["transport.panic"] = {Target::Kind::Action, "Panic", "red", false, {}, {}, [e] { e->panic(); },
                                    [] { return Light::Off; }};
     targets_["voices.add"] = {Target::Kind::Action, "Add a voice", "white", true, {}, {}, {},

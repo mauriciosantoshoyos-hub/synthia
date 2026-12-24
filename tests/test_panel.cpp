@@ -26,8 +26,13 @@ struct Panel {
         fonts = {io.Fonts->Fonts[0], io.Fonts->Fonts[0], 13.f};
         applyStyle(theme, fonts.px);
         presets.clear(*engine);
+        setenv("XDG_MUSIC_DIR", user.path().c_str(), 1);  // clicks on Record must not write into a real home
+        engine->attach(&recorder);
     }
-    ~Panel() { ImGui::DestroyContext(); }
+    ~Panel() {
+        engine->attach(nullptr);
+        ImGui::DestroyContext();
+    }
     Panel(const Panel&) = delete;
     Panel& operator=(const Panel&) = delete;
 
@@ -65,6 +70,7 @@ struct Panel {
     std::unique_ptr<AudioEngine> engine = makeEngine();
     PresetStore presets{SYNTH_PRESET_DIR, user.path()};
     Controllers controllers{*engine, std::filesystem::path(SYNTH_PRESET_DIR).parent_path() / "maps", user.path() / "maps"};
+    Recorder recorder;
     PanelState state;
     HostInfo host;
     Theme theme = makeTheme(true);

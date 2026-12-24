@@ -63,6 +63,9 @@ public:
 
     bool on() const { return flag(POn); }
     bool recording() const { return flag(PRecord); }
+    /// Whether recording fills the loop. It is off for someone who only wants files.
+    bool filling() const { return filling_; }
+    void setFilling(bool on) { filling_ = on; }
     /// Length of the loop in quarter notes.
     double beats() const { return 4.0 * kLoopBars[choice(PBars)]; }
     double grid() const { return kQuantizeBeats[choice(PQuantize)]; }
@@ -112,6 +115,7 @@ private:
     std::atomic<int> count_{0};
     std::atomic<int> generation_{0};
     Shared<float> position_{-1.f};
+    Shared<bool> filling_{true};
 };
 
 }  // namespace synth

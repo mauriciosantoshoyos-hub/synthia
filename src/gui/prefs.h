@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "tape/record_format.h"
+
+#include <array>
 #include <filesystem>
 #include <map>
 #include <string>
@@ -28,6 +31,8 @@ struct UiPrefs {
     int bufferSize = 256;
     std::string midiDevice;   // empty = all devices
     std::map<std::string, std::string> controllerMaps;  // see MapChoices
+    RecordFormat mixRecording{true, false, 24, {}};
+    std::array<VoiceRecording, 8> voiceRecording{};  // by track
 
     bool operator==(const UiPrefs&) const = default;
 };

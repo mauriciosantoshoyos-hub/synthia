@@ -3,6 +3,7 @@
 
 #include "core/param_text.h"
 #include "gui/preset_menus.h"
+#include "gui/tape_panel.h"
 
 #include <algorithm>
 #include <cmath>
@@ -118,7 +119,8 @@ void drawTrack(const Style& s, PanelState& state, AudioEngine& engine, PresetSto
     const ImVec2 square(row, row);
     const float menuW = 11.f * s.px, lengthW = 5.4f * s.px;
     const float presetW = 2 * row + menuW + buttonWidth("Save") + buttonWidth("More…") + 4 * gap;
-    const float recordW = buttonWidth("● Rec"), loopW = buttonWidth("Loop"), clearW = buttonWidth("Clear");
+    const float intoW = 8.6f * s.px;
+    const float recordW = buttonWidth("● Rec") + intoW + gap, loopW = buttonWidth("Loop"), clearW = buttonWidth("Clear");
     const float loopRow = recordW + loopW + lengthW + clearW + row + 5 * gap, muteW = 2 * row + gap;
     // The picture takes what is left of the line. In a narrow window everything about the loop gets its own line.
     const float line = ImGui::GetContentRegionAvail().x, least = 7.f * s.px;
@@ -139,9 +141,12 @@ void drawTrack(const Style& s, PanelState& state, AudioEngine& engine, PresetSto
     flow(loopRow + pictureW);
     ImGui::BeginGroup();
     if (litButton(s, "● Rec", loop.recording(), s.theme.record, s.theme.onRecord)) engine.record(voice, !loop.recording());
-    hint(loop.recording() ? "Recording. Every round adds to the loop. Click to stop recording; the loop goes on."
-                          : "Record what you play on this voice into its loop.");
+    hint(!loop.recording() ? "Record this voice into what is chosen on the right."
+         : loop.filling()  ? "Recording. Every round adds to the loop. Click to stop recording; the loop goes on."
+                           : "Recording to a file. Click to stop.");
     mappable(s, idOf(voice, "loop.record"));
+    ImGui::SameLine(0, gap);
+    drawRecordInto(s, state, engine, voice, intoW);
     ImGui::SameLine(0, gap);
     if (button(s, "Loop", loop.on())) engine.loop(voice, !loop.on());
     hint(loop.on() ? "The loop plays along with the transport. Click to stop it." : "Play this voice's loop.");
@@ -178,6 +183,10 @@ void addVoice(AudioEngine& engine) {
 
 void removeVoice(PanelState& state, AudioEngine& engine, PresetStore& presets, int voice) {
     if (engine.voices().voiceCount() <= 1) return;
+    // Each track keeps its own way of recording. Recordings of tracks that move up end here.
+    auto& formats = state.prefs.voiceRecording;
+    for (int v = voice; v < kMaxVoices; ++v) engine.voices().voice(v).looper().setParam(Looper::PRecord, 0.f);
+    std::rotate(formats.begin() + voice, formats.begin() + voice + 1, formats.begin() + engine.voices().voiceCount());
     presets.removeVoice(engine, voice);
     state.editedCheck = 0.0;
 }
@@ -328,10 +337,28 @@ void drawSliders(const Style& s, PanelState& state, AudioEngine& engine) {
 
 void drawMixer(const Style& s, PanelState& state, AudioEngine& engine, const PresetStore& presets, bool tall) {
     state.outputLevel = std::max(engine.takeOutputPeak(), state.outputLevel * std::exp(-6.f * ImGui::GetIO().DeltaTime));
-    const float gap = 0.35f * s.px, room = ImGui::GetContentRegionAvail().x - 7.8f * s.px;
-    const float width = std::min(kStripMax * s.px, room / static_cast<float>(engine.voices().voiceCount()) - gap);
-    if (tall && width >= kStripMin * s.px) drawStrips(s, state, engine, presets, width);
-    else drawSliders(s, state, engine);
+    const float gap = 0.35f * s.px, all = ImGui::GetContentRegionAvail().x, room = all - 7.8f * s.px;
+    const float count = static_cast<float>(engine.voices().voiceCount());
+    Recorder* tape = engine.recorder();
+    // The recorder stands beside the faders if they leave it enough room, and else below them.
+    const float tapeMin = 24.f * s.px;
+    const auto stripFor = [&](float space) { return std::min(kStripMax * s.px, space / count - gap); };
+    const bool beside = tape && tall && stripFor(room - tapeMin - s.px) >= kStripMin * s.px;
+    const float width = stripFor(beside ? room - tapeMin - s.px : room);
+    if (!tall || width < kStripMin * s.px) {
+        drawSliders(s, state, engine);
+    } else {
+        const ImVec2 o = ImGui::GetCursorScreenPos();
+        drawStrips(s, state, engine, presets, width);
+        if (beside) {
+            const float x = count * (width + gap) + 0.4f * s.px + 7.4f * s.px + 2 * gap;
+            ImGui::SetCursorScreenPos(ImVec2(o.x + x, o.y));
+            drawTape(s, state, engine, std::min(all - x, 60.f * s.px), true);
+            ImGui::SetCursorScreenPos(o);
+            ImGui::Dummy(ImVec2(1, kTapeH * s.px));
+        }
+    }
+    if (tape && !beside) drawTape(s, state, engine, all, false);
 }
 
 }  // namespace synth::ui

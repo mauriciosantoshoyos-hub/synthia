@@ -46,6 +46,9 @@ add_library(synth_core STATIC
   src/control/mapper.cpp
   src/control/targets.cpp
   src/presets/preset_store.cpp
+  src/tape/midi_file.cpp
+  src/tape/recorder.cpp
+  src/tape/wav_file.cpp
   src/voice/voice.cpp
   src/voice/voice_manager.cpp
 )
@@ -71,6 +74,7 @@ add_library(synth_panel STATIC
   src/gui/mapping_bar.cpp
   src/gui/preset_menus.cpp
   src/gui/prefs.cpp
+  src/gui/tape_panel.cpp
   src/gui/theme.cpp
   src/gui/tracks.cpp
   src/gui/widgets.cpp
@@ -101,6 +105,7 @@ add_executable(synth_tests
   tests/test_engine.cpp
   tests/test_gui.cpp
   tests/test_loop.cpp
+  tests/test_tape.cpp
   tests/test_main.cpp
   tests/test_modules.cpp
   tests/test_notes.cpp

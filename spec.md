@@ -24,6 +24,8 @@ The same words are used in this spec, the code and the panel.
 | **Track** | A voice's row in the Voices section. |
 | **Loop** | Notes that a voice recorded and repeats. `Looper` in the code. |
 | **Click** | The metronome. |
+| **Recording** | A file with the sound of the full mix or of one voice (WAV), or the notes of one voice (MIDI). |
+| **Full mix** | Everything that leaves the final mixer: all voices with their levels, and the limiter. |
 | **Controller** | A MIDI device with buttons, pads, knobs or faders. |
 | **Control** | One button, pad, knob or fader of a controller. |
 | **Target** | Something in Synthia that a control can work, with an id such as `voice1.mixer.level`. |
@@ -111,6 +113,7 @@ Arp / Sequencer ──► note + gate
   - Below a threshold (e.g. 2 active voices or small blocks), render on the audio thread alone, since waking workers costs more than it saves.
   - In a plugin, the DAW already runs tracks on other cores, so there the synth starts no threads of its own.
   - Each voice's output is identical whether rendered serially or in parallel (tested).
+- **Recording never disturbs the sound.** The audio thread only puts samples and notes into lock-free queues that hold five seconds, and takes playback from another. One file thread does everything else. A recording starts and ends on a block, and several can run at once. The WAV header is brought up to date twice a second, so after a crash the file still plays. A plugin has no recorder.
 - **Block processing, exact timing.** The audio callback asks for one block. Inside it, notes, sequencer steps and arpeggiator steps start on their exact sample. Live MIDI is played one block late, which keeps the time between notes exact.
 - **A silent voice sleeps.** It renders nothing until the next note, once its envelope and tails have ended. When it wakes, it takes over any settings that changed meanwhile at once.
 - **Nothing clicks when a setting changes.** Continuous values glide over about 5 ms, choices (wave, distortion mode, phaser stages) crossfade, and reverb sizes glide like tape. Tests change them in mid-note and measure the largest step.
@@ -206,6 +209,9 @@ Bypassed effects cost no CPU. Delay and reverb tails keep ringing after the note
 |---|---|
 | Voice output (display only) | Scope, spectrum and level meter of the selected voice, before the final mixer; no controls |
 | Final mixer | For each active voice: level −inf to +6 dB (default 0; −60 dB and below is silence) and pan L–R (equal power, −3 dB in the middle); mute and solo (while any voice in use is soloed, only soloed voices are heard; mute wins over solo); master level −inf to +6 dB; a limiter on the master output that never lets the peak past 0.98 and leaves everything below it untouched (with a "limiting" light) |
+| Recorder: full mix | Record and play back. Always a WAV file: everything is baked in, the click is left out. Play, stop, back to the start, and a click on the picture to go somewhere. Playing a recording stops the transport, and starting to record stops playback. A recording made at another sample rate is converted. |
+| Recorder: each voice | A track's Rec records into any of: its loop (default), a MIDI file, a WAV file. The WAV is the voice's finished sound before the mixer, so level, pan, mute and solo don't matter. The MIDI file holds the notes that were heard, including those of the sequencer, the loop and the arpeggiator, with pitch bend, mod wheel and tempo. Without the loop, Rec leaves the transport alone. A MIDI file can be loaded into any track's loop (up to 8 bars and 256 notes), which plays it with that track's sound. |
+| Recording format | For the mix and for each voice on its own: 16-bit, 24-bit (default) or 32-bit float, and a folder (default `$XDG_MUSIC_DIR/Synthia` or `~/Music/Synthia`). The sample rate is the engine's. Names start with the time, such as `2026-12-24T081500-voice-2-Pluck.wav`; no file is ever written over. |
 | Audio engine | Sample rate 44.1 or 48 kHz; buffer 64–1024 samples; shows latency (buffer ÷ rate); parallel rendering on or off; shows the share of the available time that rendering takes |
 | Presets | Each voice has its own preset, shown on its track. Loading one changes only the selected voice: never another voice, the voice count, the mixer or the tempo. Any voice can be removed, and the ones after it move up. That changes no sound, and the voice comes back as it was when a voice is added again. Loops, mute and solo belong to the setup, not to the preset. The preset list shows categories on the left and their presets on the right, stays open while sounds are tried, and has a "Your own" group. Also previous/next, Save, Save as (with a name and a category), Rename, change of category, Delete, and Init. Anything a file leaves out gets its default, so no preset depends on the one before. Factory presets are read-only; saving under the same name makes a user preset that takes its place until it is deleted. Save lights up while the voice has unsaved changes. Loading another preset keeps them, and More… brings them back. |
 | Play chords | In More…: gives all eight voices the selected voice's sound and shares the notes of a keyboard among them, because a voice plays one note at a time. |
@@ -221,9 +227,9 @@ Bypassed effects cost no CPU. Delay and reverb tails keep ringing after the note
 - **Knobs:** drag up or right, Shift for fine steps, double-click to reset, right-click to type a value. The mouse wheel always scrolls the page and never changes a value.
 - **Sequencer steps:** click for on or off, drag up or down for the note, right-click to select without changing.
 - **The computer keyboard and the on-screen piano play the selected voice.** A key lets go even if it is released in a text field or another window.
-- **Remembered between launches:** text size, theme, window size, open sections, mixer height, audio and MIDI device, each controller's map, sample rate and buffer.
+- **Remembered between launches:** text size, theme, window size, open sections, mixer height, audio and MIDI device, each controller's map, sample rate and buffer, and how the mix and each track are recorded.
 - **Voices come first,** in a section that folds. Each track has the number (click to select), preset, Save, More…, mute, solo, Rec, Loop, length, a picture of the loop and ×. Folded, the header still tells how many voices there are and which one is shown.
-- **The mixer stays at the bottom:** an upright fader with a meter, pan, mute and solo per voice. In a low or narrow window, or when *Tall mixer* is off, it is a row of sliders.
+- **The mixer stays at the bottom:** an upright fader with a meter, pan, mute and solo per voice. In a low or narrow window, or when *Tall mixer* is off, it is a row of sliders. The recorder for the full mix is beside the faders, or below them when there is no room.
 - **Nothing sounds at the start.** The transport stands still until Play, unless a preset was named on the command line.
 - **Play in the top bar drives everything:** all loops, all sequencers that are on, and the click. **Play on the sequencer card** is for that sequencer: it switches it on and starts it at step 1, or joins what is playing already. Its Stop leaves other loops and sequencers playing.
 - **Mapping mode** outlines everything that can be assigned and marks what is. Nothing on the panel can be changed by accident meanwhile. A voice's sound controls are assigned for the selected voice unless *Voice N only* is chosen; those on tracks and in the mixer are for their own voice.
@@ -268,6 +274,7 @@ A map says what a controller has and what each control does. It is a JSON file, 
 | `voice1.steps.1` to `.32` | Sequencer steps |
 | `voice1.select` | Select it (not with `selected`) |
 | `voice1.<group>.<parameter>` | Any parameter, with the names used in preset files, such as `selected.filters.lp.cutoff` |
+| `mix.record`, `mix.play` | Record the full mix, and play the recording |
 | `master.level`, `transport.play`, `transport.tempo`, `transport.click`, `transport.panic`, `voices.add`, `voices.remove` | For all voices |
 
 ---
@@ -292,11 +299,12 @@ synthia/
     fx/         effect base, delay line, distortion + bitcrusher, compressor + EQ,
                 chorus + flanger + phaser + tremolo, delay + reverb
     notes/      held notes, arpeggiator, sequencer, loop, clock, step rates
+    tape/       recorder, WAV and MIDI files
     control/    controller maps, targets, and the mapper between them
     midi/       ALSA input, and output for lights
     presets/    preset files and the preset store
     gui/        layout, theme, analysis and prefs (no window needed, so they are tested);
-                widgets, cards, tracks, mapping bar and app (drawing)
+                widgets, cards, tracks, tape panel, mapping bar and app (drawing)
     standalone/ main, audio output, display scale, synth-render
     plugin/     DPF front end, host parameters
   third_party/  doctest, imgui, inter (license), nlohmann

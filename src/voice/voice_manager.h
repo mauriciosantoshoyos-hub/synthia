@@ -28,7 +28,9 @@ public:
     void reset();
     /// @brief Render and mix one block.
     /// @param events MIDI in time order.
-    void process(float* interleavedStereo, int frames, const Context& ctx, const MidiEvent* events, int eventCount);
+    /// @param tape   A recording to play along, as interleaved stereo, or nullptr.
+    void process(float* interleavedStereo, int frames, const Context& ctx, const MidiEvent* events, int eventCount,
+                 const float* tape = nullptr);
     /// @brief Fade every voice out and clear all tails. Audio thread only.
     void silenceAll();
 
@@ -55,6 +57,9 @@ public:
     FinalMixer& mixer() { return mixer_; }
     const FinalMixer& mixer() const { return mixer_; }
 
+    /// A voice's last block, before the mixer. Audio thread only.
+    const float* left(int v) const { return left_[static_cast<std::size_t>(v)].data(); }
+    const float* right(int v) const { return right_[static_cast<std::size_t>(v)].data(); }
     /// The selected voice's last block, for the scope. Audio thread only.
     const float* selectedLeft() const { return left_[static_cast<std::size_t>(selected_.get())].data(); }
     const float* selectedRight() const { return right_[static_cast<std::size_t>(selected_.get())].data(); }

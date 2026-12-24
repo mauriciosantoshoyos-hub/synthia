@@ -20,8 +20,10 @@
 #include "notes/sequencer.h"
 
 #include <array>
+#include <bitset>
 #include <cstdint>
 #include <limits>
+#include <span>
 
 namespace synth {
 
@@ -129,6 +131,20 @@ public:
     bool awake() const { return awake_; }
     /// Loudest output sample of the last block, for the panel's meter.
     float peak() const { return peak_; }
+    /// @brief Forget what was played in the last block. Call it before each block.
+    void clearPlayed();
+    /// @brief The notes, bends and wheel moves of this block, with their sampleOffset, for a recording.
+    ///
+    /// They are what is heard: the arpeggiator's notes rather than the chord, and the sequencer's and loop's too.
+    std::span<const MidiEvent> played() const { return {played_.data(), static_cast<std::size_t>(playedCount_)}; }
+    /// @brief Call `fn(event)` for each note that was sounding already before this block, and for moved wheels.
+    template <typename Fn>
+    void eachPlayedBefore(Fn&& fn) const {
+        if (bendBefore_.status) fn(bendBefore_);
+        if (wheelBefore_.status) fn(wheelBefore_);
+        for (int n = 0; n < 128; ++n)
+            if (playingBefore_.test(static_cast<std::size_t>(n))) fn(noteOnEvent(0, n, 100));
+    }
     /// The note being played, or -1. For the panel.
     int soundingNote() const { return shownNote_; }
 
@@ -179,6 +195,9 @@ private:
     void finishRecording(int index);
     void finishAllRecording();
     bool fxRinging() const;
+    void note(MidiEvent e);
+    void noteStart(int note, int velocity);
+    void noteEnds();
     void render(float* left, float* right, int frames, const Context& ctx);
     void renderModulation(int frames, const Context& ctx);
 
@@ -236,6 +255,13 @@ private:
     Smoother pitchDepth_{}, cutoffDepth_{}, volumeDepth_{}, volumeMod_{}, level_{};
     Shared<float> peak_{0.f};
     Shared<int> shownNote_{-1};
+
+    // For recordings: what this block played, and which notes were told to have started.
+    std::array<MidiEvent, 256> played_{};
+    int playedCount_ = 0;
+    int playedAt_ = 0;  // where in the block we are
+    std::bitset<128> playing_{}, playingBefore_{};
+    MidiEvent bend_{}, wheel_{}, bendBefore_{}, wheelBefore_{};
 
     std::array<float, kMaxBlock> buf_{}, noiseBuf_{}, envBuf_{}, lfoBuf_{}, centsBuf_{}, octBuf_{}, volBuf_{};
 };

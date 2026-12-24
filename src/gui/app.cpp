@@ -5,6 +5,7 @@
 #include "gui/cards.h"
 #include "gui/mapping_bar.h"
 #include "gui/preset_menus.h"
+#include "gui/tape_panel.h"
 #include "gui/tracks.h"
 #include "gui/widgets.h"
 #include "imgui_internal.h"  // ClosePopupToLevel: ImGui has no public way to close a menu from outside it
@@ -385,6 +386,7 @@ void drawPanel(PanelState& state, AudioEngine& engine, PresetStore& presets, Con
         state.mapHeard.reset();
     }
     ui::followControllers(state, engine, presets, controllers);
+    ui::followRecorder(state, engine, presets);
     if (ImGui::GetTime() >= state.editedCheck) {
         for (int v = 0; v < engine.voices().voiceCount(); ++v) state.edited[static_cast<std::size_t>(v)] = presets.edited(engine, v);
         state.editedCheck = ImGui::GetTime() + 0.5;

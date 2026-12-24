@@ -5,6 +5,7 @@
 #include "engine/midi_event.h"
 #include "engine/ring_buffer.h"
 #include "notes/clock.h"
+#include "tape/recorder.h"
 #include "voice/voice_manager.h"
 
 #include <array>
@@ -38,19 +39,34 @@ public:
         panic_ = true;
     }
 
-    /// @brief Start or stop recording into a voice's loop.
+    /// @brief Start or stop recording a voice, into its loop and to files, as it is set up.
     ///
-    /// Starting also turns the loop on, starts the transport, and selects the voice, so that what is played
-    /// next goes to the voice that listens.
+    /// Starting also selects the voice, so that what is played next goes to the voice that listens. If it fills
+    /// the loop, that also turns the loop on and starts the transport.
     void record(int voice, bool on) {
         if (on) voices_.setSelected(voice);
         voices_.setRecording(voice, on);
-        if (on) clock_.setPlaying(true);
+        if (on && voices_.voice(voice).looper().filling()) clock_.setPlaying(true);
     }
     /// @brief Start or stop a voice's loop. Starting also starts the transport.
     void loop(int voice, bool on) {
         voices_.setLooping(voice, on);
         if (on) clock_.setPlaying(true);
+    }
+
+    /// @brief Connect a recorder, or take it off with nullptr. Only while nothing renders. It must outlive its use here.
+    void attach(Recorder* recorder) {
+        recorder_ = recorder;
+        if (recorder) recorder->prepare(sampleRate_);
+    }
+    Recorder* recorder() const { return recorder_; }
+    /// @brief Play the recording that is chosen, or pause it. The transport stops, or both would sound at once.
+    void playRecording(bool on) {
+        Recorder* const r = recorder_;
+        if (!r) return;
+        if (!on) return r->pause();
+        clock_.setPlaying(false);
+        r->play();
     }
 
     VoiceManager& voices() { return voices_; }
@@ -89,6 +105,7 @@ private:
     Shared<float> load_{0.f};
     Shared<int> lastNote_{-1};
     Shared<bool> panic_{false};
+    std::atomic<Recorder*> recorder_{nullptr};
 };
 
 }  // namespace synth

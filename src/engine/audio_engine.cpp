@@ -27,6 +27,7 @@ void AudioEngine::prepare(float sampleRate, int blockSize) {
     ctx_.setSampleRate(sampleRate);
     ctx_.blockSize = blockSize_;
     voices_.prepare(sampleRate, kMaxBlock);
+    if (Recorder* r = recorder_) r->prepare(sampleRate);
     reset();
 }
 
@@ -98,7 +99,9 @@ void AudioEngine::processChunk(float* out, int frames, const MidiEvent* events, 
     ctx_.restarted = span.restarted;
     ctx_.beatStart = span.start;
     ctx_.beatsPerSample = span.perSample;
-    voices_.process(out, frames, ctx_, events, eventCount);
+    Recorder* const recorder = recorder_.load(std::memory_order_acquire);
+    voices_.process(out, frames, ctx_, events, eventCount, recorder ? recorder->playBlock(frames) : nullptr);
+    if (recorder) recorder->recordBlock(out, frames, ctx_.bpm, voices_);  // without the click
     metronome_.process(out, frames, ctx_);
 
     float peak = peak_;

@@ -21,8 +21,9 @@ public:
     /// @brief Mix `voiceCount` stereo voices into one interleaved stereo buffer.
     ///
     /// @param inUse How many of them belong to the sound. The rest only fade out, and their solo doesn't count.
+    /// @param tape  A recording to add as it is, or nullptr. Only the limiter acts on it.
     void mix(float* interleavedStereo, const float* const* left, const float* const* right, int frames,
-             int voiceCount, int inUse);
+             int voiceCount, int inUse, const float* tape = nullptr);
 
     void setVoiceLevelDb(int v, float db) {
         if (valid(v)) levelDb_[v] = clampf(db, kSilentDb, kMaxMixDb);

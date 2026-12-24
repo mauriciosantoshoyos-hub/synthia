@@ -112,7 +112,50 @@ void Voice::letGoOfKeyboard() {
     setHeld(withoutReasons(held_, kHeldByKey | kHeldByPedal | kHeldByLatch));
 }
 
+void Voice::clearPlayed() {
+    playedCount_ = 0;
+    playedAt_ = 0;
+    playingBefore_ = playing_;
+    bendBefore_ = bend_;
+    wheelBefore_ = wheel_;
+}
+
+void Voice::note(MidiEvent e) {
+    if (playedCount_ == static_cast<int>(played_.size())) return;
+    e.status = e.type();
+    e.sampleOffset = playedAt_;
+    played_[static_cast<std::size_t>(playedCount_++)] = e;
+}
+
+/// Tell the recording that a note starts. Notes that ended by now end first, so that only those that really
+/// overlap do so in the file.
+void Voice::noteStart(int n, int velocity) {
+    noteEnds();
+    if (playedCount_ + 2 > static_cast<int>(played_.size())) return;
+    if (playing_.test(static_cast<std::size_t>(n))) note(noteOffEvent(0, n));
+    playing_.set(static_cast<std::size_t>(n));
+    note(noteOnEvent(0, n, std::max(1, velocity)));
+}
+
+/// Tell the recording about notes that aren't held any more. With the arpeggiator on, only its own note counts.
+void Voice::noteEnds() {
+    if (playing_.none()) return;
+    std::bitset<128> still;
+    if (arp_.on()) {
+        if (sounding_ >= 0) still.set(static_cast<std::size_t>(sounding_));
+    } else {
+        for (int i = 0; i < held_.count; ++i) still.set(held_.notes[static_cast<std::size_t>(i)].note);
+    }
+    for (std::size_t n = 0; n < playing_.size(); ++n) {
+        if (!playing_.test(n) || still.test(n)) continue;
+        if (playedCount_ == static_cast<int>(played_.size())) return;  // told with the next block
+        playing_.reset(n);
+        note(noteOffEvent(0, static_cast<int>(n)));
+    }
+}
+
 void Voice::startNote(int note, int velocity, bool overlapping) {
+    noteStart(note, velocity);
     // A panic fade must not swallow a new note. And a voice that slept takes over settings that changed
     // meanwhile at once: gliding there from the old sound would color the start of the note.
     if (fadeLeft_ > 0 || !awake_) resetSound();
@@ -163,6 +206,10 @@ void Voice::setHeld(const HeldNotes& now) {
 
 void Voice::handleMidi(const MidiEvent& ev) {
     if (recording_) record(ev);
+    if (ev.type() == 0xE0 || ev.isControl(1)) {
+        (ev.isControl(1) ? wheel_ : bend_) = ev;
+        note(ev);
+    }
     if (ev.isNoteOn()) {
         keyDown(ev.data1, ev.data2);
     } else if (ev.isNoteOff()) {
@@ -252,7 +299,7 @@ void Voice::stepSequencer() {
 /// Start, stop or move the loop as its switches and the transport ask.
 void Voice::followLoop(const Context& ctx, bool jumped) {
     nowBeat_ = ctx.beatStart;
-    const bool record = ctx.playing && looper_.recording();
+    const bool record = ctx.playing && looper_.recording() && looper_.filling();
     if (recording_ && (!record || jumped || loopBeats_ != looper_.beats())) finishAllRecording();
     recording_ = record;
 
@@ -367,6 +414,7 @@ void Voice::process(float* left, float* right, int frames, const Context& ctx, c
     while (pos < frames) {
         // Everything due now, in the order a player would do it: let go, then press, then arpeggiate.
         const auto due = [&](double beat) { return offsetOf(beat, ctx, frames) <= pos; };
+        playedAt_ = pos;
         if (seqTrack_.note >= 0 && due(seqTrack_.offBeat)) {
             const int note = seqTrack_.note;
             seqTrack_.note = -1;
@@ -391,6 +439,8 @@ void Voice::process(float* left, float* right, int frames, const Context& ctx, c
             ++arpTrack_.next;
             if (!held_.empty()) stepArpeggiator(beat);
         }
+
+        noteEnds();
 
         int end = frames;
         const auto stopAt = [&](int offset) {

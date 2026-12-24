@@ -41,7 +41,7 @@ void VoiceManager::setRecording(int v, bool on) {
     for (int i = 0; i < voiceCount(); ++i) {
         if (i != v && !sharesKeyboard()) continue;
         voice(i).looper().setParam(Looper::PRecord, on ? 1.f : 0.f);
-        if (on) voice(i).looper().setParam(Looper::POn, 1.f);
+        if (on && voice(i).looper().filling()) voice(i).looper().setParam(Looper::POn, 1.f);
     }
 }
 
@@ -143,8 +143,9 @@ void VoiceManager::followSettings() {
 }
 
 void VoiceManager::process(float* interleavedStereo, int frames, const Context& ctx, const MidiEvent* events,
-                           int eventCount) {
+                           int eventCount, const float* tape) {
     frames = std::min(frames, kMaxBlock);
+    for (Voice& v : voices_) v.clearPlayed();
     followSettings();
     const int count = liveCount_;
 
@@ -184,7 +185,7 @@ void VoiceManager::process(float* interleavedStereo, int frames, const Context& 
         lp[v] = left_[static_cast<std::size_t>(v)].data();
         rp[v] = right_[static_cast<std::size_t>(v)].data();
     }
-    mixer_.mix(interleavedStereo, lp, rp, frames, kMaxVoices, count);
+    mixer_.mix(interleavedStereo, lp, rp, frames, kMaxVoices, count, tape);
 }
 
 }  // namespace synth
