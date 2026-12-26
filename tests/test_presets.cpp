@@ -152,7 +152,7 @@ TEST_CASE("a preset never inherits from the one before it") {
 
 TEST_CASE("every factory preset and setup loads, makes sound, behaves and can be found") {
     PresetStore store(SYNTH_PRESET_DIR, "/nonexistent");
-    CHECK(store.sounds().size() == 90);
+    CHECK(store.sounds().size() == 170);
     CHECK(store.setups().size() == 22);
     std::set<int> used;
     const auto listen = [](AudioEngine& e) {

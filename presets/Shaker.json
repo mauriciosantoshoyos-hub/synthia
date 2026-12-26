@@ -1,0 +1,1 @@
+{"name":"Shaker","category":"Drums","voice":[{"noise":{"noise.on":1,"noise.color":0},"mix":{"mix.noise":0.8,"mix.osc":0},"filters":{"lp.on":0,"bp.on":1,"bp.cutoff":6200,"bp.res":0.35,"hp.on":1,"hp.cutoff":3500,"hp.res":0},"env":{"env.attack":0.022,"env.decay":0.06,"env.sustain":0.0,"env.release":0.05},"amp":{"amp.velsens":0.85},"out":{"out.level":1.0}}]}

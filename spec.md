@@ -241,7 +241,7 @@ Bypassed effects cost no CPU. Delay and reverb tails keep ringing after the note
 - **Every parameter has a control,** with its value and unit in words. Choices are buttons with names, never knobs. An effect or module that is off is dimmed.
 - **Graphs show the real thing.** They use the same functions as the sound: filter and EQ curves, envelope, distortion, compressor. The filter and EQ curves can be dragged.
 - **Knobs:** drag up or right, Shift for fine steps, double-click to reset, right-click to type a value. The mouse wheel always scrolls the page and never changes a value.
-- **Sequencer steps:** click for on or off, drag up or down for the note, drag sideways to move it to another step (the two trade places; with Ctrl it is copied), right-click to select without changing. There is a row for each note of the track. A further note that is switched on for the first time stacks a major chord on the lowest one. Resting rows are grey and don't react.
+- **Sequencer steps:** click for on or off, drag up or down for the note, drag sideways to move it to another step (the two trade places; with Ctrl it is copied), right-click to select without changing. There is a row for each note of the track. A further note that is switched on for the first time stacks a major chord on the lowest one. Resting rows are grey and don't react. Clear empties the pattern, resting rows included. Until there is a new one, its button brings the steps back.
 - **The computer keyboard and the on-screen piano play the selected track.** A key lets go even if it is released in a text field or another window.
 - **Remembered between launches:** text size, theme, window size, open sections, mixer height, audio and MIDI device, each controller's map, sample rate and buffer, and how the mix and each track are recorded.
 - **Badges:** a part that exists once per note has "×N" beside its title when the track plays N notes, N > 1. Effects and LFOs never have one.
@@ -292,6 +292,7 @@ A map says what a controller has and what each control does. It is a JSON file, 
 | `song.on`, `song.repeat`, `song.record` | The song |
 | `voice1.preset.next`, `.previous` | Presets |
 | `voice1.steps.1` to `.32` | Sequencer steps, first row |
+| `voice1.steps.clear` | Clear the steps |
 | `voice1.steps.record`, `.rest` | Record keys into the steps, and leave a step silent |
 | `voice1.select` | Select it (not with `selected`) |
 | `voice1.<group>.<parameter>` | Any parameter, with the names used in preset files, such as `selected.filters.lp.cutoff` or `selected.notes.count` |
@@ -408,7 +409,7 @@ Each phase ends with something you can run and hear. Don't start the next one un
 
 - JSON save and load (`nlohmann/json`) for the track count, every track and the final mixer.
 - Presets per track, setups, and the preset list with categories (section 4).
-- 89 factory presets besides Init, and 22 setups: grooves, stacks and chords.
+- 169 factory presets besides Init, and 22 setups: grooves, stacks and chords.
 - **GUI:** the preset browser in the top bar replaces the placeholder; loading a preset updates every knob and graph.
 
 **Done when:** saving, quitting, relaunching and loading reproduces the same sound and the same panel.
