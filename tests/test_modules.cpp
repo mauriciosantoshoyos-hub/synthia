@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "core/denormals.h"
 #include "doctest.h"
 #include "helpers.h"
 
@@ -170,4 +171,15 @@ TEST_CASE("lfo rate and shapes") {
         CHECK(std::abs(risingCrossings(x) - 4) <= 1);
         CHECK(peak(x) == doctest::Approx(1.f).epsilon(0.01));
     }
+}
+
+TEST_CASE("numbers too small to hear are treated as zero while the guard lives") {
+    volatile float tiny = 1e-38f;
+    const auto smaller = [&] { return tiny * 0.01f; };
+    REQUIRE(smaller() > 0.f);
+    {
+        const ScopedNoDenormals guard;
+        CHECK(smaller() == 0.f);
+    }
+    CHECK(smaller() > 0.f);
 }

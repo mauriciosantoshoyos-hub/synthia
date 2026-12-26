@@ -35,6 +35,7 @@ std::string narrow(const wchar_t* text);
 
 // On Windows, a folder named "portable" next to the program holds settings, presets and maps. Then the whole
 // program is one folder that can be moved or copied. Without it they are in %APPDATA%/Synthia.
+// On macOS they are in ~/Library/Application Support/Synthia. On both systems, the variables below still win.
 
 /// @brief Return the folder for settings: $SYNTH_CONFIG_DIR, $XDG_CONFIG_HOME/synth or ~/.config/synth.
 std::filesystem::path configDir();
@@ -46,11 +47,15 @@ std::filesystem::path userPresetDir();
 /// @brief Return the folder with the presets that came with the program, or an empty path.
 ///
 /// Looks at $SYNTH_PRESET_DIR, then ../share/synth/presets next to the program (how it is installed),
-/// then in a presets folder one or two levels up (running from a build folder).
+/// then in ../Resources/presets (inside Synthia.app), then in a presets folder one or two levels up (running from a
+/// build folder).
 std::filesystem::path factoryPresetDir();
 /// @brief Controller maps: the user's own, and the ones that came with the program.
 std::filesystem::path userMapDir();
 std::filesystem::path factoryMapDir();
+
+/// @brief Write a path as an address that begins with file://, for systems that open nothing else.
+std::string fileUrl(const std::filesystem::path& path);
 
 /// @brief Return the user's home folder.
 std::filesystem::path homeDir();

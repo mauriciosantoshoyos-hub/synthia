@@ -8,6 +8,8 @@
 #include <sched.h>
 #include <sys/resource.h>
 #include <unistd.h>
+#elif defined(__APPLE__)
+#include <pthread.h>
 #endif
 
 namespace synth {
@@ -20,6 +22,8 @@ void raiseThreadPriority() {
     sched_param priority{};
     priority.sched_priority = 5;
     (void)pthread_setschedparam(pthread_self(), SCHED_FIFO, &priority);
+#elif defined(__APPLE__)
+    pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);  // also keeps it on the fast cores
 #endif
 }
 
@@ -29,6 +33,8 @@ void lowerThreadPriority() {
 #elif defined(__linux__)
     // On Linux this is about the calling thread alone.
     setpriority(PRIO_PROCESS, static_cast<id_t>(gettid()), 10);
+#elif defined(__APPLE__)
+    pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0);
 #endif
 }
 

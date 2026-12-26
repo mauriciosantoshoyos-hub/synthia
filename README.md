@@ -2,31 +2,48 @@
 
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy_Me_a_Coffee-support-FFDD00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/mauriciosarr)
 
-A software synthesizer with one to eight tracks, for Linux and Windows. Each track has its own sound, effects, arpeggiator, sequencer and loop, and plays one to eight notes at once. What it does and why is in [spec.md](spec.md).
+A software synthesizer with one to eight tracks, for Linux, Windows and macOS. Each track has its own sound, effects, arpeggiator, sequencer and loop, and plays one to eight notes at once. What it does and why is in [spec.md](spec.md).
 
 ![The panel](docs/panel.png)
 
 ## Run it with Guix
 
 ```
-./guix_run.scm
+./start_guix.scm
 ```
 
-This builds into `./output` the first time, and again whenever the source has changed. `./guix_run.scm --rebuild` starts from nothing. Arguments after `--` go to the program.
+This gets the newest version, and builds it into `./output` when something has changed. `--no-update` leaves the source as it is, and `--rebuild` starts from nothing. Arguments after `--` go to the program.
 
 To install it: `guix package -f guix.scm`.
 
 ## Run it on Windows
 
-1. Put `win_start.bat` into a folder of its own. It is at the top of this repository.
-2. Double-click it. The first time, it gets everything it needs and builds Synthia, which takes some minutes. GitHub may ask you to sign in.
+1. Put `start_win.bat` into a folder of its own. It is at the top of this repository.
+2. Double-click it. The first time, it gets everything it needs and builds Synthia, which takes some minutes.
 3. Start Synthia with the same file from then on. It looks for a newer version first, and builds only what has changed.
 
 It needs Windows 10 or 11 (64-bit) and about 2 GB of disk space, and installs nothing. The compiler (280 MB), SDL2, and Git if you don't have it are downloaded once, into a folder `.win` beside the file.
 
 **The finished program** is the folder `Synthia-Windows`. It is complete: copy it to another computer or a USB stick and start `Synthia.exe`. Your settings, presets and maps are in its folder `portable`, and an update never touches them. Without that folder they go to `%APPDATA%\Synthia`.
 
-`win_start.bat --no-start` only updates and builds, and `--rebuild` starts from nothing. Other arguments go to the program.
+`start_win.bat --no-start` only updates and builds, and `--rebuild` starts from nothing. Other arguments go to the program.
+
+## Run it on macOS
+
+Open Terminal and paste these two lines:
+
+```
+git clone https://github.com/mauriciosantoshoyos-hub/synthia.git
+synthia/start_macos.command
+```
+
+The first time takes some minutes. If your Mac has no compiler yet, it offers to install Apple's. From then on, double-click `start_macos.command` in the folder `synthia`. It looks for a newer version first, and builds only what has changed.
+
+It needs macOS 11 or newer. CMake (90 MB) and SDL2 are downloaded once, into a folder `.mac` beside the file.
+
+**The finished program** is `Synthia.app` in the same folder. It is complete: drag it into *Applications*, or copy it to another Mac of the same kind (Intel or Apple). A Mac that gets it over the internet asks before it starts it for the first time; allow that under *System Settings → Privacy & Security*. macOS asks for the microphone when you add a mic track, and again after an update.
+
+`--no-start` and `--rebuild` work as on Windows.
 
 ## Build it with CMake
 
@@ -49,7 +66,7 @@ cmake --build build -j
 - **Your voice:** *Add a mic track*, choose how many bars, press *Rec* and sing. Four clicks count you in, and it stops by itself. Wear headphones. *Hear me* lets you hear yourself with the effects. Once for your equipment, click the *Mic* meter and then *Measure*, so that recordings are exactly in time.
 - **Play** (or `Space`) starts all loops and sequencers together. The sequencer has a Play button of its own.
 - **Arpeggiator:** plays the notes of a chord one by one. It takes them from the keys, the loop and the sequencer. To arpeggiate a sequence, switch both on, pick a chord next to *Hold*, and give the sequencer a slower rate than the arpeggiator, such as 1/4 and 1/16.
-- **Sequencer:** click steps on, drag them up or down for the note or sideways to another step (`Ctrl` copies), or press *Rec* on its card and play. While it runs, each note goes to the nearest step. With several notes on the track, each step has a row for each note. While it is stopped, each key or chord fills one step and moves on to the next, and *Rest* leaves one silent.
+- **Sequencer:** click steps on, drag them up or down for the note or sideways to another step (`Ctrl` copies; `Cmd` on a Mac), or press *Rec* on its card and play. While it runs, each note goes to the nearest step. With several notes on the track, each step has a row for each note. While it is stopped, each key or chord fills one step and moves on to the next, and *Rest* leaves one silent.
 - **Presets:** choosing one changes only that track, and only its sound: your pattern and the number of notes stay. **Setups…** loads or saves all tracks together, and has complete grooves to start from.
 - **Computer keyboard:** `Z` to `M` and `Q` to `U` are two octaves of piano keys, with the black keys in the row above. `,` and `.` change the octave. `Esc` silences everything.
 - **Knobs:** drag, with `Shift` for fine steps. Double-click resets. Right-click types a value. "5" means the unit on display; "5 ms", "2.4k" and "-inf" work too.
@@ -59,7 +76,7 @@ cmake --build build -j
 - **Save Project** (top bar) puts everything into one folder: `project.json`, which brings it all back, and MIDI and WAV files of each track and of the mix for other programs. **Import Project** opens it again, and can undo that. The WAV files are worked out while you go on playing.
 - **Export Track** (on each track) does the same for one track, and **Import Track** adds it to any project.
 - **Quality and folder:** set for the mix under *Files and quality…*, and for each track under the button next to *Rec*. Files go to `Synthia` in your music folder unless you choose another folder.
-- **Size:** `Ctrl` with `+`, `-` and `0`, or the A− and A+ buttons.
+- **Size:** `Ctrl` (`Cmd` on a Mac) with `+`, `-` and `0`, or the A− and A+ buttons.
 
 ### Controllers
 
@@ -78,9 +95,9 @@ An **Akai APC mini mk2** works as soon as it is plugged in, lights included. If 
 
 A fader does nothing until it reaches the value on the screen, so the sound never jumps.
 
-**To change it, or to use another controller:** press *Map controls*, click anything outlined on the panel, and then use the button, pad, knob or fader that should do it. *Done* or `Esc` ends it. Each controller's map is a text file in `~/.local/share/synth/maps` (on Windows `portable\maps`); [maps](maps) has the ones that come with Synthia, and [spec.md](spec.md#controller-maps) explains the format.
+**To change it, or to use another controller:** press *Map controls*, click anything outlined on the panel, and then use the button, pad, knob or fader that should do it. *Done* or `Esc` ends it. Each controller's map is a text file in `~/.local/share/synth/maps` (on Windows `portable\maps`, on macOS `~/Library/Application Support/Synthia/maps`); [maps](maps) has the ones that come with Synthia, and [spec.md](spec.md#controller-maps) explains the format.
 
-Your presets are in `~/.local/share/synth/presets` (setups in `setups` below it), and settings in `~/.config/synth/ui.json`. On Windows, all of them are in `Synthia-Windows\portable`.
+Your presets are in `~/.local/share/synth/presets` (setups in `setups` below it), and settings in `~/.config/synth/ui.json`. On Windows, all of them are in `Synthia-Windows\portable`, and on macOS in `~/Library/Application Support/Synthia`.
 
 ## Test
 

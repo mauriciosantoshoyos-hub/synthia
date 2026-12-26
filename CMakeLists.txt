@@ -1,4 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
+# For macOS only, and it has to come first. Older versions lack what the threads wait with.
+set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "Oldest macOS that the program runs on")
 project(synth VERSION 0.9.0 LANGUAGES CXX)
 
 include(GNUInstallDirs)
@@ -21,7 +23,7 @@ add_library(synth_warnings INTERFACE)
 target_compile_options(synth_warnings INTERFACE -Wall -Wextra -Wpedantic -Wshadow $<$<BOOL:${SYNTH_WERROR}>:-Werror>)
 
 find_package(Threads REQUIRED)
-if(NOT WIN32)
+if(NOT WIN32 AND NOT APPLE)
   find_package(ALSA)
 endif()
 
@@ -109,6 +111,10 @@ elseif(WIN32)
   target_sources(synth_midi PRIVATE src/midi/win_input.cpp src/midi/win_output.cpp)
   target_link_libraries(synth_midi PUBLIC synth_core winmm PRIVATE synth_warnings)
   target_compile_definitions(synth_midi PUBLIC SYNTH_WITH_WINMM)
+elseif(APPLE)
+  target_sources(synth_midi PRIVATE src/midi/mac_input.cpp src/midi/mac_output.cpp)
+  target_link_libraries(synth_midi PUBLIC synth_core "-framework CoreMIDI" "-framework CoreFoundation" PRIVATE synth_warnings)
+  target_compile_definitions(synth_midi PUBLIC SYNTH_WITH_COREMIDI)
 else()
   message(WARNING "ALSA not found: building without MIDI keyboard support")
   file(WRITE ${CMAKE_BINARY_DIR}/no_midi.cpp "")
@@ -133,6 +139,7 @@ add_executable(synth_tests
   tests/test_tape.cpp
   tests/test_main.cpp
   tests/test_mic.cpp
+  tests/test_midi_bytes.cpp
   tests/test_modules.cpp
   tests/test_notes.cpp
   tests/test_panel.cpp
@@ -144,6 +151,8 @@ if(ALSA_FOUND)
   target_sources(synth_tests PRIVATE tests/test_midi.cpp)
 elseif(WIN32)
   target_sources(synth_tests PRIVATE tests/test_midi_win.cpp)
+elseif(APPLE)
+  target_sources(synth_tests PRIVATE tests/test_midi_mac.cpp)
 endif()
 target_include_directories(synth_tests SYSTEM PRIVATE ${CMAKE_SOURCE_DIR}/third_party/doctest)
 target_compile_definitions(synth_tests PRIVATE SYNTH_PRESET_DIR="${CMAKE_SOURCE_DIR}/presets")
@@ -155,7 +164,7 @@ set_tests_properties(render_preset PROPERTIES ENVIRONMENT "SYNTH_PRESET_DIR=${CM
 find_package(SDL2 QUIET)
 set(OpenGL_GL_PREFERENCE GLVND)
 find_package(OpenGL QUIET)
-if(NOT WIN32)
+if(NOT WIN32 AND NOT APPLE)  # a Mac may have X11 too, but its windows are not X11's
   find_package(X11 QUIET)
 endif()
 if(SDL2_FOUND AND OpenGL_FOUND)
@@ -189,6 +198,14 @@ if(SDL2_FOUND AND OpenGL_FOUND)
   else()
     target_link_libraries(synth PRIVATE SDL2::SDL2)
   endif()
+  if(APPLE)
+    set_target_properties(synth PROPERTIES
+      OUTPUT_NAME Synthia
+      MACOSX_BUNDLE ON
+      MACOSX_BUNDLE_INFO_PLIST ${CMAKE_SOURCE_DIR}/data/Info.plist.in
+      INSTALL_RPATH "@executable_path/../Frameworks")
+    target_compile_definitions(synth PRIVATE GL_SILENCE_DEPRECATION)  # Apple wants everyone to use Metal
+  endif()
 endif()
 if(WIN32 AND TARGET synth)
   # One folder with everything in it. "portable" is where the program keeps what belongs to the user.
@@ -196,6 +213,32 @@ if(WIN32 AND TARGET synth)
   install(DIRECTORY presets maps DESTINATION . COMPONENT windows FILES_MATCHING PATTERN "*.json")
   install(DIRECTORY DESTINATION portable COMPONENT windows)
   install(FILES LICENSE DESTINATION . RENAME LICENSE.txt COMPONENT windows)
+elseif(APPLE AND TARGET synth)
+  # Synthia.app has everything in it, also SDL2 when that is a framework, as in the package from libsdl.org.
+  set(SYNTH_RESOURCES Synthia.app/Contents/Resources)
+  install(TARGETS synth BUNDLE DESTINATION . COMPONENT macos)
+  install(DIRECTORY presets maps DESTINATION ${SYNTH_RESOURCES} COMPONENT macos FILES_MATCHING PATTERN "*.json")
+  install(FILES data/synth.icns LICENSE DESTINATION ${SYNTH_RESOURCES} COMPONENT macos)
+  if(SDL2_DIR MATCHES "^(.*/SDL2[.]framework)/")
+    install(DIRECTORY ${CMAKE_MATCH_1} DESTINATION Synthia.app/Contents/Frameworks COMPONENT macos USE_SOURCE_PERMISSIONS
+      PATTERN "Headers" EXCLUDE PATTERN "CMake" EXCLUDE)
+  endif()
+  # macOS starts nothing on newer Macs that isn't signed, and installing has changed the program. "-" is a signature
+  # without a name, which needs no account at Apple.
+  install(CODE "
+    foreach(part Frameworks/SDL2.framework .)
+      set(path \"\${CMAKE_INSTALL_PREFIX}/Synthia.app/Contents/\${part}\")
+      if(part STREQUAL .)
+        set(path \"\${CMAKE_INSTALL_PREFIX}/Synthia.app\")
+      endif()
+      if(EXISTS \"\${path}\")
+        execute_process(COMMAND xattr -cr \"\${path}\")  # notes from Finder or iCloud, which codesign refuses
+        execute_process(COMMAND codesign --force --sign - \"\${path}\" RESULT_VARIABLE result)
+        if(NOT result EQUAL 0)
+          message(FATAL_ERROR \"\${path} can't be signed\")
+        endif()
+      endif()
+    endforeach()" COMPONENT macos)
 elseif(TARGET synth)
   install(TARGETS synth RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
   install(FILES data/synth.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)

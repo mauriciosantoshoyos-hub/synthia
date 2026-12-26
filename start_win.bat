@@ -3,10 +3,10 @@ rem SPDX-License-Identifier: GPL-3.0-or-later
 rem
 rem Get the newest Synthia, build it when something has changed, and start it. Double-click it.
 rem
-rem   win_start.bat                 update, build if needed, start
-rem   win_start.bat --rebuild       build again from nothing, then start
-rem   win_start.bat --no-start      update and build only
-rem   win_start.bat --preset NAME   other arguments go to Synthia
+rem   start_win.bat                 update, build if needed, start
+rem   start_win.bat --rebuild       build again from nothing, then start
+rem   start_win.bat --no-start      update and build only
+rem   start_win.bat --preset NAME   other arguments go to Synthia
 rem
 rem Nothing is installed. The compiler and SDL2 go into the folder .win beside this file, and the finished program
 rem into the folder Synthia-Windows. That one needs nothing else: copy it anywhere, also to a computer without
@@ -42,16 +42,16 @@ call :find_git
 if errorlevel 1 goto :failed
 
 if exist "%HERE%CMakeLists.txt" goto :pull
-if exist "%HERE%synthia\win_start.bat" goto :hand_over
-echo Getting Synthia. GitHub may ask you to sign in.
+if exist "%HERE%synthia\start_win.bat" goto :hand_over
+echo Getting Synthia.
 git clone "%REPO%" "%HERE%synthia"
 if errorlevel 1 (
   echo.
-  echo Synthia couldn't be downloaded. Are you online, and signed in to GitHub?
+  echo Synthia couldn't be downloaded. Are you online?
   goto :failed
 )
 :hand_over
-call "%HERE%synthia\win_start.bat" %*
+call "%HERE%synthia\start_win.bat" %*
 exit /b %errorlevel%
 
 :pull
@@ -66,7 +66,7 @@ rem rest.
     echo.
   )
   rem An update that broke off halfway must not cost you the way to start Synthia.
-  if not exist "%~f0" git -C "%HERE%." checkout -- win_start.bat
+  if not exist "%~f0" git -C "%HERE%." checkout -- start_win.bat
   "%~f0" --updated %*
   exit /b
 )

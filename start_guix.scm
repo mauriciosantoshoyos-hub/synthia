@@ -1,11 +1,12 @@
 #!/usr/bin/env -S guile --no-auto-compile -s
 !#
-;;; Build ./output/bin/synth via `guix shell -D -f guix.scm` when it is missing or older than
-;;; the source, then run it.
+;;; Get the newest Synthia, build ./output/bin/synth via `guix shell -D -f guix.scm` when it is
+;;; missing or older than the source, then run it.
 ;;;
-;;;   ./guix_run.scm                 # build if needed, then launch the GUI
-;;;   ./guix_run.scm --rebuild       # build again from nothing, then launch
-;;;   ./guix_run.scm -- --help       # extra args go to synth (after --)
+;;;   ./start_guix.scm                 # update, build if needed, then launch the GUI
+;;;   ./start_guix.scm --rebuild       # build again from nothing, then launch
+;;;   ./start_guix.scm --no-update     # leave the source as it is
+;;;   ./start_guix.scm -- --help       # extra args go to synth (after --)
 ;;;
 ;;; The first run downloads the toolchain and SDL2. Later runs start at once unless you changed
 ;;; or pulled something; then only the changed files are compiled.
@@ -30,6 +31,14 @@
     (unless (exit-ok? st)
       (format (current-error-port) "command failed: ~a~%" (string-join args " "))
       (exit (or (status:exit-val st) 1)))))
+
+;; An update that isn't possible is no reason not to play: you may be offline, or be changing files.
+(define (update root)
+  (format (current-error-port) "Looking for updates...~%")
+  (unless (false-if-exception
+            (exit-ok? (system* "git" "-C" root "pull" "--ff-only")))
+    (format (current-error-port)
+            "No update this time: you are offline, or files here were changed. Going on with what is here.~%")))
 
 (define (nproc)
   (or (getenv "CMAKE_BUILD_PARALLEL_LEVEL")
@@ -92,7 +101,13 @@
   (when (file-exists? path)
     (invoke "rm" "-rf" path)))
 
+;; Git puts a new file in this one's place and leaves the open one alone, so an update of it counts from the next time.
 (define (main args)
+  (match args
+    (("--no-update" . rest) (start rest))
+    (_ (update (repo-root)) (start args))))
+
+(define (start args)
   (let* ((root (repo-root))
          (prefix (string-append root "/output"))
          (bin (synth-bin prefix)))
@@ -100,9 +115,11 @@
       (("--rebuild" . rest)
        (delete-tree (string-append root "/.build-guix"))
        (build-into root prefix)
-       (main rest))
+       (start rest))
+      (("--no-update" . rest)
+       (start rest))
       (("--" . rest)
-       (main rest))
+       (start rest))
       (rest
        (unless (up-to-date? root bin)
          (format (current-error-port)

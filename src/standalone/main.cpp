@@ -42,7 +42,7 @@ constexpr const char* kUsage =
 /// Say why the program can't start.
 void complain(const std::string& what) {
     std::fprintf(stderr, "%s\n", what.c_str());
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__APPLE__)
     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Synthia", what.c_str(), nullptr);  // there is no terminal
 #endif
 }
@@ -52,8 +52,17 @@ struct WindowCloser {
 };
 using Window = std::unique_ptr<SDL_Window, WindowCloser>;
 
-/// Load the built-in fonts for text `px` pixels high and return them.
-Fonts loadFonts(float px) {
+/// Return how many pixels of the screen one unit of the window's size covers: 2 on the Retina screens of a Mac.
+float pixelDensity(SDL_Window* window) {
+    int width = 0, pixels = 0;
+    SDL_GetWindowSize(window, &width, nullptr);
+    SDL_GL_GetDrawableSize(window, &pixels, nullptr);
+    return width > 0 && pixels > 0 ? static_cast<float>(pixels) / static_cast<float>(width) : 1.f;
+}
+
+/// Load the built-in fonts for text `px` high and return them.
+/// @param density What pixelDensity() says. Letters are drawn with that many more pixels, or they would be blurred.
+Fonts loadFonts(float px, float density) {
     ImGuiIO& io = ImGui::GetIO();
     io.Fonts->Clear();
     static const ImWchar ranges[] = {0x20, 0x17F, 0x2010, 0x2044, 0x2190, 0x2193, 0x2212, 0x2212, 0x221E,
@@ -61,7 +70,8 @@ Fonts loadFonts(float px) {
     const auto add = [&](FontData data, float size) {
         ImFontConfig c;
         c.FontDataOwnedByAtlas = false;  // it is part of the program
-        c.OversampleH = c.OversampleV = 2;
+        c.OversampleH = c.OversampleV = density > 1.5f ? 1 : 2;
+        c.RasterizerDensity = density;
         return io.Fonts->AddFontFromMemoryTTF(const_cast<unsigned char*>(data.data), static_cast<int>(data.size),
                                               std::round(size), &c, ranges);
     };
@@ -79,6 +89,9 @@ Window createWindow(const UiPrefs& prefs) {
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
+#ifdef __APPLE__
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS, SDL_GL_CONTEXT_FORWARD_COMPATIBLE_FLAG);  // macOS has no other kind
+#endif
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
     SDL_Rect screen{0, 0, prefs.windowWidth, prefs.windowHeight};
     SDL_GetDisplayUsableBounds(0, &screen);
@@ -165,7 +178,8 @@ int run(const std::string& presetName) {
     ImGui::GetIO().IniFilename = nullptr;  // the panel has no movable windows to remember
     ImGui_ImplSDL2_InitForOpenGL(window.get(), gl);
     ImGui_ImplOpenGL3_Init("#version 330");
-    Fonts fonts = loadFonts(textHeight(panel.prefs, scale));
+    float density = pixelDensity(window.get());
+    Fonts fonts = loadFonts(textHeight(panel.prefs, scale), density);
     Theme theme = makeTheme(panel.prefs.dark);
     applyStyle(theme, fonts.px);
 
@@ -230,7 +244,12 @@ int run(const std::string& presetName) {
         if (!panel.openFolder.empty()) {
             std::error_code ec;
             std::filesystem::create_directories(panel.openFolder, ec);
-            if (ec || SDL_OpenURL(panel.openFolder.c_str()) != 0) {
+#ifdef __APPLE__
+            const std::string address = fileUrl(panel.openFolder);
+#else
+            const std::string address = panel.openFolder;
+#endif
+            if (ec || SDL_OpenURL(address.c_str()) != 0) {
                 panel.message = "The folder can't be opened: " + panel.openFolder;
                 panel.messageUntil = ImGui::GetTime() + 8.0;
             }
@@ -262,9 +281,11 @@ int run(const std::string& presetName) {
         host.midiDevices = midi.devices();
         lights.update(midi, controllers, panel.prefs.controllerMaps);
 #endif
-        if (applied.fontSize != panel.prefs.fontSize || applied.dark != panel.prefs.dark) {
-            if (applied.fontSize != panel.prefs.fontSize) {
-                fonts = loadFonts(textHeight(panel.prefs, scale));
+        const bool otherScreen = density != pixelDensity(window.get());
+        density = pixelDensity(window.get());
+        if (applied.fontSize != panel.prefs.fontSize || applied.dark != panel.prefs.dark || otherScreen) {
+            if (applied.fontSize != panel.prefs.fontSize || otherScreen) {
+                fonts = loadFonts(textHeight(panel.prefs, scale), density);
                 ImGui_ImplOpenGL3_DestroyFontsTexture();
                 ImGui_ImplOpenGL3_CreateFontsTexture();
             }

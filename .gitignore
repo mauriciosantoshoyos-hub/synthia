@@ -11,9 +11,13 @@ CTestTestfile.cmake
 Testing/
 compile_commands.json
 
-# Windows: tools, build files and the finished program (win_start.bat)
+# Windows: tools, build files and the finished program (start_win.bat)
 /.win/
 /Synthia-Windows/
+
+# macOS: the same (start_macos.command)
+/.mac/
+/Synthia.app/
 
 # Compiled files
 *.o

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "gui/help_text.h"
 
+#include "gui/keys.h"
+
 #include <algorithm>
 #include <array>
 
@@ -71,7 +73,7 @@ constexpr auto kTopics = std::to_array<HelpTopic>({
      "What one track plays over the song. Click on a free place to put the track's loop there. If the loop is empty and the sequencer has a pattern, the sequencer is put there instead.\n\n"
      "If you record a loop while the song plays, a block with it appears where you played."},
     {"song.block", "Block",
-     "The letter says which loop it plays; Seq is the sequencer. It begins at the start of the loop and repeats it as often as it fits.\n\nDrag it to move it, with Ctrl to copy it. Drag its right edge to make it longer "
+     "The letter says which loop it plays; Seq is the sequencer. It begins at the start of the loop and repeats it as often as it fits.\n\nDrag it to move it, with " SYNTH_CTRL " to copy it. Drag its right edge to make it longer "
      "or shorter. Right-click for another loop, to repeat it, or to delete it. A click also shows its loop on the track, so that you can change it."},
     {"song.ruler", "Bar numbers", "Click to play from there. While everything stands still, the mark shows where Play will begin. « goes back to bar 1."},
     {"song.repeat", "Repeat", "On: at its end, the song starts over. Off: it stops."},
@@ -103,7 +105,7 @@ constexpr auto kTopics = std::to_array<HelpTopic>({
      "Fills the steps from your keyboard. While it plays, what you press goes to the nearest step. While it is stopped, each key or chord fills one step and moves on to the next."},
     {"steps.rest", "Rest", "Leaves the marked step silent and goes on to the next, while you record step by step."},
     {"steps", "Step",
-     "One place in the pattern. Click: on or off. Drag up or down: change the note. Drag sideways: move it, or copy it with Ctrl. Right-click: select it without changing it.\n\n"
+     "One place in the pattern. Click: on or off. Drag up or down: change the note. Drag sideways: move it, or copy it with " SYNTH_CTRL ". Right-click: select it without changing it.\n\n"
      "The first note you add in a further row goes with the chord below it. The strip shows how long the note lasts.\n\n"
      "Grey rows are kept but silent, because the track plays fewer notes. Raise Notes to hear them."},
     {"step.editor", "The selected step", "The exact values of the step you clicked last: its note, how hard it is played, and its gate, which is how long it lasts. A gate of 100% ties it to the next step."},
@@ -259,7 +261,7 @@ constexpr auto kTopics = std::to_array<HelpTopic>({
     {"transport.tempo", "Tempo", "The speed in beats per minute. Sequencers, arpeggiators, loops and synced effects all follow it."},
     {"transport.click", "Click", "A click on every beat while playing. It isn't recorded."},
     {"transport.panic", "Panic", "Silences everything at once, for example a note that hangs. Escape does the same."},
-    {"size", "Text size", "Makes the whole panel smaller or larger. Ctrl with plus, minus or 0 does the same."},
+    {"size", "Text size", "Makes the whole panel smaller or larger. " SYNTH_CTRL " with plus, minus or 0 does the same."},
     {"settings", "Settings", "Sound card, MIDI keyboard, which tracks your keyboard plays, light or dark, and more."},
     {"map", "Map controls", "Puts the panel into mapping mode: click a control here, then move a knob, fader or button on your MIDI controller, and they belong together. A map for the Akai APC mini mk2 comes with Synthia."},
     {"status", "Status", "The sound card's settings, how busy the processor is, and the last note that came in. Short messages show up here too."},

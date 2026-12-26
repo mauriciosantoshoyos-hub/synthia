@@ -18,4 +18,12 @@ namespace synth {
 using MidiInput = WinMidiInput;
 using MidiOutput = WinMidiOutput;
 }  // namespace synth
+#elif defined(SYNTH_WITH_COREMIDI)
+#include "midi/mac_input.h"
+#include "midi/mac_output.h"
+#define SYNTH_WITH_MIDI
+namespace synth {
+using MidiInput = MacMidiInput;
+using MidiOutput = MacMidiOutput;
+}  // namespace synth
 #endif

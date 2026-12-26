@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <iterator>
+#include <string_view>
 #include <system_error>
 
 #ifdef _WIN32
@@ -14,6 +15,8 @@
 #include <io.h>
 #include <knownfolders.h>
 #include <shlobj.h>
+#elif defined(__APPLE__)
+#include <mach-o/dyld.h>
 #endif
 
 namespace synth {
@@ -36,6 +39,13 @@ fs::path programDir() {
     std::wstring path(32768, L'\0');
     path.resize(GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size())));
     return fs::path(path).parent_path();
+#elif defined(__APPLE__)
+    uint32_t size = 0;
+    _NSGetExecutablePath(nullptr, &size);  // says how long the path is
+    std::string path(size, '\0');
+    if (_NSGetExecutablePath(path.data(), &size) != 0) return {};
+    std::error_code ec;
+    return fs::canonical(path.c_str(), ec).parent_path();
 #else
     std::error_code ec;
     return fs::read_symlink("/proc/self/exe", ec).parent_path();
@@ -57,11 +67,14 @@ fs::path ownDir() {
     if (const fs::path portable = programDir() / "portable"; fs::is_directory(portable, ec)) return portable;
     return knownFolder(FOLDERID_RoamingAppData).value_or(fs::temp_directory_path(ec)) / "Synthia";
 }
+#elif defined(__APPLE__)
+/// Where everything of the user goes, unless a variable says otherwise.
+fs::path ownDir() { return homeDir() / "Library" / "Application Support" / "Synthia"; }
 #endif
 
 fs::path xdgDir(const char* variable, [[maybe_unused]] const char* underHome) {
     if (const auto x = envPath(variable)) return *x / "synth";
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__APPLE__)
     return ownDir();
 #else
     if (const auto h = envPath("HOME")) return *h / underHome / "synth";
@@ -164,10 +177,21 @@ fs::path factoryPresetDir() {
     const fs::path bin = programDir();
     if (bin.empty()) return {};
     for (const fs::path& dir :
-         {bin.parent_path() / "share/synth/presets", bin.parent_path() / "presets", bin / "presets"}) {
+         {bin.parent_path() / "share/synth/presets", bin.parent_path() / "Resources/presets", bin.parent_path() / "presets", bin / "presets"}) {
         if (fs::is_directory(dir, ec)) return dir;
     }
     return {};
+}
+
+std::string fileUrl(const fs::path& path) {
+    constexpr const char* kHex = "0123456789ABCDEF";
+    std::string out = "file://";
+    for (const char c : path.generic_string()) {
+        const auto byte = static_cast<unsigned char>(c);
+        const bool plain = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || std::string_view("/-._~").find(c) != std::string_view::npos;
+        out += plain ? std::string(1, c) : std::string{'%', kHex[byte >> 4], kHex[byte & 15]};
+    }
+    return out;
 }
 
 fs::path homeDir() {

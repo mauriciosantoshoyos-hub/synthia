@@ -4,6 +4,7 @@
 #include "core/param_text.h"
 #include "gui/cards.h"
 #include "gui/help_panel.h"
+#include "gui/keys.h"
 #include "gui/mapping_bar.h"
 #include "gui/song_panel.h"
 #include "gui/mic_panel.h"
@@ -361,11 +362,11 @@ void drawTopBar(const Style& s, PanelState& state, AudioEngine& engine, PresetSt
     ImGui::EndDisabled();
     ui::flow(ui::buttonWidth("A−"));
     if (ui::button(s, "A−")) state.prefs = withFontChange(state.prefs, -1);
-    ui::hint("Make everything smaller (Ctrl and minus). Ctrl and 0 resets.");
+    ui::hint("Make everything smaller (" SYNTH_CTRL " and minus). " SYNTH_CTRL " and 0 resets.");
     ui::explain(s, "size");
     ui::flow(ui::buttonWidth("A+"));
     if (ui::button(s, "A+")) state.prefs = withFontChange(state.prefs, 1);
-    ui::hint("Make everything larger (Ctrl and plus). Ctrl and 0 resets.");
+    ui::hint("Make everything larger (" SYNTH_CTRL " and plus). " SYNTH_CTRL " and 0 resets.");
     ui::explain(s, "size");
     ui::flow(ui::buttonWidth("Settings"));
     if (ui::button(s, "Settings")) {

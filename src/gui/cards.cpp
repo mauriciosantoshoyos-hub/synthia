@@ -4,6 +4,7 @@
 
 #include "core/param_text.h"
 #include "gui/analysis.h"
+#include "gui/keys.h"
 
 #include <algorithm>
 #include <array>
@@ -135,8 +136,8 @@ void stepButton(const Style& s, PanelState& state, Sequencer& seq, int track, in
     }
     const bool hot = ImGui::IsItemHovered() || ImGui::IsItemActive();
     hint(placeText(i, row, rows) + (step.on ? ": " + noteName(step.note) : ": rest") +
-         (entering ? "\n\nClick: record from here on\nDrag up or down: change the note\nDrag sideways: move it to another step (Ctrl: copy)"
-                   : "\n\nClick: on or off\nDrag up or down: change the note\nDrag sideways: move it to another step (Ctrl: copy)\nRight-click: select without changing it"));
+         (entering ? "\n\nClick: record from here on\nDrag up or down: change the note\nDrag sideways: move it to another step (" SYNTH_CTRL ": copy)"
+                   : "\n\nClick: on or off\nDrag up or down: change the note\nDrag sideways: move it to another step (" SYNTH_CTRL ": copy)\nRight-click: select without changing it"));
 
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 q(p.x + size.x, p.y + size.y);

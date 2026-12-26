@@ -2,6 +2,7 @@
 #include "gui/song_panel.h"
 
 #include "core/param_text.h"
+#include "gui/keys.h"
 #include "gui/mic_panel.h"
 #include "gui/preset_menus.h"
 
@@ -155,7 +156,7 @@ void editBlock(const Style& s, PanelState& state, AudioEngine& engine, const Tim
     }
     if (!ImGui::IsItemActive())
         hint((block.source == kSongSequencer ? "The sequencer" : "Loop " + sourceName(block.source)) + ", bars " + std::to_string(block.start + 1) + " to " +
-             std::to_string(block.end()) + "\n\nDrag: move it (Ctrl: copy)\nDrag the right edge: longer or shorter\nRight-click: more");
+             std::to_string(block.end()) + "\n\nDrag: move it (" SYNTH_CTRL ": copy)\nDrag the right edge: longer or shorter\nRight-click: more");
     explain(s, "song.block");
     const bool selected = state.songBlock && state.songBlock->first == lane && state.songBlock->second == block;
     const bool moving = state.songDrag && ImGui::IsMouseDragging(0) && state.songDrag->track == lane && state.songDrag->block == block;

@@ -52,6 +52,11 @@ TEST_CASE("the program's folders follow XDG") {
     test::setVariable("XDG_DATA_HOME", {});
 }
 
+TEST_CASE("a path becomes an address") {
+    CHECK(fileUrl("/Users/me/Music/My songs/50% #1") == "file:///Users/me/Music/My%20songs/50%25%20%231");
+    CHECK(fileUrl(std::filesystem::path("/a/\xC3\xBC")) == "file:///a/%C3%BC");
+}
+
 TEST_CASE("files with any letters in their names can be written, read and replaced") {
     const test::TempDir dir("letters");
     const std::filesystem::path path = dir.path() / "Größe 声" / "Café.json";
@@ -74,6 +79,13 @@ TEST_CASE("files with any letters in their names can be written, read and replac
     CHECK_FALSE(ec);
     std::fclose(f);
 }
+
+#ifdef __APPLE__
+TEST_CASE("the user's files are where macOS keeps them") {
+    CHECK(configDir() == homeDir() / "Library/Application Support/Synthia");
+    CHECK(userPresetDir() == homeDir() / "Library/Application Support/Synthia/presets");
+}
+#endif
 
 #ifdef _WIN32
 TEST_CASE("names that Windows can't store are refused, and the usual folders are found") {
