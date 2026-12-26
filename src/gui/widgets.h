@@ -70,6 +70,7 @@ void toggle(const Style& s, ParamOwner& owner, int index);
 /// @brief One button per choice of a parameter. Wraps when the row is full.
 void choices(const Style& s, ParamOwner& owner, int index);
 /// @brief A drop-down with a parameter's choices.
+/// @param label In front of it. May be empty when the choices speak for themselves.
 /// @param width In ems.
 void choiceMenu(const Style& s, const char* label, ParamOwner& owner, int index, float width);
 

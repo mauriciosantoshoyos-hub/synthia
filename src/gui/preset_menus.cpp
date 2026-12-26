@@ -39,10 +39,13 @@ bool report(PanelState& state, PresetResult r, const std::string& success = {}) 
 template <typename Fn>
 void changePreset(PanelState& state, AudioEngine& engine, PresetStore& presets, int voice, Fn load) {
     const std::string before = presets.current(voice);
-    const bool edited = presets.edited(engine, voice);
+    const bool edited = presets.edited(engine, voice), sound = presets.soundEdited(engine, voice);
     const bool ok = report(state, load());
-    if (ok && edited) say(state, "Your changes to “" + before + "” weren't saved. “More…” brings them back.", 10.0);
-    else if (ok && engine.voices().voice(voice).seq().on() && !engine.clock().playing())
+    const bool kept = presets.keptNotes(voice);
+    if (ok && (kept ? sound : edited)) say(state, "Your changes to “" + before + "” weren't saved. “More…” brings them back.", 10.0);
+    else if (ok && presets.hasOtherNotes(voice))
+        say(state, "Your pattern stayed. This preset has one of its own: “More…” can load it.");
+    else if (ok && !kept && engine.voices().voice(voice).seq().on() && !engine.clock().playing())
         say(state, "This preset plays a sequence. Press Play or the space bar to hear it.");
     state.editedCheck = 0.0;
 }
@@ -77,7 +80,7 @@ std::string presetBrowser(const Style& s, PanelState& state, const PresetStore& 
     const float room = ImGui::GetMainViewport()->Size.y * 0.7f;
     ImGui::SetNextWindowSizeConstraints(ImVec2(0, 0), ImVec2(FLT_MAX, FLT_MAX));  // the lists inside set the size
     if (!ImGui::BeginCombo("##preset", presets.current(voice).c_str())) {
-        hint("The sound of voice " + std::to_string(voice + 1) + ". Choosing another one leaves the other voices alone.");
+        hint("The sound of voice " + std::to_string(voice + 1) + ". Choosing another one keeps your sequencer pattern and leaves the other voices alone.");
         return picked;
     }
     int& browse = state.browseCategory;
@@ -176,7 +179,13 @@ bool managePopup(const Style& s, PanelState& state, AudioEngine& engine, PresetS
     if (ImGui::MenuItem("Save as…")) askSaveAs = true;
     const std::string current = presets.current(voice);
     if (ImGui::MenuItem("Start this voice from scratch (Init)"))
-        changePreset(state, engine, presets, voice, [&] { return presets.load(engine, voice, "Init"); });
+        changePreset(state, engine, presets, voice, [&] { return presets.load(engine, voice, "Init", true); });
+    hint("Resets the sound, the sequencer and the arpeggiator.");
+    if (ImGui::MenuItem("Load this preset's own pattern and arpeggiator")) {
+        report(state, presets.loadNotes(engine, voice), "Loaded. “More…” brings your pattern back.");
+        state.editedCheck = 0.0;
+    }
+    hint("Choosing a preset changes the sound and keeps your pattern. This takes the preset's pattern after all.");
     if (!presets.recoverable(voice).empty() &&
         ImGui::MenuItem(("Bring back your changes to “" + presets.recoverable(voice) + "”").c_str())) {
         presets.recover(engine, voice);

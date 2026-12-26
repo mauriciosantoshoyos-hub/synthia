@@ -368,3 +368,30 @@ TEST_CASE("recording steps takes all keys, and nothing hangs when it ends") {
         CHECK_FALSE(e->voices().voice(1).seq().recording());
     }
 }
+
+TEST_CASE("a sequence plays through the arpeggiator as chords") {
+    constexpr int kStep = kBeat / 4;
+    auto e = makeEngine();
+    Voice& v = e->voices().voice(0);
+    v.seq().setParam(Sequencer::PLength, 2.f);
+    v.seq().setParam(Sequencer::PRate, 0.f);  // quarter notes, with four notes of the arpeggio in each
+    v.seq().setStep(0, {true, 60, 100, 0.2f});  // the short gate doesn't cut the arpeggio off
+    v.seq().setParam(Sequencer::POn, 1.f);
+    v.arp().setParam(Arpeggiator::POn, 1.f);
+    v.arp().setParam(Arpeggiator::PChord, 2.f);
+    const auto play = [&](int steps) {
+        e->clock().restart();
+        std::vector<int> notes;
+        render(*e, kStep / 4);
+        for (int i = 0; i < steps; ++i) {
+            notes.push_back(v.soundingNote());
+            render(*e, kStep);
+        }
+        return notes;
+    };
+    CHECK(play(9) == std::vector<int>{60, 64, 67, 60, -1, -1, -1, -1, 60});  // a rest stays a rest
+    v.seq().setStep(1, {true, 65, 100, 0.5f});
+    CHECK(play(8) == std::vector<int>{60, 64, 67, 60, 65, 69, 72, 65});  // each step starts from its own first note
+    v.seq().setParam(Sequencer::PRate, 4.f);  // steps as short as the arpeggio's: it runs on across them
+    CHECK(play(6) == std::vector<int>{60, 69, 67, 65, 64, 72});
+}

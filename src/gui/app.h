@@ -47,6 +47,10 @@ struct PanelState {
     bool refreshDevices = false;  // set by the panel, cleared by the host
 
     int editStep = 0;
+    /// What dragging a step does. It is decided by the direction in which the drag begins.
+    enum class StepDrag { None, Note, Move };
+    StepDrag stepDrag = StepDrag::None;
+    int dropStep = 0;             // where a step that is being moved would go
     std::array<std::optional<SeqStep>, kSeqSteps> copiedSteps{};
     std::string nameBuffer;
     int saveCategory = 0;         // chosen in Save as

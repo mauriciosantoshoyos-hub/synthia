@@ -233,9 +233,11 @@ void choiceMenu(const Style& s, const char* label, ParamOwner& owner, int index,
     const ParamInfo& p = owner.paramInfo(index);
     ImGui::PushID(p.id);
     ImGui::BeginGroup();
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextDisabled("%s", label);
-    ImGui::SameLine(0, 0.35f * s.px);
+    if (*label) {
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextDisabled("%s", label);
+        ImGui::SameLine(0, 0.35f * s.px);
+    }
     ImGui::SetNextItemWidth(width * s.px);
     if (ImGui::BeginCombo("##menu", paramText(p, owner.param(index)).c_str(), ImGuiComboFlags_HeightLarge)) {
         for (int i = 0; i < p.choiceCount; ++i) {

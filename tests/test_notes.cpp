@@ -50,6 +50,40 @@ TEST_CASE("a note held by key and sequencer needs both to let go") {
     CHECK(withoutReasons(withKeyUp(h, 60, true), kHeldByPedal).empty());
 }
 
+TEST_CASE("chords are built on every held note") {
+    const auto notes = [](const HeldNotes& h) {
+        std::vector<int> out;
+        for (int i = 0; i < h.count; ++i) out.push_back(h.notes[static_cast<std::size_t>(i)].note);
+        return out;
+    };
+    CHECK(notes(withChords(chord({60, 64}), 0)) == std::vector<int>{60, 64});
+    CHECK(notes(withChords(chord({60}), 5)) == std::vector<int>{60, 63, 67, 70});
+    CHECK(notes(withChords(chord({60, 64}), 2)) == std::vector<int>{60, 64, 67, 68, 71});  // each note once
+    CHECK(notes(withChords(chord({125}), 4)) == std::vector<int>{125});                    // never past 127
+    CHECK(withChords({}, 3).empty());
+    HeldNotes many;
+    for (int i = 0; i < HeldNotes::kCapacity; ++i) many = withNote(many, static_cast<uint8_t>(3 * i), 100, 1);
+    CHECK(withChords(many, 4).count == HeldNotes::kCapacity);
+}
+
+TEST_CASE("steps trade places or are copied") {
+    Sequencer seq;
+    seq.setStep(1, {true, 40, 90, 0.7f});
+    seq.setStep(5, {true, 50, 80, 0.5f});
+    seq.moveStep(1, 2, false);
+    CHECK_FALSE(seq.step(1).on);
+    CHECK(seq.step(2).note == 40);
+    CHECK(seq.step(2).gate == doctest::Approx(0.7f));
+    seq.moveStep(2, 5, false);
+    CHECK(seq.step(5).note == 40);
+    CHECK(seq.step(2).note == 50);
+    seq.moveStep(5, 9, true);
+    CHECK(seq.step(5).note == 40);
+    CHECK(seq.step(9).note == 40);
+    seq.moveStep(9, 9, false);
+    CHECK(seq.step(9).on);
+}
+
 TEST_CASE("arpeggiator patterns") {
     const HeldNotes h = chord({67, 60, 64});  // played out of order
     CHECK(arpRun(ArpPattern::Up, h, 1, 4) == std::vector<int>{60, 64, 67, 60});

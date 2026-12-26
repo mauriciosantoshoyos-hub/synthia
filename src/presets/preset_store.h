@@ -82,7 +82,16 @@ public:
     const std::string& current(int voice) const { return slot(voice).name; }
     /// Its place in sounds(), or 0.
     int index(int voice) const;
-    PresetResult load(AudioEngine& eng, int voice, const std::string& name);
+    /// @brief Load a preset into a voice. What the voice plays stays: a pattern or arpeggio that the user made,
+    /// and any pattern when the preset has none. Otherwise the preset brings its own.
+    /// @param fresh Replace that too.
+    PresetResult load(AudioEngine& eng, int voice, const std::string& name, bool fresh = false);
+    /// Whether the last load() left the voice's pattern and arpeggiator alone.
+    bool keptNotes(int voice) const { return slot(voice).kept; }
+    /// Whether the preset has a pattern of its own that wasn't loaded then.
+    bool hasOtherNotes(int voice) const { return slot(voice).otherNotes; }
+    /// @brief Load the pattern and arpeggiator of the voice's preset after all. The sound stays as it is.
+    PresetResult loadNotes(AudioEngine& eng, int voice);
     /// @brief Load the preset `offset` places further on in sounds(), wrapping around.
     PresetResult step(AudioEngine& eng, int voice, int offset);
     /// @brief Save a voice's sound to the user's folder.
@@ -91,6 +100,8 @@ public:
     PresetResult save(AudioEngine& eng, int voice, const std::string& name, bool replace, int category = -1);
     /// @brief Report whether the voice differs from its preset as it was loaded or saved.
     bool edited(AudioEngine& eng, int voice) const;
+    /// @brief The same for the sound alone, without the pattern and arpeggiator.
+    bool soundEdited(AudioEngine& eng, int voice) const;
     /// Name of the preset whose unsaved changes were replaced by loading another one into `voice`, or empty.
     const std::string& recoverable(int voice) const { return slot(voice).replaced.name; }
     /// @brief Bring those changes back. Unsaved changes made since then trade places with them.
@@ -132,6 +143,9 @@ private:
         std::string name = "Init";
         std::string clean;    // the sound as loaded or saved
         Snapshot replaced{};
+        std::string notes{};  // the pattern and arpeggiator as a preset or setup brought them
+        bool kept = false;
+        bool otherNotes = false;
     };
     using Slots = std::array<Slot, kMaxVoices>;
     /// All voices as they were, with their names and unsaved changes.

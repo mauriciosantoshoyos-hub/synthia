@@ -145,7 +145,7 @@ SoundLayout soundLayout(float width, float px) {
 }
 
 NotesLayout notesLayout(float width, float px, int steps) {
-    constexpr float arpW = 26.f, seqW = 42.f;
+    constexpr float arpW = 28.f, seqW = 42.f;
     const float gap = em::kCardGap * px;
     const bool side = width >= (arpW + seqW + em::kCardGap) * px;
     const float seqWidth = side ? width - arpW * px - gap : width;

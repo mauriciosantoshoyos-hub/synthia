@@ -293,8 +293,13 @@ void Voice::stepSequencer() {
         if (previous == s.note) held_ = withoutReasons(held_, kHeldBySequencer, previous);
         held_ = withNote(held_, s.note, s.vel, kHeldBySequencer);
         seqTrack_.note = s.note;
-        seqTrack_.offBeat = s.gate >= 0.999f ? kTied : beat + static_cast<double>(s.gate) * seqTrack_.length;
+        // The arpeggiator has a gate of its own, so it gets the whole step to play in.
+        const bool whole = s.gate >= 0.999f || arp_.on();
+        seqTrack_.offBeat = whole ? kTied : beat + static_cast<double>(s.gate) * seqTrack_.length;
         if (!arp_.on()) startNote(s.note, s.vel, sounding_ >= 0);
+        // Each long step starts its arpeggio anew. When a step has room for one note only, the arpeggio runs on
+        // across the steps, or nothing but its first note would ever be heard.
+        else if (seqTrack_.length > 1.001 * arpTrack_.length) arpTrack_.count = 0;
     }
     if (previous >= 0 && !(s.on && previous == s.note)) setHeld(withoutReasons(held_, kHeldBySequencer, previous));
 }
@@ -429,7 +434,7 @@ void Voice::finishAllRecording() {
 
 void Voice::stepArpeggiator(double beat) {
     arpTrack_.random = nextRandom(arpTrack_.random);
-    const HeldNote n = arpNote(held_, arp_.pattern(), arp_.choice(Arpeggiator::POctaves), arpTrack_.count++,
+    const HeldNote n = arpNote(withChords(held_, arp_.choice(Arpeggiator::PChord)), arp_.pattern(), arp_.choice(Arpeggiator::POctaves), arpTrack_.count++,
                                arpTrack_.random);
     const float gate = arp_.param(Arpeggiator::PGate);
     arpTrack_.offBeat = gate >= 0.999f ? kTied : beat + static_cast<double>(gate) * arpTrack_.length;

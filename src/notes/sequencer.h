@@ -115,6 +115,15 @@ public:
         advanceCursor();
     }
 
+    /// @brief Put the note of one step on another one. A note that is there already takes the first one's place.
+    /// @param copy Leave the first step as it is, and replace whatever is on the other.
+    void moveStep(int from, int to, bool copy) {
+        if (from == to) return;
+        const SeqStep moved = step(from), there = step(to);
+        setStep(to, moved);
+        if (!copy) setStep(from, there);
+    }
+
 private:
     std::array<Shared<uint32_t>, kSeqSteps> steps_{};
     Shared<int> position_{-1};

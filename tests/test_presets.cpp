@@ -160,7 +160,7 @@ TEST_CASE("a preset never inherits from the one before it") {
     PresetStore store(SYNTH_PRESET_DIR, "/nonexistent");
     auto fresh = makeEngine(), used = makeEngine();
     for (const PresetEntry& p : store.sounds()) REQUIRE(store.load(*used, 0, p.name) == PresetResult::Ok);
-    REQUIRE(store.load(*used, 0, "Init") == PresetResult::Ok);
+    REQUIRE(store.load(*used, 0, "Init", true) == PresetResult::Ok);
     CHECK(dumpPreset(used->voices().voice(0)) == dumpPreset(fresh->voices().voice(0)));
     for (const PresetEntry& p : store.setups()) REQUIRE(store.loadSetup(*used, p.name) == PresetResult::Ok);
     store.clear(*used);
@@ -441,4 +441,66 @@ TEST_CASE("plugin parameters are fixed, unique and have real ranges") {
     p.set(cutoff, 800.f);
     REQUIRE(p.restoreJson(state));
     CHECK(p.get(cutoff) == doctest::Approx(1234.f));
+}
+
+TEST_CASE("another preset changes the sound and leaves the pattern alone") {
+    const TempDir user("pattern");
+    PresetStore s(SYNTH_PRESET_DIR, user.path());
+    auto e = makeEngine();
+    s.clear(*e);
+    Voice& v = e->voices().voice(0);
+    const auto notes = [&] {
+        std::string out = v.arp().on() ? "arp " : "";
+        for (int i = 0; i < kSeqSteps; ++i) out += v.seq().step(i).on ? std::to_string(v.seq().step(i).note) + " " : "- ";
+        return out;
+    };
+    const auto load = [&](const char* name) {
+        REQUIRE(s.load(*e, 0, name) == PresetResult::Ok);
+        return notes();
+    };
+    const std::string nothing = notes();
+    CHECK(load("Pluck") == nothing);
+    const std::string acid = load("Acid Sequence");  // nothing was there, so it brings its own
+    CHECK(acid != nothing);
+    CHECK_FALSE(s.keptNotes(0));
+    CHECK(load("Pluck") == acid);  // a preset without a pattern takes none away
+    CHECK(s.keptNotes(0));
+    CHECK_FALSE(s.hasOtherNotes(0));
+    CHECK_FALSE(s.edited(*e, 0));
+    std::string other;  // one that was only loaded makes room for the next one
+    for (const PresetEntry& p : s.sounds())
+        if (other.empty() && p.name != "Acid Sequence" && p.category == 5 && load(p.name.c_str()) != acid) other = p.name;
+    REQUIRE_FALSE(other.empty());
+    const std::string others = notes();
+
+    v.seq().setStep(3, {true, 77, 100, 0.5f});  // from here on it is the user's
+    v.seq().setParam(Sequencer::PRate, 2.f);
+    const std::string mine = notes();
+    CHECK(s.edited(*e, 0));
+    CHECK_FALSE(s.soundEdited(*e, 0));
+    for (const char* name : {"Acid Sequence", "Pluck", "Init", "Acid Sequence"}) CHECK(load(name) == mine);
+    CHECK(v.seq().choice(Sequencer::PRate) == 2);
+    CHECK(s.hasOtherNotes(0));
+    CHECK(s.recoverable(0).empty());  // nothing was lost
+    REQUIRE(s.loadNotes(*e, 0) == PresetResult::Ok);
+    CHECK(notes() == acid);
+    CHECK_FALSE(s.edited(*e, 0));
+    s.recover(*e, 0);  // and the user's pattern can come back
+    CHECK(notes() == mine);
+    REQUIRE(s.load(*e, 0, "Init", true) == PresetResult::Ok);
+    CHECK(notes() == nothing);
+
+    // An arpeggiator that was switched on by hand stays. One that a preset brought goes with it.
+    v.arp().setParam(Arpeggiator::POn, 1.f);
+    CHECK(load("Pluck") == "arp " + nothing);
+    // Changes to the sound can still come back, with the pattern.
+    v.filters().setParam(FilterBank::PLpCut, 777.f);
+    load("Marimba");
+    CHECK(s.recoverable(0) == "Pluck");
+    // Voices of a setup keep their parts when their sound changes.
+    REQUIRE(s.loadSetup(*e, "House Groove") == PresetResult::Ok);
+    const std::string bass = notes();
+    CHECK(bass != nothing);
+    CHECK(load("Pluck") == bass);
+    CHECK(v.seq().on());
 }

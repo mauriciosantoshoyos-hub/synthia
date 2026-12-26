@@ -430,8 +430,13 @@ void drawPanel(PanelState& state, AudioEngine& engine, PresetStore& presets, Con
     const int number = engine.voices().selectedIndex();
     Voice& voice = engine.voices().voice(number);
     ImGui::PushID(number);
-    const std::string notesOn = std::string(voice.arp().on() ? "Arpeggiator on" : "Arpeggiator off") +
-                                (voice.seq().on() ? ", sequencer on" : ", sequencer off");
+    const bool both = voice.arp().on() && voice.seq().on();
+    const bool spreads = voice.arp().choice(Arpeggiator::PChord) > 0 || voice.arp().choice(Arpeggiator::POctaves) > 1;
+    const std::string notesOn =
+        both && !spreads ? "Choose a chord or more octaves, or the arpeggiator only repeats the note of each step"
+        : both           ? "The sequencer plays through the arpeggiator"
+                         : std::string(voice.arp().on() ? "Arpeggiator on" : "Arpeggiator off") +
+                               (voice.seq().on() ? ", sequencer on" : ", sequencer off");
     if (sectionHeader(s, "Arpeggiator and sequencer", notesOn, state.prefs.showNotes))
         content(true, [&] { ui::drawNotes(s, state, engine, voice, number); });
     if (sectionHeader(s, "Sound", "Solid arrows carry sound, dashed arrows move a setting", state.prefs.showSound))

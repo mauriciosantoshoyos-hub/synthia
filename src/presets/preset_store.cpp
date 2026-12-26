@@ -106,10 +106,30 @@ json dumpVoice(Voice& v) {
     return j;
 }
 
-/// Load one voice. `j` may be null, which gives the default voice.
-void loadVoice(Voice& v, const json& j) {
-    v.forEachGroup([&](const char* key, ParamOwner& m) { loadGroup(m, member(j, key)); });
+/// What a voice plays, as opposed to how it sounds: the pattern and the arpeggiator.
+json dumpNotes(Voice& v) {
+    json j{{"arp", dumpGroup(v.arp())}, {"seq", dumpGroup(v.seq())}};
+    j["seq"]["steps"] = dumpSteps(v.seq());
+    return j;
+}
+void loadNotesOf(Voice& v, const json& j) {
+    loadGroup(v.arp(), member(j, "arp"));
+    loadGroup(v.seq(), member(j, "seq"));
     loadSteps(v.seq(), member(member(j, "seq"), "steps"));
+}
+bool hasPattern(const json& voice) {
+    const json& steps = member(member(voice, "seq"), "steps");
+    return steps.is_array() && std::any_of(steps.begin(), steps.end(), [](const json& s) { return number(member(s, "on"), 0.f) >= 0.5f; });
+}
+bool hasArpeggio(const json& voice) { return number(member(member(voice, "arp"), "on"), 0.f) >= 0.5f; }
+
+/// Load one voice. `j` may be null, which gives the default voice.
+/// @param withNotes False leaves the pattern and arpeggiator alone, so that they play on without a gap.
+void loadVoice(Voice& v, const json& j, bool withNotes = true) {
+    v.forEachGroup([&](const char* key, ParamOwner& m) {
+        if (&m != &v.arp() && &m != &v.seq()) loadGroup(m, member(j, key));
+    });
+    if (withNotes) loadNotesOf(v, j);
     // Presets from before the "notes" group kept these two next to the modules.
     if (member(j, "notes").is_null()) {
         v.notes().setParam(NoteSettings::PTrigger, number(member(j, "legato"), 0.f));
@@ -172,6 +192,24 @@ VoiceNames voiceNamesIn(const std::string& jsonText, const std::string& setup) {
     return names;
 }
 
+bool isPreset(const json& j) { return j.is_object() && (j.contains("voice") || j.contains("name")); }
+
+/// Return the voice in a preset file, or null.
+json voiceIn(const std::string& jsonText) {
+    const json j = json::parse(jsonText, nullptr, false);
+    const json& list = member(j, "voice");
+    return list.is_array() && !list.empty() ? list[0] : json();
+}
+/// Return a voice without what it plays.
+json soundIn(const std::string& jsonText) {
+    json v = voiceIn(jsonText);
+    if (v.is_object()) {
+        v.erase("arp");
+        v.erase("seq");
+    }
+    return v;
+}
+
 /// Alphabetical order without regard to case.
 bool before(const std::string& a, const std::string& b) {
     return std::lexicographical_compare(a.begin(), a.end(), b.begin(), b.end(), [](unsigned char x, unsigned char y) {
@@ -189,9 +227,8 @@ std::string dumpPreset(Voice& voice, const std::string& name, int category) {
 
 bool applyPreset(Voice& voice, const std::string& jsonText) {
     const json j = json::parse(jsonText, nullptr, false);
-    if (!j.is_object() || (!j.contains("voice") && !j.contains("name"))) return false;
-    const json& list = member(j, "voice");
-    loadVoice(voice, list.is_array() && !list.empty() ? list[0] : json());
+    if (!isPreset(j)) return false;
+    loadVoice(voice, voiceIn(jsonText));
     return true;
 }
 
@@ -310,17 +347,40 @@ int PresetStore::index(int voice) const {
     return e ? static_cast<int>(e - sounds_.data()) : 0;
 }
 
-PresetResult PresetStore::load(AudioEngine& eng, int voice, const std::string& name) {
+PresetResult PresetStore::load(AudioEngine& eng, int voice, const std::string& name, bool fresh) {
     const PresetEntry* e = find(PresetKind::Sound, name);
     if (!e) return PresetResult::NotFound;
     Voice& v = eng.voices().voice(voice);
     Slot& s = slot(voice);
-    const Snapshot replaced = edited(eng, voice) ? Snapshot{s.name, dumpPreset(v)} : s.replaced;
     const auto text = e->path.empty() ? std::optional<std::string>(R"({"name":"Init"})") : readTextFile(e->path);
     std::error_code ec;
     if (!text && !fs::exists(e->path, ec)) return PresetResult::NotFound;
-    if (!text || !applyPreset(v, *text)) return PresetResult::Unreadable;
-    s = {name, dumpPreset(v), replaced};
+    if (!text || !isPreset(json::parse(*text, nullptr, false))) return PresetResult::Unreadable;
+
+    const json next = voiceIn(*text), now = dumpNotes(v);
+    const bool changed = !s.notes.empty() && textOf(now) != s.notes;
+    const bool keep = !fresh && ((changed && (hasPattern(now) || hasArpeggio(now))) || (hasPattern(now) && !hasPattern(next)));
+    const bool loses = keep ? soundEdited(eng, voice) : edited(eng, voice);
+    const Snapshot replaced = loses ? Snapshot{s.name, dumpPreset(v)} : s.replaced;
+    const std::string notes = s.notes;
+    loadVoice(v, next, !keep);
+    s = {name, dumpPreset(v), replaced, keep ? notes : textOf(dumpNotes(v)), keep, keep && (hasPattern(next) || hasArpeggio(next))};
+    return PresetResult::Ok;
+}
+
+PresetResult PresetStore::loadNotes(AudioEngine& eng, int voice) {
+    const PresetEntry* e = find(PresetKind::Sound, current(voice));
+    if (!e) return PresetResult::NotFound;
+    const auto text = e->path.empty() ? std::optional<std::string>("{}") : readTextFile(e->path);
+    if (!text) return PresetResult::NotFound;
+    Voice& v = eng.voices().voice(voice);
+    Slot& s = slot(voice);
+    if (textOf(dumpNotes(v)) != s.notes) s.replaced = {s.name, dumpPreset(v)};
+    const bool sound = soundEdited(eng, voice);
+    loadNotesOf(v, voiceIn(*text));
+    s.notes = textOf(dumpNotes(v));
+    s.kept = s.otherNotes = false;
+    if (!sound) s.clean = dumpPreset(v);
     return PresetResult::Ok;
 }
 
@@ -338,12 +398,18 @@ PresetResult PresetStore::save(AudioEngine& eng, int voice, const std::string& n
     if (!writeTextFile(userPath(PresetKind::Sound, name), dumpPreset(v, name, category))) return PresetResult::WriteFailed;
     slot(voice).name = name;
     slot(voice).clean = dumpPreset(v);
+    slot(voice).notes = textOf(dumpNotes(v));
+    slot(voice).kept = slot(voice).otherNotes = false;
     scan();
     return PresetResult::Ok;
 }
 
 bool PresetStore::edited(AudioEngine& eng, int voice) const {
     return !slot(voice).clean.empty() && dumpPreset(eng.voices().voice(voice)) != slot(voice).clean;
+}
+
+bool PresetStore::soundEdited(AudioEngine& eng, int voice) const {
+    return !slot(voice).clean.empty() && soundIn(dumpPreset(eng.voices().voice(voice))) != soundIn(slot(voice).clean);
 }
 
 void PresetStore::recover(AudioEngine& eng, int voice) {
@@ -353,7 +419,7 @@ void PresetStore::recover(AudioEngine& eng, int voice) {
     const Snapshot back = s.replaced;
     const Snapshot now = edited(eng, voice) ? Snapshot{s.name, dumpPreset(v)} : Snapshot{};
     applyPreset(v, back.text);
-    s = {back.name, "changed", now};  // no preset looks like "changed", so the sound counts as edited until it is saved
+    s = {back.name, "changed", now, "changed"};  // no preset looks like "changed", so the sound counts as edited until it is saved
 }
 
 // --- All voices --------------------------------------------------------------------------------
@@ -368,7 +434,10 @@ void PresetStore::keepVoices(AudioEngine& eng) {
 
 void PresetStore::voicesReplaced(AudioEngine& eng) {
     cleanVoices_ = dumpSetup(eng);
-    for (int i = 0; i < kMaxVoices; ++i) slot(i).clean = dumpPreset(eng.voices().voice(i));
+    for (int i = 0; i < kMaxVoices; ++i) {
+        slot(i).clean = dumpPreset(eng.voices().voice(i));
+        slot(i).notes = textOf(dumpNotes(eng.voices().voice(i)));
+    }
 }
 
 PresetResult PresetStore::loadSetup(AudioEngine& eng, const std::string& name) {
@@ -474,7 +543,7 @@ void PresetStore::restoreVoices(AudioEngine& eng) {
 // --- Files -------------------------------------------------------------------------------------
 
 PresetResult PresetStore::loadNamed(AudioEngine& eng, const std::string& name) {
-    return find(PresetKind::Sound, name) ? load(eng, 0, name) : loadSetup(eng, name);
+    return find(PresetKind::Sound, name) ? load(eng, 0, name, true) : loadSetup(eng, name);
 }
 
 PresetResult PresetStore::setCategory(const std::string& name, int category) {

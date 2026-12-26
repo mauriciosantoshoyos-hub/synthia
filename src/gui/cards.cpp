@@ -40,18 +40,25 @@ void arpeggiatorCard(const Style& s, ImVec2 origin, const Box& box, Arpeggiator&
     choices(s, arp, Arpeggiator::PPattern);
     knobs(s, arp, {Arpeggiator::PRate, Arpeggiator::POctaves, Arpeggiator::PGate, Arpeggiator::PSwing});
     ImGui::SameLine();
-    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 0.6f * s.px);
+    ImGui::BeginGroup();
     const bool hold = arp.flag(Arpeggiator::PHold);
     if (button(s, "Hold", hold)) arp.setParam(Arpeggiator::PHold, hold ? 0.f : 1.f);
     hint("Keep playing the last chord after you let go of the keys.");
     mappable(s, arp, Arpeggiator::PHold);
+    choiceMenu(s, "", arp, Arpeggiator::PChord, 7.f);
+    hint("Build a chord on every note, so that single notes can be arpeggiated: one key, or each step of the sequencer.\n\n"
+         "To hear more of each chord, choose a slower Rate on the sequencer than here.");
+    ImGui::EndGroup();
     endCard();
 }
 
 /// Report whether keys fill the steps one after the other now, because the sequencer stands still.
 bool enteringSteps(const Sequencer& seq) { return seq.recording() && seq.position() < 0; }
 
-void stepButton(const Style& s, PanelState& state, Sequencer& seq, int voice, int i, ImVec2 size) {
+/// One step of the grid.
+/// @param under Tells which step is at a place on the screen.
+void stepButton(const Style& s, PanelState& state, Sequencer& seq, int voice, int i, ImVec2 size,
+                const std::function<int(ImVec2)>& under) {
     const Theme& t = s.theme;
     const bool entering = enteringSteps(seq);
     SeqStep step = seq.step(i);
@@ -64,9 +71,25 @@ void stepButton(const Style& s, PanelState& state, Sequencer& seq, int voice, in
         state.editStep = i;
         seq.setCursor(i);
         store->SetInt(id, step.note);
+        state.stepDrag = PanelState::StepDrag::None;
     }
-    // Dragging a step up or down changes its note. A click without dragging switches it.
-    if (ImGui::IsItemActive() && ImGui::IsMouseDragging(0)) {
+    // Dragging a step up or down changes its note, and dragging it sideways moves it. A click switches it.
+    using Drag = PanelState::StepDrag;
+    const bool dragging = ImGui::IsItemActive() && ImGui::IsMouseDragging(0);
+    if (dragging && state.stepDrag == Drag::None) {
+        const ImVec2 d = ImGui::GetMouseDragDelta(0);
+        state.stepDrag = step.on && std::fabs(d.x) > std::fabs(d.y) ? Drag::Move : Drag::Note;
+    }
+    const bool moving = state.stepDrag == Drag::Move && (dragging || ImGui::IsItemDeactivated());
+    if (moving) state.dropStep = under(ImGui::GetMousePos());
+    if (moving && ImGui::IsItemDeactivated()) {
+        seq.moveStep(i, state.dropStep, ImGui::GetIO().KeyCtrl);
+        state.editStep = state.dropStep;
+        seq.setCursor(state.dropStep);
+        state.stepDrag = Drag::None;
+        step = seq.step(i);
+    }
+    if (dragging && state.stepDrag == Drag::Note) {
         const int moved = static_cast<int>(-ImGui::GetMouseDragDelta(0).y / (0.5f * s.px));
         step.on = true;
         step.note = static_cast<uint8_t>(std::clamp(store->GetInt(id) + moved, 0, 127));
@@ -80,8 +103,8 @@ void stepButton(const Style& s, PanelState& state, Sequencer& seq, int voice, in
     if (ImGui::IsItemHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) state.editStep = i;
     const bool hot = ImGui::IsItemHovered() || ImGui::IsItemActive();
     hint("Step " + std::to_string(i + 1) + (step.on ? ": " + noteName(step.note) : ": rest") +
-         (entering ? "\n\nClick: record from here on\nDrag up or down: change the note"
-                   : "\n\nClick: on or off\nDrag up or down: change the note\nRight-click: select without changing it"));
+         (entering ? "\n\nClick: record from here on\nDrag up or down: change the note\nDrag sideways: move it to another step (Ctrl: copy)"
+                   : "\n\nClick: on or off\nDrag up or down: change the note\nDrag sideways: move it to another step (Ctrl: copy)\nRight-click: select without changing it"));
 
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 q(p.x + size.x, p.y + size.y);
@@ -89,7 +112,8 @@ void stepButton(const Style& s, PanelState& state, Sequencer& seq, int voice, in
     const bool beat = i % 4 == 0;
     dl->AddRectFilled(p, q, packColor(hot || (beat && !step.on) ? t.controlHover : t.control), round);
     if (step.on) {
-        dl->AddRectFilled(p, q, packColor(t.accent), round);
+        // A step on its way somewhere else fades where it was.
+        dl->AddRectFilled(p, q, packColor(t.accent, moving && state.dropStep != i && !ImGui::GetIO().KeyCtrl ? 0.4f : 1.f), round);
         textAt(s.small, ImVec2(p.x, p.y + (size.y - s.small->FontSize) * 0.38f), size.x, 0.5f, packColor(t.onAccent),
                noteName(step.note));
         // The strip at the bottom shows how long the note lasts, and fades with its velocity.
@@ -224,10 +248,21 @@ void sequencerCard(const Style& s, PanelState& state, ImVec2 origin, const Box& 
     const ImVec2 grid = ImGui::GetCursorScreenPos();
     const float h = 2.25f * s.px;
     const int rows = (seq.length() + columns - 1) / columns;
+    const auto placeOf = [&](int i) {
+        return ImVec2(grid.x + static_cast<float>(i % columns) * (w + gap), grid.y + static_cast<float>(i / columns) * (h + gap));
+    };
+    const auto under = [&](ImVec2 at) {
+        const int column = std::clamp(static_cast<int>((at.x - grid.x) / (w + gap)), 0, columns - 1);
+        const int row = std::clamp(static_cast<int>((at.y - grid.y) / (h + gap)), 0, rows - 1);
+        return std::min(row * columns + column, seq.length() - 1);
+    };
     for (int i = 0; i < seq.length(); ++i) {
-        ImGui::SetCursorScreenPos(ImVec2(grid.x + static_cast<float>(i % columns) * (w + gap),
-                                         grid.y + static_cast<float>(i / columns) * (h + gap)));
-        stepButton(s, state, seq, voice, i, ImVec2(w, h));
+        ImGui::SetCursorScreenPos(placeOf(i));
+        stepButton(s, state, seq, voice, i, ImVec2(w, h), under);
+    }
+    if (state.stepDrag == PanelState::StepDrag::Move) {
+        const ImVec2 p = placeOf(state.dropStep);
+        ImGui::GetWindowDrawList()->AddRect(p, ImVec2(p.x + w, p.y + h), packColor(s.theme.accent), 0.25f * s.px, 0, std::max(2.f, 0.2f * s.px));
     }
     ImGui::SetCursorScreenPos(grid);
     ImGui::Dummy(ImVec2(1, static_cast<float>(rows) * (h + gap) - gap));
