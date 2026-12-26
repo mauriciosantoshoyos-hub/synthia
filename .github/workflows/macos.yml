@@ -1,0 +1,67 @@
+# Builds and tests Synthia on real Macs after every push. This is free for public repositories.
+name: macOS
+
+on:
+  push:
+    branches: [master]
+    paths-ignore: ["**.md", "docs/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Only the newest version matters.
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Intel
+            runner: macos-15-intel
+          - name: Apple chip
+            runner: macos-15
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      # By its number, because a name like v7 could be given to something else later.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Which Mac this is
+        run: sw_vers; uname -m; /usr/bin/clang++ --version; /bin/bash --version | head -1
+
+      - name: Build the app, as everyone does
+        run: ./start_macos.command --no-start
+
+      - name: The app is complete and signed
+        run: |
+          codesign --verify --deep --strict --verbose=2 Synthia.app
+          plutil -lint Synthia.app/Contents/Info.plist
+          otool -L Synthia.app/Contents/MacOS/Synthia
+          ls Synthia.app/Contents/Resources Synthia.app/Contents/Frameworks
+
+      - name: Run the tests
+        run: |
+          cmake=.mac/cmake-*/CMake.app/Contents/bin/cmake
+          $cmake -S . -B .mac/tests -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=/usr/bin/clang++
+          $cmake --build .mac/tests --target synth_tests synth-render -j "$(sysctl -n hw.ncpu)"
+          .mac/tests/synth_tests
+          SYNTH_PRESET_DIR=presets .mac/tests/synth-render --preset "Acid Sequence" --no-note --ms 200 --out .mac/acid.wav
+
+      # When something is wrong, the program shows a message and waits. Then it doesn't close when it is told to.
+      - name: Start the app and close it again
+        run: |
+          ./start_macos.command --preset "House Piano"
+          sleep 15
+          pgrep -x Synthia || { echo "Synthia isn't running"; cat ~/Library/Logs/DiagnosticReports/Synthia* 2>/dev/null | head -100; exit 1; }
+          pkill -TERM -x Synthia
+          for i in $(seq 20); do pgrep -x Synthia >/dev/null || exit 0; sleep 1; done
+          echo "Synthia didn't close"
+          exit 1

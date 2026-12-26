@@ -583,7 +583,7 @@ Synthia for macOS is **one app**, `Synthia.app`, which can be dragged anywhere. 
 - **Note logic tests:** merging keyboard and sequencer notes, arp over held notes, last-note priority, Retrigger vs Legato, sustain pedal, all-notes-off.
 - **Gain staging:** a full-scale saw with every filter on, maximum resonance and all effects at full mix never exceeds 0 dBFS after the limiter.
 - **Parallel correctness:** render the same MIDI serially and in parallel and compare the outputs; ThreadSanitizer build covers the worker pool.
-- **Windows and macOS:** `synth_tests` builds there as well. The one for Windows can run in Wine.
+- **Windows and macOS:** `synth_tests` builds there as well. The one for Windows can run in Wine. After every push, GitHub builds the app on both kinds of Mac, runs the tests, and starts and closes the app (`.github/workflows/macos.yml`).
 - **Listening checks** at the end of each phase, done by you on real hardware.
 
 ## 8. Risks
