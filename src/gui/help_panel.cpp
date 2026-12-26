@@ -51,6 +51,7 @@ constexpr auto kParts = std::to_array<Part>({
     {"transport", "Play, tempo", 0.35f, 34.1f, 0.3f, CardKind::Note},
     {"map", "Controllers", 0.7f, 34.1f, 0.3f, CardKind::Note},
     {"settings", "Settings", 0.f, 36.2f, 0.3f, CardKind::Note},
+    {"project", "Projects", 0.35f, 36.2f, 0.3f, CardKind::Note},
 });
 
 struct Line {

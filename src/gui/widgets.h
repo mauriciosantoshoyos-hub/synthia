@@ -134,6 +134,10 @@ void beginCard(const Style& s, const char* id, ImVec2 origin, const Box& box, Ca
 /// @param at Upper left corner on the screen.
 void badge(const Style& s, ImVec2 at, int copies, ImVec4 color);
 float badgeWidth(const Style& s, int copies);
+
+/// @brief A field for longer texts, such as folders. Returns whether it changed.
+/// @param empty Shown while there is no text.
+bool textField(const char* id, const char* empty, std::string& text, float width);
 void endCard();
 /// @brief Put the next widget on the title row, at the right edge.
 void titleRight(float widthPx);

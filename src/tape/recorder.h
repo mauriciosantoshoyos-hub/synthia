@@ -25,6 +25,9 @@ namespace synth {
 /// @brief Return the folder that `f` means: its own, or Synthia's in the user's music folder.
 std::filesystem::path recordFolder(const RecordFormat& f);
 
+/// @brief Return `text` as a part of a file name: letters, digits and a few signs, with - for the rest. May be empty.
+std::string plainName(const std::string& text);
+
 /// @brief Return a file name without its ending: the time, and what it is.
 /// @param seconds Since 1970. Shown in local time.
 std::string recordingName(int64_t seconds, const std::string& what);

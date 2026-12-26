@@ -40,6 +40,8 @@ public:
     bool change(const ControlMap& map);
     /// @brief Throw away the user's version of a device's map, so that the factory one is used again.
     bool restore(const std::string& device);
+    /// @brief Add a map that came from somewhere else. Returns false if there is one with its name, which stays.
+    bool add(const ControlMap& map);
     /// @brief Read the map files again, because they may have been edited.
     void reload();
 

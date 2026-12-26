@@ -139,13 +139,23 @@ void loadLoop(Looper& loop, const json& j) {
 }
 
 /// Blocks are [first bar, bars, loop], with bars counted from 0, and 8 for the sequencer.
+json dumpLane(const SongLane& lane) {
+    json out = json::array();
+    for (const SongBlock& b : lane.blocks()) out.push_back({b.start, b.length, b.source});
+    return out;
+}
+
+void loadLane(SongLane& lane, const json& list) {
+    SongBlocks blocks;
+    for (const json& b : list.is_array() ? list : json::array())
+        if (b.is_array() && b.size() == 3)
+            blocks.push_back({integer(b[0], 0, 0, kSongBars - 1), integer(b[1], 1, 1, kSongBars), integer(b[2], 0, 0, kSongSequencer)});
+    lane.set(blocks);
+}
+
 json dumpSong(const Song& song) {
     json lanes = json::array();
-    for (int t = 0; t < Song::kLanes; ++t) {
-        json lane = json::array();
-        for (const SongBlock& b : song.lane(t).blocks()) lane.push_back({b.start, b.length, b.source});
-        lanes.push_back(lane);
-    }
+    for (int t = 0; t < Song::kLanes; ++t) lanes.push_back(dumpLane(song.lane(t)));
     return {{"on", song.on()}, {"repeat", song.repeats()}, {"tracks", lanes}};
 }
 
@@ -155,12 +165,8 @@ void loadSong(Song& song, const json& j) {
     song.setStartBar(0);
     const json& lanes = member(j, "tracks");
     for (int t = 0; t < Song::kLanes; ++t) {
-        SongBlocks blocks;
-        const bool given = lanes.is_array() && static_cast<std::size_t>(t) < lanes.size() && lanes[static_cast<std::size_t>(t)].is_array();
-        for (const json& b : given ? lanes[static_cast<std::size_t>(t)] : json::array())
-            if (b.is_array() && b.size() == 3)
-                blocks.push_back({integer(b[0], 0, 0, kSongBars - 1), integer(b[1], 1, 1, kSongBars), integer(b[2], 0, 0, kSongSequencer)});
-        song.lane(t).set(blocks);
+        const bool given = lanes.is_array() && static_cast<std::size_t>(t) < lanes.size();
+        loadLane(song.lane(t), given ? lanes[static_cast<std::size_t>(t)] : json());
     }
 }
 
@@ -343,6 +349,34 @@ bool applySetup(AudioEngine& eng, const std::string& jsonText) {
     return true;
 }
 
+std::string dumpWholeTrack(AudioEngine& eng, int track, const std::string& presetName) {
+    Track& v = eng.tracks().track(track);
+    const FinalMixer& mix = eng.tracks().mixer();
+    json j = dumpTrack(v);
+    j["name"] = presetName;
+    j["loop"] = dumpLoop(v.looper());
+    j["level"] = mix.trackLevelDb(track);
+    j["pan"] = mix.trackPan(track);
+    j["lane"] = dumpLane(eng.song().lane(track));
+    return textOf(j);
+}
+
+bool applyWholeTrack(AudioEngine& eng, int track, const std::string& jsonText) {
+    const json j = json::parse(jsonText, nullptr, false);
+    if (!j.is_object() || !j.contains("osc") || !j.contains("loop")) return false;
+    Track& v = eng.tracks().track(track);
+    FinalMixer& mix = eng.tracks().mixer();
+    v.notes().setParam(NoteSettings::PNotes, 1.f);
+    loadTrack(v, j);
+    loadLoop(v.looper(), member(j, "loop"));
+    mix.setTrackLevelDb(track, number(member(j, "level"), 0.f));
+    mix.setTrackPan(track, number(member(j, "pan"), 0.f));
+    mix.setMuted(track, false);
+    mix.setSoloed(track, false);
+    loadLane(eng.song().lane(track), member(j, "lane"));
+    return true;
+}
+
 const char* presetMessage(PresetResult r) {
     switch (r) {
         case PresetResult::Ok: return "";
@@ -508,7 +542,10 @@ PresetStore::Everything PresetStore::everything(AudioEngine& eng) const { return
 /// Remember the tracks before they are replaced together. When nothing changed since the last time, what is
 /// remembered already is worth more.
 void PresetStore::keepTracks(AudioEngine& eng) {
-    if (!cleanTracks_.empty() && dumpSetup(eng) != cleanTracks_) before_ = everything(eng);
+    if (!cleanTracks_.empty() && dumpSetup(eng) != cleanTracks_) {
+        before_ = everything(eng);
+        ++replacements_;
+    }
 }
 
 void PresetStore::tracksReplaced(AudioEngine& eng) {
@@ -538,11 +575,60 @@ PresetResult PresetStore::loadSetup(AudioEngine& eng, const std::string& name) {
 PresetResult PresetStore::saveSetup(AudioEngine& eng, const std::string& name, bool replace) {
     if (!validPresetName(name)) return PresetResult::BadName;
     if (!replace && isOwn(PresetKind::Setup, name)) return PresetResult::AlreadyExists;
-    TrackNames names;
-    for (std::size_t i = 0; i < names.size(); ++i) names[i] = slots_[i].name;
-    if (!writeTextFile(userPath(PresetKind::Setup, name), dumpSetup(eng, name, names))) return PresetResult::WriteFailed;
+    if (!writeTextFile(userPath(PresetKind::Setup, name), dumpSetup(eng, name, names()))) return PresetResult::WriteFailed;
     setup_ = name;
     cleanTracks_ = dumpSetup(eng);
+    scan();
+    return PresetResult::Ok;
+}
+
+PresetResult PresetStore::loadSetupText(AudioEngine& eng, const std::string& text) {
+    // Loading is generous with old and hand-made files. Here an empty result would replace somebody's work.
+    if (const json tracks = member(json::parse(text, nullptr, false), "voice"); !tracks.is_array() || tracks.empty()) return PresetResult::Unreadable;
+    Everything now = everything(eng);
+    if (!applySetup(eng, text)) return PresetResult::Unreadable;
+    before_ = std::move(now);
+    ++replacements_;
+    const TrackNames given = trackNamesIn(text, kInit);
+    slots_ = Slots{};
+    for (int i = 0; i < kMaxTracks; ++i) slot(i).name = given[static_cast<std::size_t>(i)];
+    setup_.clear();
+    tracksReplaced(eng);
+    eng.tracks().setSelected(0);
+    return PresetResult::Ok;
+}
+
+bool PresetStore::importTrack(AudioEngine& eng, const std::string& text) {
+    const int track = eng.tracks().trackCount();
+    if (track >= kMaxTracks || !applyWholeTrack(eng, track, text)) return false;
+    const json name = member(json::parse(text, nullptr, false), "name");
+    Slot s;
+    s.name = name.is_string() ? name.get<std::string>() : kInit;
+    s.clean = dumpPreset(eng.tracks().track(track));
+    s.notes = textOf(dumpNotes(eng.tracks().track(track)));
+    slot(track) = s;
+    eng.tracks().setTrackCount(track + 1);
+    eng.tracks().setSelected(track);
+    return true;
+}
+
+TrackNames PresetStore::names() const {
+    TrackNames out;
+    for (std::size_t i = 0; i < out.size(); ++i) out[i] = slots_[i].name;
+    return out;
+}
+
+std::optional<std::string> PresetStore::ownText(const std::string& name) const {
+    const PresetEntry* e = find(PresetKind::Sound, name);
+    return e && e->own ? readTextFile(e->path) : std::nullopt;
+}
+
+PresetResult PresetStore::addOwn(const std::string& name, const std::string& text) {
+    if (!validPresetName(name)) return PresetResult::BadName;
+    if (find(PresetKind::Sound, name)) return PresetResult::AlreadyExists;
+    const json j = json::parse(text, nullptr, false);
+    if (!j.is_object() || !j.contains("voice")) return PresetResult::Unreadable;
+    if (!writeTextFile(userPath(PresetKind::Sound, name), text)) return PresetResult::WriteFailed;
     scan();
     return PresetResult::Ok;
 }
@@ -598,6 +684,7 @@ void PresetStore::restoreTracks(AudioEngine& eng) {
     if (!canRestoreTracks()) return;
     const Everything back = before_;
     before_ = everything(eng);
+    ++replacements_;
     applySetup(eng, back.text);
     slots_ = back.slots;
     setup_ = back.setup;

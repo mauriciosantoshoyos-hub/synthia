@@ -202,6 +202,10 @@ int run(const std::string& presetName) {
         for (SDL_Event ev; SDL_PollEvent(&ev);) {
             ImGui_ImplSDL2_ProcessEvent(&ev);
             if (ev.type == SDL_QUIT) running = false;
+            if (ev.type == SDL_DROPFILE && ev.drop.file) {
+                panel.droppedPath = ev.drop.file;
+                SDL_free(ev.drop.file);
+            }
             if (ev.type == SDL_AUDIODEVICEADDED || ev.type == SDL_AUDIODEVICEREMOVED) panel.refreshDevices = true;
             if (ev.type == SDL_AUDIODEVICEREMOVED && !ev.adevice.iscapture && audio.uses(ev.adevice.which)) reopenAudio = true;
             // Start as soon as there is a sound card at all.

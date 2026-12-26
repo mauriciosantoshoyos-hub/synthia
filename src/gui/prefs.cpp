@@ -49,6 +49,7 @@ UiPrefs sanitizePrefs(UiPrefs p) {
     int buffer = 64;
     while (buffer < p.bufferSize && buffer < 1024) buffer *= 2;
     p.bufferSize = buffer;
+    if (p.exportBits != 16 && p.exportBits != 24) p.exportBits = 32;
     p.mixRecording = sanitized(p.mixRecording);
     p.mixRecording.wav = true;
     p.mixRecording.midi = false;
@@ -62,6 +63,17 @@ UiPrefs sanitizePrefs(UiPrefs p) {
 UiPrefs withFontChange(UiPrefs p, int delta) {
     p.fontSize += delta;
     return sanitizePrefs(std::move(p));
+}
+
+UiPrefs withProjectSettings(UiPrefs mine, const UiPrefs& saved) {
+    mine.mixRecording.bits = saved.mixRecording.bits;
+    for (std::size_t v = 0; v < mine.trackRecording.size(); ++v) {
+        const std::string folder = mine.trackRecording[v].file.folder;
+        mine.trackRecording[v] = saved.trackRecording[v];
+        mine.trackRecording[v].file.folder = folder;
+    }
+    for (const auto& [device, map] : saved.controllerMaps) mine.controllerMaps[device] = map;
+    return sanitizePrefs(std::move(mine));
 }
 
 UiPrefs parseUiPrefs(const std::string& jsonText) {
@@ -90,6 +102,9 @@ UiPrefs parseUiPrefs(const std::string& jsonText) {
             const json& one = (*it)[v];
             if (one.is_object()) p.trackRecording[v] = {readBool(one, "loop", true), readFormat(one)};
         }
+    p.exportSound = readBool(j, "export_sound", d.exportSound);
+    p.exportBits = readInt(j, "export_bits", d.exportBits);
+    p.exportFolder = readText(j, "export_folder");
     if (const auto it = j.find("controller_maps"); it != j.end() && it->is_object())
         for (const auto& [device, map] : it->items())
             if (map.is_string()) p.controllerMaps[device] = map.get<std::string>();
@@ -121,7 +136,10 @@ std::string dumpUiPrefs(const UiPrefs& prefs) {
                     {"midi_device", p.midiDevice},
                     {"controller_maps", p.controllerMaps},
                     {"record_mix", dumpFormat(p.mixRecording)},
-                    {"record_voices", tracks}};
+                    {"record_voices", tracks},
+                    {"export_sound", p.exportSound},
+                    {"export_bits", p.exportBits},
+                    {"export_folder", p.exportFolder}};
     return j.dump(2, ' ', false, json::error_handler_t::replace);
 }
 

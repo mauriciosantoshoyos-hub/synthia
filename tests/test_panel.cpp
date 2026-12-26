@@ -4,6 +4,9 @@
 #include "gui/app.h"
 #include "gui/help_text.h"
 #include "gui/theme.h"
+#include "core/files.h"
+#include "project/project.h"
+#include "tape/recorder.h"
 #include "helpers.h"
 #include "imgui_internal.h"
 
@@ -143,6 +146,7 @@ TEST_CASE("Escape closes a menu first, and only then stops everything") {
         if (GImGui->OpenPopupStack.Size > 0) break;
     }
     REQUIRE(GImGui->OpenPopupStack.Size > 0);
+    for (int i = 0; i < 5; ++i) p.frame();  // nobody is faster than that
     p.engine->clock().setPlaying(true);
     escape();
     CHECK(GImGui->OpenPopupStack.Size == 0);
@@ -499,4 +503,116 @@ TEST_CASE("mapping mode: a click on the panel and a move on the controller belon
     p.frame();
     CHECK(p.presets.current(3) != "Init");
     CHECK(p.presets.current(0) == "Init");
+}
+
+namespace {
+/// Find a control anywhere on the panel by its label, or by the IDs that lead to it, and click it.
+bool press(Panel& p, std::initializer_list<const char*> labels) {
+    std::set<ImGuiID> ids;
+    p.frame();
+    for (const ImGuiWindow* w : GImGui->Windows) {
+        ImGuiID id = w->ID;
+        for (const char* label : labels) id = ImHashStr(label, 0, id);
+        if (w->Active) ids.insert(id);
+    }
+    const ImVec2 size = ImGui::GetIO().DisplaySize;
+    for (float y = 4; y < size.y; y += 9)
+        for (float x = 4; x < size.x; x += 20)
+            if (ids.count(p.point(x, y))) {
+                p.click();
+                for (int i = 0; i < 4; ++i) p.frame();
+                return true;
+            }
+    return false;
+}
+void waitForFiles(Panel& p) {
+    p.frame();
+    while (p.state.exports.job) p.frame();
+}
+void typeKey(Panel& p, ImGuiKey key) {
+    for (const bool down : {true, false}) {
+        ImGui::GetIO().AddKeyEvent(key, down);
+        p.frame();
+    }
+}
+}  // namespace
+
+TEST_CASE("Save Project writes everything, and Import Project brings it back and can be undone") {
+    Panel p(1300, 700);
+    Looper& loop = p.engine->tracks().track(0).looper();
+    loop.setParam(Looper::PBars, 0.f);
+    loop.setNotes({{0, kLoopTicks, 60, 100}});
+    p.engine->clock().setBpm(200.f);
+    p.state.prefs.trackRecording[0].file.midi = true;
+    p.state.prefs.controllerMaps["Pads"] = "Theirs";
+    REQUIRE(press(p, {"Save Project"}));
+    REQUIRE(GImGui->OpenPopupStack.Size == 1);
+    ImGui::GetIO().AddInputCharactersUTF8("Dawn");
+    p.frame();
+    p.frame();
+    typeKey(p, ImGuiKey_Enter);
+    CHECK(p.state.exports.name == "Dawn");
+    CHECK(GImGui->OpenPopupStack.Size == 0);
+    waitForFiles(p);
+    const auto projects = listProjects(userRecordingDir() / "Projects");
+    REQUIRE(projects.size() == 1);
+    CHECK(projects[0].name.ends_with("-Dawn"));
+    for (const char* file : {"project.json", "settings.json", "mix.wav", "tracks/1-Init.wav", "tracks/1-Init.mid", "tracks/1-Init.json"})
+        CHECK(std::filesystem::exists(projects[0].path / file));
+    const std::string music = dumpSetup(*p.engine);
+
+    p.presets.clear(*p.engine);
+    p.engine->clock().setBpm(90.f);
+    p.state.prefs.trackRecording[0].file.midi = false;
+    p.state.prefs.controllerMaps["Pads"] = "Mine";
+    p.state.prefs.fontSize = 20;
+    const std::string other = dumpSetup(*p.engine);
+    REQUIRE(press(p, {"Import Project"}));
+    REQUIRE(press(p, {projects[0].name.c_str(), "##row"}));
+    CHECK(dumpSetup(*p.engine) == music);
+    CHECK(p.state.prefs.trackRecording[0].file.midi);
+    CHECK(p.state.prefs.controllerMaps["Pads"] == "Theirs");
+    CHECK(p.state.prefs.fontSize == 20);
+
+    REQUIRE(press(p, {"Import Project"}));
+    REQUIRE(press(p, {"Bring back the tracks you had before"}));
+    CHECK(dumpSetup(*p.engine) == other);
+    CHECK_FALSE(p.state.prefs.trackRecording[0].file.midi);
+    CHECK(p.state.prefs.controllerMaps["Pads"] == "Mine");
+
+    // Dropped on the window: the folder, a file in it, one of its tracks, and something else.
+    p.state.droppedPath = (projects[0].path / "project.json").string();
+    p.frame();
+    CHECK(dumpSetup(*p.engine) == music);
+    p.state.droppedPath = (projects[0].path / "tracks" / "1-Init.json").string();
+    p.frame();
+    CHECK(p.engine->tracks().trackCount() == 2);
+    CHECK(p.engine->tracks().track(1).looper().size() == 1);
+    const std::string two = dumpSetup(*p.engine);
+    p.state.droppedPath = "/nowhere";
+    p.frame();
+    CHECK(dumpSetup(*p.engine) == two);
+    CHECK(p.state.message.find("isn't a Synthia project") != std::string::npos);
+}
+
+TEST_CASE("Export Track writes one track, and Import Track adds it behind the others") {
+    Panel p(1300, 700);
+    p.presets.load(*p.engine, 0, "House Piano");
+    Looper& loop = p.engine->tracks().track(0).looper();
+    loop.setParam(Looper::PBars, 0.f);
+    loop.setNotes({{0, kLoopTicks, 60, 100}});
+    REQUIRE(press(p, {"Export Track"}));
+    waitForFiles(p);
+    const auto tracks = listTracks(userRecordingDir() / "Tracks");
+    REQUIRE(tracks.size() == 1);
+    for (const char* ending : {".json", ".mid", ".wav"}) CHECK(std::filesystem::exists(tracks[0].path / (tracks[0].name + ending)));
+    REQUIRE(press(p, {"Import Track…"}));
+    REQUIRE(press(p, {tracks[0].name.c_str(), "##row"}));
+    CHECK(p.engine->tracks().trackCount() == 2);
+    CHECK(p.presets.current(1) == "House Piano");
+    // With all tracks in use there is no room for another.
+    p.engine->tracks().setTrackCount(kMaxTracks);
+    p.frame();
+    press(p, {"Import Track…"});
+    CHECK(GImGui->OpenPopupStack.Size == 0);
 }

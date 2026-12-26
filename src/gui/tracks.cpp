@@ -3,6 +3,7 @@
 
 #include "core/param_text.h"
 #include "gui/preset_menus.h"
+#include "gui/project_panel.h"
 #include "gui/song_panel.h"
 #include "gui/tape_panel.h"
 
@@ -137,13 +138,14 @@ void drawTrack(const Style& s, PanelState& state, AudioEngine& engine, PresetSto
     const float row = em::kRow * s.px, gap = 0.2f * s.px, space = ImGui::GetStyle().ItemSpacing.x;
     const ImVec2 square(row, row);
     const float menuW = 11.f * s.px, lengthW = 5.6f * s.px, slotW = 3.1f * s.px;
-    const float presetW = 2 * row + menuW + buttonWidth("Save") + buttonWidth("More…") + 4 * gap;
+    const float presetW = 2 * row + menuW + buttonWidth("Save Preset") + buttonWidth("More…") + 4 * gap;
     const float intoW = 8.6f * s.px, notesW = 5.6f * s.px;
     const float recordW = buttonWidth("● Rec") + intoW + gap, loopW = buttonWidth("Loop"), clearW = buttonWidth("Clear");
     const float loopRow = recordW + loopW + slotW + lengthW + clearW + row + 6 * gap, muteW = 2 * row + gap;
     // The picture takes what is left of the line. In a narrow window everything about the loop gets its own line.
     const float line = ImGui::GetContentRegionAvail().x, least = 7.f * s.px;
-    const float spare = line - row - presetW - notesW - muteW - loopRow - 4 * space;
+    const float exportW = buttonWidth("Export Track");
+    const float spare = line - row - presetW - notesW - muteW - exportW - loopRow - 5 * space;
     // In a very narrow one, so does the picture.
     const bool pictureBelow = spare < least && line - loopRow < 3.f * s.px;
     const float pictureW = spare >= least ? spare : pictureBelow ? line : line - loopRow;
@@ -161,6 +163,12 @@ void drawTrack(const Style& s, PanelState& state, AudioEngine& engine, PresetSto
     ImGui::BeginGroup();
     muteAndSolo(s, tracks.mixer(), track, square, false);
     ImGui::EndGroup();
+
+    flow(exportW);
+    if (button(s, "Export Track")) exportTrack(state, engine, presets, track);
+    hint("Save this track into a folder: a file that brings it back with Import Track, and a MIDI and a WAV file.\n"
+         "Quality and place are chosen under Save Project.");
+    explain(s, "track.export");
 
     flow(pictureBelow ? loopRow : loopRow + pictureW);
     ImGui::BeginGroup();
@@ -250,7 +258,9 @@ void drawTracks(const Style& s, PanelState& state, AudioEngine& engine, PresetSt
         if (button(s, "+ Add a track")) addTrack(engine);
         hint("Up to eight. The others stay as they are.");
         mappable(s, "voices.add");
+        flow(buttonWidth("Import Track…"));
     }
+    drawTrackImport(s, state, engine, presets);
     if (toRemove >= 0) removeTrack(state, engine, presets, toRemove);
 }
 

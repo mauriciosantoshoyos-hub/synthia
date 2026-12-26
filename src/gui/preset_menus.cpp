@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "gui/preset_menus.h"
 
+#include "gui/project_panel.h"
+
 #include <algorithm>
 #include <array>
 #include <cfloat>
@@ -233,7 +235,7 @@ void drawTrackPreset(const Style& s, PanelState& state, AudioEngine& engine, Pre
     const bool own = presets.isOwn(PresetKind::Sound, current);
     const bool edited = state.edited[static_cast<std::size_t>(track)];
     bool askName = false;
-    if (button(s, "Save", edited)) {
+    if (button(s, "Save Preset", edited)) {
         state.editedCheck = 0.0;
         if (own) report(state, presets.save(engine, track, current, true), "Saved “" + current + "”.");
         else askName = true;
@@ -283,8 +285,7 @@ void drawSetups(const Style& s, PanelState& state, AudioEngine& engine, PresetSt
         state.editedCheck = 0.0;
     }
     if (presets.canRestoreTracks() && ImGui::MenuItem("Bring back the tracks you had before", nullptr, false, true)) {
-        presets.restoreTracks(engine);
-        state.editedCheck = 0.0;
+        bringTracksBack(state, engine, presets);
     }
     if (ImGui::MenuItem("Start over with one empty track")) {
         presets.clear(engine);

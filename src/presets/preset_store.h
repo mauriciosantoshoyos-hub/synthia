@@ -5,6 +5,7 @@
 
 #include <array>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -39,6 +40,12 @@ std::string dumpSetup(AudioEngine& eng, const std::string& name = {}, const Trac
 /// @brief Load a setup. Anything it leaves out gets its default.
 /// @return False, with the engine untouched, when `jsonText` isn't a setup.
 bool applySetup(AudioEngine& eng, const std::string& jsonText);
+
+/// @brief Return everything about one track as JSON: its sound, how many notes it plays, its pattern, all its
+/// loops, its place in the mix and its lane in the song.
+std::string dumpWholeTrack(AudioEngine& eng, int track, const std::string& presetName);
+/// @brief Load that into a track. Returns false, with the engine untouched, when `jsonText` isn't such a track.
+bool applyWholeTrack(AudioEngine& eng, int track, const std::string& jsonText);
 
 enum class PresetKind { Sound, Setup };
 enum class PresetResult { Ok, BadName, NotFound, AlreadyExists, FactoryPreset, Unreadable, WriteFailed };
@@ -117,7 +124,17 @@ public:
     void clear(AudioEngine& eng);
     /// @brief Take one track away. The others keep their sound, loop and place in the mix.
     void removeTrack(AudioEngine& eng, int track);
-    /// Whether there are tracks to bring back from before the last of these two.
+    /// @brief Replace all tracks with those of a setup that isn't in the list, such as a project's.
+    /// They can always be brought back with restoreTracks().
+    PresetResult loadSetupText(AudioEngine& eng, const std::string& text);
+    /// @brief Add a track that dumpWholeTrack() returned, behind the others, and select it.
+    /// @return False when it isn't one, or all eight tracks are in use.
+    bool importTrack(AudioEngine& eng, const std::string& text);
+    /// The presets that the tracks play.
+    TrackNames names() const;
+    /// Goes up whenever other tracks can be brought back than before. For an undo that must fit what it undoes.
+    int replacements() const { return replacements_; }
+    /// Whether there are tracks to bring back from before the last of these.
     bool canRestoreTracks() const { return !before_.text.empty(); }
     /// @brief Bring them back. The tracks as they are now trade places with them.
     void restoreTracks(AudioEngine& eng);
@@ -128,6 +145,10 @@ public:
     PresetResult loadNamed(AudioEngine& eng, const std::string& name);
     PresetResult rename(PresetKind kind, const std::string& from, const std::string& to);
     PresetResult remove(PresetKind kind, const std::string& name);
+    /// @brief Return the file of one of the user's own presets, or nothing if it isn't one.
+    std::optional<std::string> ownText(const std::string& name) const;
+    /// @brief Add a preset that came from somewhere else. One with the same name is left as it is.
+    PresetResult addOwn(const std::string& name, const std::string& text);
     /// @brief Move one of the user's presets to another category. Its sound stays as it was saved.
     PresetResult setCategory(const std::string& name, int category);
 
@@ -166,6 +187,7 @@ private:
     std::string setup_;
     std::string cleanTracks_;  // all tracks right after they were replaced together
     Everything before_{};
+    int replacements_ = 0;
 };
 
 }  // namespace synth

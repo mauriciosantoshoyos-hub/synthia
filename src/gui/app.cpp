@@ -7,6 +7,7 @@
 #include "gui/mapping_bar.h"
 #include "gui/song_panel.h"
 #include "gui/preset_menus.h"
+#include "gui/project_panel.h"
 #include "gui/tape_panel.h"
 #include "gui/tracks.h"
 #include "gui/widgets.h"
@@ -287,6 +288,26 @@ void settingsPopup(const Style& s, PanelState& state, AudioEngine& engine, const
     ImGui::EndPopup();
 }
 
+/// Whether an item fits behind the last one, in the same row.
+bool roomFor(float width) {
+    const float right = ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x;
+    return ImGui::GetItemRectMax().x + ImGui::GetStyle().ItemSpacing.x + width <= right;
+}
+
+/// Show a long message below the top bar, over the panel. In the bar it would need a row of its own, and everything
+/// below would move while somebody aims at it. It lets clicks through.
+void floatingNote(const Style& s, const std::string& text) {
+    const float pad = 0.6f * s.px, right = ImGui::GetWindowPos().x + ImGui::GetWindowSize().x;
+    const float wrap = std::min(ImGui::GetWindowSize().x - 4 * pad, 60.f * s.px);
+    const ImVec2 size = ImGui::CalcTextSize(text.c_str(), nullptr, false, wrap);
+    const ImVec2 b(right - pad, ImGui::GetWindowPos().y + ImGui::GetWindowSize().y + 0.3f * s.px + size.y + 2 * pad);
+    const ImVec2 a(b.x - size.x - 2 * pad, b.y - size.y - 2 * pad);
+    ImDrawList* dl = ImGui::GetForegroundDrawList();
+    dl->AddRectFilled(a, b, packColor(s.theme.control), 0.4f * s.px);
+    dl->AddRect(a, b, packColor(s.theme.accent), 0.4f * s.px);
+    dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2(a.x + pad, a.y + pad), packColor(s.theme.text), text.c_str(), nullptr, wrap);
+}
+
 void drawStatus(const Style& s, const PanelState& state, AudioEngine& engine, const HostInfo& host) {
     std::string text;
     ImVec4 color = s.theme.muted;
@@ -296,12 +317,19 @@ void drawStatus(const Style& s, const PanelState& state, AudioEngine& engine, co
     } else if (!host.audioRunning) {
         text = "No sound: " + host.audioStatus;
         color = s.theme.accent;
+    } else if (state.exports.job) {
+        return;  // its progress stands here
     } else {
         const int note = engine.lastNote();
         text = host.audioStatus + "  ·  CPU " + std::to_string(std::lround(engine.load() * 100.f)) + "%";
         if (note >= 0) text += "  ·  " + noteName(note & 127) + " on channel " + std::to_string((note >> 8) + 1);
     }
-    const float width = std::min(ImGui::CalcTextSize(text.c_str()).x, ImGui::GetContentRegionAvail().x);
+    const float all = ImGui::CalcTextSize(text.c_str()).x;
+    if (ImGui::GetTime() < state.messageUntil && !roomFor(all)) {
+        floatingNote(s, text);
+        return;
+    }
+    const float width = std::min(all, ImGui::GetContentRegionAvail().x);
     ui::flow(width);
     ImGui::AlignTextToFramePadding();
     ImGui::PushStyleColor(ImGuiCol_Text, color);
@@ -310,7 +338,7 @@ void drawStatus(const Style& s, const PanelState& state, AudioEngine& engine, co
     ui::explain(s, "status");
 }
 
-void drawTopBar(const Style& s, PanelState& state, AudioEngine& engine, PresetStore& presets,
+void drawTopBar(const Style& s, PanelState& state, AudioEngine& engine, PresetStore& presets, Controllers& controllers,
                 const HostInfo& host) {
     // Settings and text size keep working in mapping mode; what a controller can do is outlined instead.
     const Style plain{s.theme, s.px, s.bold, s.small};
@@ -320,6 +348,8 @@ void drawTopBar(const Style& s, PanelState& state, AudioEngine& engine, PresetSt
     ImGui::PopFont();
     ImGui::SameLine();
     ImGui::BeginDisabled(state.help);
+    ui::drawProjects(s, state, engine, presets, controllers);
+    ui::flow(ui::buttonWidth("Setups…"));
     ui::drawSetups(s, state, engine, presets);
     ImGui::BeginDisabled(state.mapping);
     drawTransport(s, engine);
@@ -362,6 +392,7 @@ void drawTopBar(const Style& s, PanelState& state, AudioEngine& engine, PresetSt
     ui::flow(ui::buttonWidth("Help"));
     if (ui::button(s, "Help", state.help)) showHelp(state, !state.help);
     ui::hint("What is what: click anything to read about it (F1).");
+    ui::drawExportProgress(s, state);
     drawStatus(s, state, engine, host);
 }
 
@@ -411,6 +442,7 @@ void drawPanel(PanelState& state, AudioEngine& engine, PresetStore& presets, Con
     ui::followControllers(state, engine, presets, controllers);
     ui::followRecorder(state, engine, presets);
     ui::followSongRecording(state, engine);
+    ui::followExports(state, engine, presets, controllers);
     if (ImGui::GetTime() >= state.editedCheck) {
         for (int v = 0; v < engine.tracks().trackCount(); ++v) state.edited[static_cast<std::size_t>(v)] = presets.edited(engine, v);
         state.editedCheck = ImGui::GetTime() + 0.5;
@@ -429,7 +461,7 @@ void drawPanel(PanelState& state, AudioEngine& engine, PresetStore& presets, Con
                      ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoScrollWithMouse);
     // Disabled widgets look the same as others. In mapping mode the outlines tell what can be clicked.
     ImGui::PushStyleVar(ImGuiStyleVar_DisabledAlpha, s.mapping || s.help ? 1.f : ImGui::GetStyle().DisabledAlpha);
-    bar(s, "top", [&] { drawTopBar(s, state, engine, presets, host); });
+    bar(s, "top", [&] { drawTopBar(s, state, engine, presets, controllers, host); });
     if (s.mapping) bar(s, "mapping", [&] { ui::drawMappingBar(s, state, engine, controllers, host); });
 
     // The top and bottom bars stay put; only the selected track's page scrolls. The bottom bar's height is

@@ -34,6 +34,9 @@ struct UiPrefs {
     std::map<std::string, std::string> controllerMaps;  // see MapChoices
     RecordFormat mixRecording{true, false, 24, {}};
     std::array<TrackRecording, 8> trackRecording{};  // by track
+    bool exportSound = true;  // whether projects and exported tracks get sound files, and with how many bits
+    int exportBits = 32;     // tracks can be louder than other files can hold
+    std::string exportFolder;  // where they go; empty for the usual place
 
     bool operator==(const UiPrefs&) const = default;
 };
@@ -42,6 +45,11 @@ struct UiPrefs {
 UiPrefs sanitizePrefs(UiPrefs p);
 /// @brief Return `p` with the font `delta` points larger, within the limits.
 UiPrefs withFontChange(UiPrefs p, int delta);
+
+/// @brief Return `mine` with what belongs to a project's music taken from `saved`: how to record, and the choice of
+/// controller maps. What belongs to the computer or to the user's taste stays, such as the sound card, folders,
+/// the window and the text size.
+UiPrefs withProjectSettings(UiPrefs mine, const UiPrefs& saved);
 
 /// @brief Read preferences from JSON. Missing or invalid fields get their default.
 UiPrefs parseUiPrefs(const std::string& jsonText);

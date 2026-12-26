@@ -21,16 +21,6 @@ std::string timeText(double seconds) {
     return text;
 }
 
-/// A field for longer texts, such as folders.
-bool textField(const char* id, const char* empty, std::string& text, float width) {
-    std::array<char, 1024> buf{};
-    text.copy(buf.data(), buf.size() - 1);
-    ImGui::SetNextItemWidth(width);
-    if (!ImGui::InputTextWithHint(id, empty, buf.data(), buf.size())) return false;
-    text = buf.data();
-    return true;
-}
-
 /// Quality and folder: the same for the mix and for a track.
 void formatFields(const Style& s, PanelState& state, RecordFormat& f, bool withQuality) {
     const float column = 5.5f * s.px;
@@ -38,14 +28,7 @@ void formatFields(const Style& s, PanelState& state, RecordFormat& f, bool withQ
         ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted("Quality");
         ImGui::SameLine(column);
-        for (const auto& [bits, name, what] :
-             {std::tuple{16, "16-bit", "Small files, as on a CD."}, std::tuple{24, "24-bit", "Best for most uses."},
-              std::tuple{32, "32-bit float", "The exact sound, which can't clip. For more work in another program."}}) {
-            if (button(s, name, f.bits == bits)) f.bits = bits;
-            hint(what);
-            ImGui::SameLine();
-        }
-        ImGui::NewLine();
+        qualityButtons(s, f.bits);
         const double perMinute = 60.0 * state.prefs.sampleRate * 2 * f.bits / 8 / 1.0e6;
         ImGui::SetCursorPosX(column);
         ImGui::TextDisabled("%g kHz (change it in Settings), about %.0f MB per minute", state.prefs.sampleRate / 1000.0, perMinute);
@@ -212,6 +195,16 @@ void moreButton(const Style& s, PanelState& state, Recorder& tape) {
 }
 
 }  // namespace
+
+void qualityButtons(const Style& s, int& bits) {
+    for (const auto& [value, name, what] :
+         {std::tuple{16, "16-bit", "Small files, as on a CD."}, std::tuple{24, "24-bit", "Best for most uses."},
+          std::tuple{32, "32-bit float", "The exact sound, which can't clip. For more work in another program."}}) {
+        if (value != 16) ImGui::SameLine();
+        if (button(s, name, bits == value)) bits = value;
+        hint(what);
+    }
+}
 
 void followRecorder(PanelState& state, AudioEngine& engine, const PresetStore& presets) {
     Recorder* tape = engine.recorder();

@@ -51,6 +51,8 @@ The same words are used in this spec, the code and the panel.
 | **Setup** | All eight tracks together with their loops, the song, the track count, routing, tempo and final mixer. |
 | **Category** | The kind of sound a preset is: Bass, Leads, Keys, Plucks, Pads, Sequences, Drums, Effects or Other. |
 | **Factory preset** | A read-only preset or setup that comes with the program. The user's own are **user presets**. |
+| **Project** | A folder with one piece of music: `project.json`, which brings everything back, and files for other programs. |
+| **Export** | To save as a folder of files: *Save Project* for everything, *Export Track* for one track. |
 
 ---
 
@@ -232,6 +234,8 @@ Bypassed effects cost no CPU. Delay and reverb tails keep ringing after the note
 | Audio engine | Sample rate 44.1 or 48 kHz; buffer 64–1024 samples; shows latency (buffer ÷ rate); parallel rendering on or off; shows the share of the available time that rendering takes |
 | Presets | Each track has its own preset, shown on its track. Loading one changes only the selected track: never another track, the track count, the mixer or the tempo. Any track can be removed, and the ones after it move up. That changes no sound, and the track comes back as it was when a track is added again. Loops, Notes, mute and solo belong to the track and are saved in setups, not in presets. The preset list shows categories on the left and their presets on the right, stays open while sounds are tried, and has a "Your own" group. Also previous/next, Save, Save as (with a name and a category), Rename, change of category, Delete, and Init. Anything a file leaves out gets its default, so no preset depends on the one before. Factory presets are read-only; saving under the same name makes a user preset that takes its place until it is deleted. Save lights up while the track has unsaved changes. Loading another preset keeps them, and More… brings them back. **A preset changes the sound, not what the track plays:** a pattern or arpeggio that the user made stays, and so does any pattern when the new preset has none. Only otherwise does the preset bring its own; More… can load it at any time. "Start from scratch" and setups replace both. |
 | Setups | A menu of their own, because they replace all tracks, the mixer and the tempo. Load, Save, Rename, Delete, and starting over with one empty track. The tracks from before can be brought back. Files from older versions with more than one track are setups; those with one track are presets. |
+| Projects | **Save Project** and **Import Project** are first in the top bar. **Export Track** is on each track, and **Import Track** next to *Add a track*. See [Projects](#projects). |
+| Messages | Shown in the top bar for some seconds. One that doesn't fit there floats below it and lets clicks through, so that nothing on the panel moves. |
 
 ### Panel
 
@@ -245,7 +249,7 @@ Bypassed effects cost no CPU. Delay and reverb tails keep ringing after the note
 - **The computer keyboard and the on-screen piano play the selected track.** A key lets go even if it is released in a text field or another window.
 - **Remembered between launches:** text size, theme, window size, open sections, mixer height, audio and MIDI device, each controller's map, sample rate and buffer, and how the mix and each track are recorded.
 - **Badges:** a part that exists once per note has "×N" beside its title when the track plays N notes, N > 1. Effects and LFOs never have one.
-- **Tracks come first,** in a section that folds. Each track has the number (click to select), preset, Save, More…, Notes, mute, solo, Rec, Loop, length, a picture of the loop and ×. Folded, the header still tells how many tracks there are and which one is shown.
+- **Tracks come first,** in a section that folds. Each track has the number (click to select), preset, Save Preset, More…, Notes, mute, solo, Export Track, Rec, Loop, length, a picture of the loop and ×. Folded, the header still tells how many tracks there are and which one is shown.
 - **The mixer stays at the bottom:** an upright fader with a meter, pan, mute and solo per track. In a low or narrow window, or when *Tall mixer* is off, it is a row of sliders. The recorder for the full mix is beside the faders, or below them when there is no room.
 - **Nothing sounds at the start.** The transport stands still until Play, unless a preset was named on the command line.
 - **Play in the top bar drives everything:** all loops, all sequencers that are on, and the click. **Play on the sequencer card** is for that sequencer: it switches it on and starts it at step 1, or joins what is playing already. Its Stop leaves other loops and sequencers playing.
@@ -301,6 +305,34 @@ A map says what a controller has and what each control does. It is a JSON file, 
 
 ---
 
+### Projects
+
+*Save Project* asks for a name and makes a new folder `~/Music/Synthia/Projects/<time>-<name>`. It never writes into an old one.
+
+| File | Contents |
+|---|---|
+| `project.json` | The music: `{"synthia": "project", "version": 1, "name", "selected", "presets", "setup"}`. `setup` is a setup as in the preset files, with the names of the tracks' presets. `presets` holds the user's own presets that the tracks play. It is all that is needed to open the project. |
+| `settings.json` | The program's settings, as in `ui.json` |
+| `maps/*.json` | The user's own controller maps, and those in use |
+| `tracks/<n>-<preset>.json` | One track: `{"synthia": "track", "version": 1, "presets", "track"}`. `track` is a preset with `loop`, `level`, `pan` and `lane` (its blocks in the song). |
+| `tracks/<n>-<preset>.mid`, `.wav` | Its notes after the arpeggiator, and its sound before the mixer |
+| `mix.wav` | The full mix |
+
+*Export Track* writes the three files of one track into `~/Music/Synthia/Tracks/<time>-<preset>`, without asking. *Save Project* has the settings for both: sound files or not, quality, and folder.
+
+Rules:
+
+1. The JSON files are written first and at once. If one fails, the user is told, and no sound is made.
+2. MIDI and WAV files follow in the background, one export after the other, on an engine of their own, faster than real time. The user goes on playing. Closing the program or *Cancel* stops them. A file gets its name when it is complete, so there are never half files.
+3. If the song has blocks, it is played once, from bar 1 to its end. If not, everything that is switched on plays for as long as the longest loop or pattern. If nothing is switched on, everything plays. A track that isn't heard in that gets a run of its own with its loop, or else its pattern. A track with neither gets only its JSON file, and the message says so.
+4. All files of a run start together and have the same length. After the end they go on until the last echo is gone, for 20 seconds at most.
+5. Files are 32-bit float unless the user chooses otherwise, because a track can be louder than 16 or 24 bits can hold before its fader. If that happens, the message names the track.
+6. *Import Project* replaces the tracks, the song, the mixer and the tempo, and stops playing. From the settings it takes only what belongs to the music: what each track's Rec records into and how, and the choice of controller maps. The sound card, the MIDI device, folders, window and look stay.
+7. Presets and maps that are missing are added. The user's own are never overwritten; a track sounds right in any case, because the project has its whole sound.
+8. *Bring back the tracks you had before* undoes an import, settings included.
+9. *Import Track* adds a track behind the others, with its preset, notes, pattern, loops, level, pan and place in the song. All eight in use: the button is off.
+10. A project's folder, a file in it, or a track's `.json` can also be dropped on the window.
+
 ## 5. Project layout
 
 ```
@@ -325,6 +357,7 @@ synthia/
     control/    controller maps, targets, and the mapper between them
     midi/       ALSA input, and output for lights
     presets/    preset files and the preset store
+    project/    projects and exported tracks, and rendering them into files
     gui/        layout, theme, analysis and prefs (no window needed, so they are tested);
                 widgets, cards, tracks, tape panel, song panel, mapping bar, help and app (drawing)
     standalone/ main, audio output, display scale, synth-render

@@ -6,11 +6,13 @@
 #include "gui/prefs.h"
 #include "gui/theme.h"
 #include "presets/preset_store.h"
+#include "project/project.h"
 
 #include <array>
 #include <utility>
 #include <deque>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -80,6 +82,19 @@ struct PanelState {
     std::optional<HeardControl> mapHeard;  // the control that mapNote is about
     std::string openFolder;       // set by the panel for the host to show in a file manager, then cleared
     std::array<std::pair<RecordFormat, std::string>, kMaxTracks> sentFormats{};  // what the recorder knows already
+    /// Saving and opening projects and tracks.
+    struct Exports {
+        std::string name;                   // of the project, as typed
+        std::string path;                   // of something to open, as typed
+        std::vector<ExportEntry> found;     // what the open menu lists
+        std::shared_ptr<ExportJob> job;     // while files are being written
+        std::string note;                   // what else to say when they are done
+        std::deque<std::pair<ExportPlan, std::string>> waiting;  // written after that, with their notes
+        std::optional<UiPrefs> before;      // the preferences before a project was opened
+        int replacements = 0;               // PresetStore::replacements() right after that
+    };
+    Exports exports;
+    std::string droppedPath;      // a file or folder that was dropped on the window; set by the host
     std::vector<Recording> recordings;       // in the mix's folder
     bool tapeReady = false;                  // the newest recording was put in at the start
     std::string recordingsFrom;              // the folder they were read from

@@ -41,6 +41,8 @@ cmake --build build -j
 - **Mixer:** along the bottom, a fader, pan, mute and solo per track.
 - **Record the full mix:** *Record* beside the faders saves everything you hear as a WAV file, and *Play* plays it back.
 - **Record one track:** the button next to a track's *Rec* says what Rec records into: its loop, a MIDI file, a WAV file, or several of them. To use the notes again with another sound, load the MIDI file into any track's loop from the same menu.
+- **Save Project** (top bar) puts everything into one folder: `project.json`, which brings it all back, and MIDI and WAV files of each track and of the mix for other programs. **Import Project** opens it again, and can undo that. The WAV files are worked out while you go on playing.
+- **Export Track** (on each track) does the same for one track, and **Import Track** adds it to any project.
 - **Quality and folder:** set for the mix under *Files and quality…*, and for each track under the button next to *Rec*. Files go to `~/Music/Synthia` unless you choose another folder.
 - **Size:** `Ctrl` with `+`, `-` and `0`, or the A− and A+ buttons.
 

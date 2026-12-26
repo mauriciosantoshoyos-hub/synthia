@@ -16,19 +16,6 @@ namespace {
 
 constexpr std::size_t kPeakFrames = 1024;
 
-/// Keep letters, digits and a few signs. Everything else in a file name causes trouble somewhere.
-std::string plainName(const std::string& text) {
-    std::string out;
-    for (const char ch : text) {
-        const auto c = static_cast<unsigned char>(ch);
-        const bool fine = c >= 0x80 || std::isalnum(c) || ch == '_' || ch == '.';
-        if (fine) out += ch;
-        else if (!out.empty() && out.back() != '-') out += '-';
-    }
-    while (!out.empty() && out.back() == '-') out.pop_back();
-    return out;
-}
-
 /// Report whether a name begins like the ones we give, such as "2026-12-24T081500-mix".
 bool isRecordingName(const std::string& name) {
     constexpr const char* kShape = "dddd-dd-ddTdddddd-";
@@ -48,6 +35,18 @@ bool writeBytes(const fs::path& path, const std::vector<uint8_t>& bytes) {
 }
 
 }  // namespace
+
+std::string plainName(const std::string& text) {
+    std::string out;
+    for (const char ch : text) {
+        const auto c = static_cast<unsigned char>(ch);
+        const bool fine = c >= 0x80 || std::isalnum(c) || ch == '_' || ch == '.';
+        if (fine) out += ch;
+        else if (!out.empty() && out.back() != '-') out += '-';
+    }
+    while (!out.empty() && out.back() == '-') out.pop_back();
+    return out;
+}
 
 RecordFormat sanitized(RecordFormat f) {
     if (f.bits != 16 && f.bits != 32) f.bits = 24;

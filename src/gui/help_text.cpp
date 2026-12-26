@@ -21,7 +21,7 @@ constexpr auto kTopics = std::to_array<HelpTopic>({
     {"select", "Track number", "Click it to show this track below and to play it from your keyboard. The strip at its foot shows how loud it is."},
     {"preset", "Preset",
      "The sound of this track. The arrows step through the list, and the name opens it. A preset changes only the sound: your pattern, "
-     "your loop and the number of notes stay.\n\nSave stores your changes. More… has Save as, rename, delete and a way back."},
+     "your loop and the number of notes stay.\n\nSave Preset stores the sound as a preset, with its pattern. More… has Save as, rename, delete and a way back."},
     {"notes.count", "Notes",
      "How many notes this track can play at once.\n\nWith 1 it plays one note, like a bass or a lead, and overlapping notes can glide. "
      "With 2 to 8 it plays chords. Each note then gets its own copy of everything marked “×”: noise, oscillator, mixer, filters, "
@@ -222,6 +222,19 @@ constexpr auto kTopics = std::to_array<HelpTopic>({
      "Click a key to play the selected track. Further down the key is louder. The letters show which keys of your computer keyboard play it. Lit keys are the notes that sound now.\n\n+ and − move the letters by an octave."},
 
     // --- Top bar ---
+    {"project", "Projects",
+     "A project is a folder with one piece of music in it: everything that Synthia needs to go on with it, and MIDI and WAV files for other programs. Save Project makes one, and Import Project opens it."},
+    {"project.save", "Save Project",
+     "Puts everything into one new folder, named after the time and your song. The file project.json brings it all back: tracks, sounds, patterns, loops, the song and the mixer. "
+     "Next to it are a MIDI and a WAV file of each track, a WAV file of the full mix, your controller maps and your settings.\n\n"
+     "If there is a song, the files hold the song. Otherwise they hold one round of the loops and patterns that are switched on. The WAV files are worked out in the background, "
+     "faster than they would play, and you can go on playing. A track can be louder than a 16- or 24-bit file can hold, so 32-bit float is the best choice for them. If you close Synthia before they are done, the rest of them is missing, but the project is safe."},
+    {"project.import", "Import Project",
+     "Opens a saved project. It replaces everything that is open, and “Bring back the tracks you had before” in the same menu undoes that. Presets and controller maps that you don't have are added; yours are never overwritten. "
+     "Your sound card, folders, window and text size stay as they are.\n\nYou can also drop a project's folder on the window."},
+    {"track.export", "Export Track",
+     "Puts this track into a folder of its own: a file with its sound, pattern, loops and place in the song, a MIDI file and a WAV file. The WAV file has the sound of the track before the mixer. Quality and place are chosen under Save Project."},
+    {"track.import", "Import Track", "Adds a track that Export Track saved, for example from another project. The others stay as they are. The tracks in a project's folder can be added too: drop one of their .json files on the window."},
     {"setups", "Setups", "A setup is everything at once: all tracks with their sounds, patterns, loops and number of notes, the mixer and the tempo. Load one, or save your own."},
     {"transport", "Play, tempo and click", "They work for all tracks together."},
     {"transport.play", "Play", "Starts or stops everything: the loops, the sequencers that are on, and the click. The space bar does the same."},

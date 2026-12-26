@@ -79,6 +79,12 @@ bool Controllers::restore(const std::string& device) {
     return ok;
 }
 
+bool Controllers::add(const ControlMap& map) {
+    if (store_.find(map.name) || !store_.save(map)) return false;
+    apply();
+    return true;
+}
+
 void Controllers::reload() {
     store_.scan();
     apply();

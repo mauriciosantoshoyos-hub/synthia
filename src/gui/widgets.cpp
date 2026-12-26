@@ -433,6 +433,15 @@ void beginCard(const Style& s, const char* id, ImVec2 origin, const Box& b, Card
     badge(s, ImVec2(end.x + 0.45f * s.px, rowY + 0.3f * s.px), copies, on ? c.title : s.theme.muted);
 }
 
+bool textField(const char* id, const char* empty, std::string& text, float width) {
+    std::array<char, 1024> buf{};
+    text.copy(buf.data(), buf.size() - 1);
+    ImGui::SetNextItemWidth(width);
+    if (!ImGui::InputTextWithHint(id, empty, buf.data(), buf.size())) return false;
+    text = buf.data();
+    return true;
+}
+
 float badgeWidth(const Style& s, int copies) {
     return copies > 1 ? s.small->CalcTextSizeA(s.small->FontSize, FLT_MAX, 0.f, "×8").x + 0.6f * s.px : 0.f;
 }

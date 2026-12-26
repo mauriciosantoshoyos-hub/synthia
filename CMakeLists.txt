@@ -46,6 +46,8 @@ add_library(synth_core STATIC
   src/control/mapper.cpp
   src/control/targets.cpp
   src/presets/preset_store.cpp
+  src/project/bounce.cpp
+  src/project/project.cpp
   src/tape/midi_file.cpp
   src/tape/recorder.cpp
   src/tape/wav_file.cpp
@@ -76,6 +78,7 @@ add_library(synth_panel STATIC
   src/gui/mapping_bar.cpp
   src/gui/preset_menus.cpp
   src/gui/prefs.cpp
+  src/gui/project_panel.cpp
   src/gui/song_panel.cpp
   src/gui/tape_panel.cpp
   src/gui/theme.cpp
@@ -117,6 +120,7 @@ add_executable(synth_tests
   tests/test_panel.cpp
   tests/test_prefs.cpp
   tests/test_presets.cpp
+  tests/test_project.cpp
 )
 if(ALSA_FOUND)
   target_sources(synth_tests PRIVATE tests/test_midi.cpp)

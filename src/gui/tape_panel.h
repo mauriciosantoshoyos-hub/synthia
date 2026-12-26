@@ -18,4 +18,7 @@ constexpr float kTapeH = 8.45f;
 /// @param tall Three rows, for a place beside the mixer. Else one row that wraps.
 void drawTape(const Style& s, PanelState& state, AudioEngine& engine, float width, bool tall);
 
+/// @brief Choose between 16, 24 and 32 bits for sound files.
+void qualityButtons(const Style& s, int& bits);
+
 }  // namespace synth::ui
