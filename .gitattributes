@@ -1,4 +1,5 @@
-# Windows reads batch files with labels correctly only with its own line ends.
-*.bat text eol=crlf
+# Windows reads batch files with labels correctly only with its own line ends. They are stored that way, because
+# GitHub's download button gives the file out as it is stored.
+*.bat -text
 # GCC reads this file, and expects the line ends of Unix.
 *.specs text eol=lf
