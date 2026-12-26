@@ -160,6 +160,8 @@ void ControlTargets::addTrack(const std::string& prefix, const std::string& labe
         Sequencer& seq = e->tracks().track(track()).seq();
         if (seq.recording()) seq.enterRest();
     }, [e](int v) { return e->tracks().track(v).seq().recording(); });
+    addAction(".steps.clear", "Clear the steps", "red", [e, track] { e->tracks().track(track()).seq().clearSteps(); },
+              [e](int v) { return e->tracks().track(v).seq().usedSteps() > 0; });
     addAction(".preset.next", "Next preset", "white", {}, [](int) { return false; });
     addAction(".preset.previous", "Previous preset", "white", {}, [](int) { return false; });
     if (prefix != "selected") {

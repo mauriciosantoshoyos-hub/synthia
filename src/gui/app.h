@@ -53,6 +53,7 @@ struct PanelState {
     StepDrag stepDrag = StepDrag::None;
     int dropStep = 0;             // where a step that is being moved would go
     std::optional<std::vector<SeqStep>> copiedSteps;  // row by row
+    std::array<std::vector<SeqStep>, kMaxTracks> clearedSteps{};  // what Clear took away from each track
     /// A block of the song that is being moved or stretched.
     struct SongDrag {
         int track = 0;

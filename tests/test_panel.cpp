@@ -191,6 +191,7 @@ TEST_CASE("rows of notes: a click fills them, and rows that the track can't play
     v.notes().setParam(NoteSettings::PNotes, 2.f);
     for (int row = 0; row < 4; ++row) v.seq().setStep(0, {true, static_cast<uint8_t>(60 + row), 100, 0.5f}, row);
     p.frame();
+    const auto pattern = v.seq().steps();
     int changed = 0;
     for (const Spot& c : sweep(p, ImRect(400, 60, 1300, 420), 1.f)) {
         // A click on Rec or on the length would change what the next ones do.
@@ -204,10 +205,51 @@ TEST_CASE("rows of notes: a click fills them, and rows that the track can't play
         if (GImGui->OpenPopupStack.Size > 0) p.closePopups();
         changed += v.seq().step(4, 1) != second;
         v.notes().setParam(NoteSettings::PNotes, 2.f);
+        if (v.seq().empty()) v.seq().setSteps(pattern);  // that was Clear, which takes them all
         CHECK(v.seq().step(0, 2) == SeqStep{true, 62, 100, 0.5f});
         CHECK(v.seq().step(0, 3) == SeqStep{true, 63, 100, 0.5f});
     }
     CHECK(changed == 1);
+}
+
+TEST_CASE("Clear empties the pattern, and can be undone until there is a new one") {
+    Panel p(1300, 900);
+    Sequencer& seq = p.engine->tracks().track(0).seq();
+    for (int row = 0; row < 3; ++row) seq.setStep(4, {true, static_cast<uint8_t>(60 + row), 90, 0.5f}, row);
+    const auto before = seq.steps();
+    p.frame();
+    // The button is the one thing in the card that empties everything at once.
+    ImVec2 at(-1, -1);
+    for (const Spot& c : sweep(p, ImRect(300, 60, 1300, 420), 1.f)) {
+        seq.setSteps(before);
+        seq.setRecording(false);
+        seq.setParam(Sequencer::PLength, 16.f);
+        p.state.clearedSteps = {};
+        p.frame();
+        p.point(c.x, c.y);
+        if (!GImGui->HoveredWindow || std::string(GImGui->HoveredWindow->Name).find("seq") == std::string::npos) continue;
+        p.click();
+        if (GImGui->OpenPopupStack.Size > 0) p.closePopups();
+        if (seq.empty()) at = ImVec2(c.x, c.y);
+    }
+    REQUIRE(at.x > 0);
+    seq.setSteps(before);
+    seq.setRecording(false);
+    seq.setParam(Sequencer::PLength, 16.f);
+    p.state.clearedSteps = {};
+    p.frame();
+    p.point(at.x, at.y);
+    p.click();
+    REQUIRE(seq.empty());
+    p.frame();
+    p.click();
+    CHECK(seq.steps() == before);
+    p.frame();
+    p.click();
+    CHECK(seq.empty());
+    seq.toggleStep(0, 0);  // a new pattern: the old one is gone for good
+    p.frame();
+    CHECK(p.state.clearedSteps[0].empty());
 }
 
 TEST_CASE("the help scrolls to the part that was clicked in its picture") {

@@ -93,7 +93,8 @@ constexpr auto kTopics = std::to_array<HelpTopic>({
     {"seq.rate", "Rate", "How long one step lasts, as a part of a bar. T is for triplets."},
     {"seq.direction", "Order", "The order in which the steps play: forward, backward, back and forth, or at random."},
     {"seq.swing", "Swing", "Delays every second step, for a shuffling rhythm."},
-    {"seq.pattern", "Pattern…", "Copies this pattern to another track, or clears it."},
+    {"seq.pattern", "Pattern…", "Copies this pattern to another track."},
+    {"steps.clear", "Clear", "Takes all notes out of the pattern, also those in grey rows. Until you put in a new one, the button turns into Undo clear and brings them back."},
 
     // --- Sound ---
     {"osc", "Oscillator", "Where the tone comes from: a wave that repeats at the pitch of the note. There is one for each note that the track plays."},

@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <vector>
 
 namespace synth {
 
@@ -96,6 +97,22 @@ public:
     void clearSteps() {
         for (int row = 0; row < kSeqRows; ++row)
             for (int i = 0; i < kSeqSteps; ++i) setStep(i, SeqStep{}, row);
+    }
+    /// @brief Return every step, row by row, for putting them back later with setSteps().
+    std::vector<SeqStep> steps() const {
+        std::vector<SeqStep> all;
+        for (int i = 0; i < kSeqSteps * kSeqRows; ++i) all.push_back(step(i % kSeqSteps, i / kSeqSteps));
+        return all;
+    }
+    void setSteps(const std::vector<SeqStep>& all) {
+        for (int i = 0; i < std::min(static_cast<int>(all.size()), kSeqSteps * kSeqRows); ++i)
+            setStep(i % kSeqSteps, all[static_cast<std::size_t>(i)], i / kSeqSteps);
+    }
+    /// Whether no step has anything in it, not even one that is switched off or rests beyond the track's notes.
+    bool empty() const {
+        for (int i = 0; i < kSeqSteps * kSeqRows; ++i)
+            if (!(step(i % kSeqSteps, i / kSeqSteps) == SeqStep{})) return false;
+        return true;
     }
     /// How many rows are in use: up to the last one with a note that is switched on. At least 1.
     int usedRows() const {

@@ -245,6 +245,29 @@ void recordSteps(const Style& s, AudioEngine& engine, Sequencer& seq, int track)
     mappable(s, id + "rest");
 }
 
+/// Empty the pattern. A pattern can be a lot of work, so until there is a new one, the button brings it back.
+void clearSteps(const Style& s, PanelState& state, Sequencer& seq, int track) {
+    std::vector<SeqStep>& cleared = state.clearedSteps[static_cast<std::size_t>(track)];
+    const bool empty = seq.empty();
+    if (empty && !cleared.empty()) {
+        if (button(s, "Undo clear")) {
+            seq.setSteps(cleared);
+            cleared.clear();
+        }
+        hint("Bring the cleared steps back.");
+    } else {
+        if (!empty) cleared.clear();
+        ImGui::BeginDisabled(empty);
+        if (button(s, "Clear##steps")) {
+            cleared = seq.steps();
+            seq.clearSteps();
+        }
+        ImGui::EndDisabled();
+        hint(empty ? "There are no steps to clear." : "Take all notes out of this pattern. You can undo it.");
+    }
+    mappable(s, "voice" + std::to_string(track + 1) + ".steps.clear");
+}
+
 void sequencerCard(const Style& s, PanelState& state, ImVec2 origin, const Box& box, int columns, Track& v,
                    AudioEngine& engine, int track) {
     Sequencer& seq = v.seq();
@@ -254,6 +277,8 @@ void sequencerCard(const Style& s, PanelState& state, ImVec2 origin, const Box& 
     playButton(s, engine, seq, track);
     ImGui::SameLine(0, 0.2f * s.px);
     recordSteps(s, engine, seq, track);
+    ImGui::SameLine(0, 0.2f * s.px);
+    clearSteps(s, state, seq, track);
     if (enteringSteps(seq)) {
         state.editStep = seq.cursor();
         state.editRow = 0;
@@ -269,22 +294,16 @@ void sequencerCard(const Style& s, PanelState& state, ImVec2 origin, const Box& 
     flow(7.f * s.px);
     const ParamInfo& swing = seq.paramInfo(Sequencer::PSwing);
     slider(s, valueOf(seq, Sequencer::PSwing), 6.5f * s.px, "Swing " + paramText(swing, seq.param(Sequencer::PSwing)));
-    flow(8.f * s.px);
+    flow(buttonWidth("Pattern…"));
     if (button(s, "Pattern…")) ImGui::OpenPopup("pattern");
     if (ImGui::BeginPopup("pattern")) {
         if (ImGui::MenuItem("Copy")) {
-            state.copiedSteps.emplace();
-            for (int i = 0; i < kSeqSteps * kSeqRows; ++i) state.copiedSteps->push_back(seq.step(i % kSeqSteps, i / kSeqSteps));
+            state.copiedSteps = seq.steps();
         }
-        if (ImGui::MenuItem("Paste", nullptr, false, state.copiedSteps.has_value())) {
-            for (int i = 0; i < kSeqSteps * kSeqRows; ++i)
-                seq.setStep(i % kSeqSteps, (*state.copiedSteps)[static_cast<std::size_t>(i)], i / kSeqSteps);
-        }
-        ImGui::Separator();
-        if (ImGui::MenuItem("Clear all steps")) seq.clearSteps();
+        if (ImGui::MenuItem("Paste", nullptr, false, state.copiedSteps.has_value())) seq.setSteps(*state.copiedSteps);
         ImGui::EndPopup();
     }
-    hint("Copy this pattern to another track, or clear it.");
+    hint("Copy this pattern to another track.");
     explain(s, "seq.pattern");
 
     // A long pattern wraps into several lines. Each line has a row for every note of the chord.
