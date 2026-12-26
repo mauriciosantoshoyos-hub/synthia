@@ -199,7 +199,7 @@ void drawHelp(const Style& s, PanelState& state, AudioEngine& engine) {
     if (!clicked.empty()) {
         next = clicked;
         unfold(state.prefs, clicked);
-        state.helpReveal = clicked;
+        state.helpReveal = clicked == "loop" ? "loop.picture" : clicked;  // a loop has no frame of its own
     }
     if (!next.empty()) state.helpTopic = next;
 }

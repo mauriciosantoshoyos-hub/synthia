@@ -210,10 +210,35 @@ TEST_CASE("rows of notes: a click fills them, and rows that the track can't play
     CHECK(changed == 1);
 }
 
+TEST_CASE("the help scrolls to the part that was clicked in its picture") {
+    Panel p(1300, 700);
+    const auto scrolled = [] {
+        float most = 0.f;
+        for (const ImGuiWindow* w : GImGui->Windows)
+            if (w->WasActive) most = std::max(most, w->Scroll.y);
+        return most;
+    };
+    p.state.help = true;
+    p.frame();
+    REQUIRE(scrolled() == 0.f);
+    float before = 0.f;
+    for (const char* part : {"chain", "song"}) {  // each further down than the last
+        p.state.helpReveal = part;
+        for (int i = 0; i < 3; ++i) p.frame();
+        CAPTURE(part);
+        CHECK(scrolled() > before);
+        before = scrolled();
+    }
+    p.state.helpReveal = "loop.picture";
+    for (int i = 0; i < 3; ++i) p.frame();
+    CHECK(scrolled() < before);
+}
+
 TEST_CASE("the song is made with the mouse: place, move, stretch, copy and delete") {
     Panel p(1300, 1000);
     p.engine->tracks().setTrackCount(2);
     p.engine->tracks().track(0).looper().setNotes({{0, 100, 60, 100}});
+    p.state.prefs.showNotes = p.state.prefs.showSound = p.state.prefs.showEffects = false;  // the song is below them
     p.frame();
     Song& song = p.engine->song();
     // Find where bar 1 of the first lane is.

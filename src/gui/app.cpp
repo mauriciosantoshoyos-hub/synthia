@@ -452,8 +452,6 @@ void drawPanel(PanelState& state, AudioEngine& engine, PresetStore& presets, Con
     if (sectionHeader(s, "Tracks", (count == 1 ? "1 track" : std::to_string(count) + " tracks") + ", showing " +
                                        label(engine.tracks().selectedIndex()), state.prefs.showTracks))
         content(false, [&] { ui::drawTracks(s, state, engine, presets); });
-    if (sectionHeader(s, "Song", ui::songNote(engine), state.prefs.showSong))
-        content(false, [&] { ui::drawSong(s, state, engine, presets); });
 
     // Each track keeps its own focus. Selecting another one above already counts for this frame.
     const int number = engine.tracks().selectedIndex();
@@ -476,6 +474,9 @@ void drawPanel(PanelState& state, AudioEngine& engine, PresetStore& presets, Con
     if (sectionHeader(s, "Effects", std::to_string(effectsOn) + " of 10 on", state.prefs.showEffects))
         content(true, [&] { ui::drawEffects(s, state, engine, track); });
     ImGui::PopID();
+    // Everything above is about one track. The song is about all of them, so it comes after that.
+    if (sectionHeader(s, "Song", ui::songNote(engine), state.prefs.showSong))
+        content(false, [&] { ui::drawSong(s, state, engine, presets); });
     ImGui::EndChild();
 
     bar(s, "bottom", [&] {

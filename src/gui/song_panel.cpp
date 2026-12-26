@@ -314,6 +314,7 @@ void drawSong(const Style& s, PanelState& state, AudioEngine& engine, const Pres
     Song& song = engine.song();
     TrackManager& tracks = engine.tracks();
     const int count = tracks.trackCount();
+    const ImVec2 top = ImGui::GetCursorScreenPos();
     controls(s, state, engine);
 
     const ImVec2 o = ImGui::GetCursorScreenPos();
@@ -378,6 +379,7 @@ void drawSong(const Style& s, PanelState& state, AudioEngine& engine, const Pres
     }
     const bool hovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows);
     ImGui::EndChild();
+    explain(s, "song", top, ImVec2(o.x + all, o.y + gridH + scrollbar));
     if (state.songBlock && hovered && !ImGui::GetIO().WantTextInput && (ImGui::IsKeyPressed(ImGuiKey_Delete, false) || ImGui::IsKeyPressed(ImGuiKey_Backspace, false))) {
         song.lane(state.songBlock->first).set(without(song.lane(state.songBlock->first).blocks(), state.songBlock->second));
         state.songBlock.reset();
