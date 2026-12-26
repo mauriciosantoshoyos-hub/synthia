@@ -107,8 +107,6 @@ ctest --test-dir build --output-on-failure
 
 Add `-DSYNTH_SANITIZE=thread` or `-DSYNTH_SANITIZE=address,undefined` to the first CMake command for a checked build, and `-DSYNTH_WERROR=ON` to fail on warnings.
 
-GitHub also builds and tests Synthia on an Intel Mac and one with an Apple chip after every push to `master`.
-
 ## Without a sound card
 
 ```
