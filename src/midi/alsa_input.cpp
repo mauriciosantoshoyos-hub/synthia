@@ -80,24 +80,6 @@ std::optional<MidiEvent> fromAlsa(const snd_seq_event& ev) {
     }
 }
 
-void HeldKeys::track(const MidiEvent& e) {
-    const std::size_t key = static_cast<std::size_t>(e.channel()) * 128 + e.data1;
-    if (e.isNoteOn()) keys_.set(key);
-    if (e.isNoteOff()) keys_.reset(key);
-    if (e.isControl(64)) pedals_.set(e.channel(), e.data2 >= 64);
-}
-
-std::vector<MidiEvent> HeldKeys::releaseAll() {
-    std::vector<MidiEvent> out;
-    for (int c = 0; c < 16; ++c)
-        if (pedals_.test(static_cast<std::size_t>(c))) out.push_back(message(0xB0, c, 64, 0));
-    for (int k = 0; k < 16 * 128; ++k)
-        if (keys_.test(static_cast<std::size_t>(k))) out.push_back(noteOffEvent(k / 128, k % 128));
-    keys_.reset();
-    pedals_.reset();
-    return out;
-}
-
 ConnectionPlan planConnections(const std::set<MidiPort>& connected, const std::vector<MidiSource>& sources,
                                const std::string& wanted) {
     std::set<MidiPort> target;

@@ -454,7 +454,7 @@ bool applyWholeTrack(AudioEngine& eng, int track, const std::string& jsonText, c
 const char* presetMessage(PresetResult r) {
     switch (r) {
         case PresetResult::Ok: return "";
-        case PresetResult::BadName: return "That name can't be used. Leave out / and a leading dot.";
+        case PresetResult::BadName: return "That name can't be used. Leave out / \\ : * ? \" < > | and a leading dot.";
         case PresetResult::NotFound: return "That file no longer exists.";
         case PresetResult::AlreadyExists: return "You already have one with that name.";
         case PresetResult::FactoryPreset: return "Built-in sounds can't be renamed or deleted. Use Save as.";
@@ -465,7 +465,7 @@ const char* presetMessage(PresetResult r) {
 }
 
 bool validPresetName(const std::string& name) {
-    if (name.empty() || name.size() > 100 || name.front() == '.' || name.front() == ' ' || name.back() == ' ')
+    if (name.empty() || name.size() > 100 || name.front() == '.' || name.front() == ' ' || name.back() == ' ' || !storableName(name))
         return false;
     return std::none_of(name.begin(), name.end(),
                         [](char c) { return c == '/' || c == '\\' || static_cast<unsigned char>(c) < 32; });

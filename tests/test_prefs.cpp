@@ -37,17 +37,50 @@ TEST_CASE("preferences survive saving, and bad files give defaults") {
 
 TEST_CASE("preferences are stored in the config folder") {
     const test::TempDir dir("prefs");
-    setenv("SYNTH_CONFIG_DIR", (dir.path() / "new").c_str(), 1);
+    test::setVariable("SYNTH_CONFIG_DIR", dir.path() / "new");
     CHECK(loadUiPrefs() == UiPrefs{});
     UiPrefs p;
     p.fontSize = 21;
     REQUIRE(saveUiPrefs(p));
     CHECK(loadUiPrefs() == p);
-    unsetenv("SYNTH_CONFIG_DIR");
+    test::setVariable("SYNTH_CONFIG_DIR", {});
 }
 
 TEST_CASE("the program's folders follow XDG") {
-    setenv("XDG_DATA_HOME", "/data", 1);
+    test::setVariable("XDG_DATA_HOME", "/data");
     CHECK(userPresetDir() == "/data/synth/presets");
-    unsetenv("XDG_DATA_HOME");
+    test::setVariable("XDG_DATA_HOME", {});
 }
+
+TEST_CASE("files with any letters in their names can be written, read and replaced") {
+    const test::TempDir dir("letters");
+    const std::filesystem::path path = dir.path() / "Größe 声" / "Café.json";
+    REQUIRE(writeTextFile(path, "one"));
+    REQUIRE(writeTextFile(path, "two\n"));
+    CHECK(readTextFile(path) == "two\n");
+    CHECK(path.filename().string() == "Café.json");
+    std::FILE* f = openFile(path, "wbx");
+    CHECK_FALSE(f);  // it is there already
+    f = openFile(path, "rb");
+    REQUIRE(f);
+    CHECK(seekFile(f, 2));
+    CHECK(tellFile(f) == 2);
+    CHECK(std::fgetc(f) == 'o');
+    // As when a recording is renamed or deleted while it can be played.
+    std::error_code ec;
+    std::filesystem::rename(path, dir.path() / "b", ec);
+    CHECK_FALSE(ec);
+    std::filesystem::remove(dir.path() / "b", ec);
+    CHECK_FALSE(ec);
+    std::fclose(f);
+}
+
+#ifdef _WIN32
+TEST_CASE("names that Windows can't store are refused, and the usual folders are found") {
+    for (const char* bad : {"a:b", "what?", "a*", "\"x\"", "<", "a|b", "con", "NUL.json", "Com1", "end.", ""}) CHECK_FALSE(storableName(bad));
+    for (const char* good : {"Warm pad", "Console", "Com10", "a.b", "Größe"}) CHECK(storableName(good));
+    CHECK(userRecordingDir().is_absolute());
+    CHECK(configDir().is_absolute());
+    CHECK(userPresetDir().filename() == "presets");
+}
+#endif

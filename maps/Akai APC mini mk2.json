@@ -1,6 +1,6 @@
 {
  "name": "Akai APC mini mk2",
- "ports": ["APC mini mk2 Contr", "APC mini mk2 MIDI 1"],
+ "ports": ["APC mini mk2 Contr", "APC mini mk2 MIDI 1", "=APC mini mk2"],
  "start": ["F0 47 7F 4F 62 00 01 00 F7"],
  "plays_notes": false,
  "pickup": true,

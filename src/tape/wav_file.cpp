@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "tape/wav_file.h"
 
+#include "core/files.h"
+
 #include "engine/wav_writer.h"
 
 #include <algorithm>
@@ -61,7 +63,7 @@ std::vector<uint8_t> wavBytes(std::span<const float> samples, int bits, uint32_t
 
 std::optional<WavWriter> WavWriter::create(const std::filesystem::path& path, int sampleRate, int bits, int channels) {
     WavWriter w;
-    w.file_.reset(std::fopen(path.c_str(), "wbx"));  // x: never write over another recording
+    w.file_.reset(openFile(path, "wbx"));  // x: never write over another recording
     w.rate_ = sampleRate;
     w.bits_ = bits;
     w.channels_ = channels;
@@ -84,8 +86,8 @@ bool WavWriter::write(std::span<const float> stereo) {
 bool WavWriter::update() {
     const WavHeader h = wavHeader(static_cast<uint32_t>(bytes_), static_cast<uint32_t>(channels_), static_cast<uint32_t>(rate_), static_cast<uint32_t>(bits_));
     std::FILE* f = file_.get();
-    const bool ok = std::fseek(f, 0, SEEK_SET) == 0 && std::fwrite(h.data(), 1, h.size(), f) == h.size();
-    return std::fseek(f, static_cast<long>(h.size() + bytes_), SEEK_SET) == 0 && std::fflush(f) == 0 && ok;
+    const bool ok = seekFile(f, 0) && std::fwrite(h.data(), 1, h.size(), f) == h.size();
+    return seekFile(f, static_cast<int64_t>(h.size() + bytes_)) && std::fflush(f) == 0 && ok;
 }
 
 bool WavWriter::close() {
@@ -98,7 +100,7 @@ std::optional<WavReader> WavReader::open(const std::filesystem::path& path) {
     std::error_code ec;
     if (!std::filesystem::is_regular_file(path, ec)) return std::nullopt;
     const uint64_t size = std::filesystem::file_size(path, ec);
-    r.file_.reset(std::fopen(path.c_str(), "rb"));
+    r.file_.reset(openFile(path, "rb"));
     std::array<uint8_t, 12> riff{};
     if (ec || !r.file_ || std::fread(riff.data(), 1, 12, r.file_.get()) != 12) return std::nullopt;
     if (std::memcmp(riff.data(), "RIFF", 4) != 0 || std::memcmp(riff.data() + 8, "WAVE", 4) != 0) return std::nullopt;
@@ -109,7 +111,7 @@ std::optional<WavReader> WavReader::open(const std::filesystem::path& path) {
         const uint32_t length = littleEndian(chunk.data() + 4, 4);
         if (std::memcmp(chunk.data(), "data", 4) == 0) {
             if (!known) return std::nullopt;
-            r.dataAt_ = std::ftell(r.file_.get());
+            r.dataAt_ = tellFile(r.file_.get());
             // The header may promise more than there is, if the recording was cut off.
             const uint64_t there = std::min<uint64_t>(length, size - std::min(size, static_cast<uint64_t>(r.dataAt_)));
             r.frames_ = there / static_cast<uint64_t>(r.channels_ * r.bits_ / 8);
@@ -117,7 +119,7 @@ std::optional<WavReader> WavReader::open(const std::filesystem::path& path) {
         }
         std::array<uint8_t, 40> body{};
         const std::size_t part = std::min<std::size_t>(length, body.size());
-        const long next = std::ftell(r.file_.get()) + static_cast<long>(length + (length & 1));
+        const int64_t next = tellFile(r.file_.get()) + static_cast<int64_t>(length) + (length & 1);
         if (std::memcmp(chunk.data(), "fmt ", 4) == 0) {
             if (part < 16 || std::fread(body.data(), 1, part, r.file_.get()) != part) return std::nullopt;
             uint32_t format = littleEndian(body.data(), 2);
@@ -130,13 +132,13 @@ std::optional<WavReader> WavReader::open(const std::filesystem::path& path) {
                     r.rate_ >= 8000 && r.rate_ <= 384000;
             if (!known) return std::nullopt;
         }
-        if (std::fseek(r.file_.get(), next, SEEK_SET) != 0) return std::nullopt;
+        if (!seekFile(r.file_.get(), next)) return std::nullopt;
     }
 }
 
 void WavReader::seek(uint64_t frame) {
     at_ = std::min(frame, frames_);
-    std::fseek(file_.get(), dataAt_ + static_cast<long>(at_ * static_cast<uint64_t>(channels_ * bits_ / 8)), SEEK_SET);
+    seekFile(file_.get(), dataAt_ + static_cast<int64_t>(at_ * static_cast<uint64_t>(channels_ * bits_ / 8)));
 }
 
 std::size_t WavReader::read(std::span<float> stereo) {

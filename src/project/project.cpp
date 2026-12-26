@@ -2,15 +2,12 @@
 #include "project/project.h"
 
 #include "core/files.h"
+#include "core/threads.h"
 #include "nlohmann/json.hpp"
 #include "tape/recorder.h"
 
 #include <algorithm>
 #include <utility>
-#ifdef __linux__
-#include <sys/resource.h>
-#include <unistd.h>
-#endif
 
 namespace synth {
 namespace fs = std::filesystem;
@@ -223,10 +220,7 @@ ProjectExtras readExtras(const fs::path& folder) {
 }
 
 ExportJob::ExportJob(ExportPlan plan) : plan_(std::move(plan)), thread_([this] {
-#ifdef __linux__
-    // On Linux this is about the calling thread alone. The music that is playing goes first.
-    setpriority(PRIO_PROCESS, static_cast<id_t>(gettid()), 10);
-#endif
+    lowerThreadPriority();  // the music that is playing goes first
     result_ = bounce(plan_.setup, plan_.takes, plan_.sampleRate, plan_.passes, plan_.files, progress_, cancel_);
     done_.store(true, std::memory_order_release);
 }) {}

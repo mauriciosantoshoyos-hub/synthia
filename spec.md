@@ -1,6 +1,6 @@
 # Synthia spec
 
-A multitimbral, polyphonic software synthesizer with 1–8 tracks (one to start with), written in C++ for Linux (Guix, X11).
+A multitimbral, polyphonic software synthesizer with 1–8 tracks (one to start with), written in C++ for Linux (Guix, X11) and Windows.
 Each track is a self-contained synth with its own settings, note sources and effects, and plays 1–8 notes at once.
 The design reference is the "Synth UI" canvas and the "Simple synth routing" whiteboard.
 
@@ -70,8 +70,9 @@ The same words are used in this spec, the code and the panel.
 
 ### Non-goals (for now)
 
-- Windows or macOS builds.
-- Packaging for other distributions (Guix is the target).
+- macOS builds.
+- Packaging for other distributions (Guix is the target), and an installer for Windows.
+- Plugins for Windows.
 - Different settings for the notes of one chord. All copies share the track's settings.
 
 ---
@@ -82,14 +83,14 @@ The same words are used in this spec, the code and the panel.
 |---|---|---|
 | Language | C++20 (a plain subset) | Classes, `std::array`, templates where they help. No exceptions, allocation or locks in the audio path. |
 | Build | CMake + GCC or Clang | Release builds with `-O2`. |
-| Audio I/O | SDL2 | Callback-based output stream. SDL picks PipeWire, PulseAudio, JACK or ALSA. |
-| MIDI | ALSA sequencer (`alsa-lib`) | Read on its own thread. Devices can be shared with other programs, and plugged in at any time. |
+| Audio I/O | SDL2 | Callback-based output stream. SDL picks PipeWire, PulseAudio, JACK or ALSA, and WASAPI on Windows. |
+| MIDI | ALSA sequencer (`alsa-lib`); WinMM on Windows | Read on its own thread. Devices can be plugged in at any time. With ALSA they can be shared with other programs; on Windows, often only one program can open a device. |
 | Plugins | DPF (DISTRHO Plugin Framework, ISC) | Phase 8. Builds VST3, CLAP and LV2 from one plugin class. |
 | GUI | Dear ImGui on SDL2 + OpenGL 3 (standalone); on DPF's OpenGL window (plugins) | Immediate-mode, redraws every frame. Knobs, graphs and the scope are our own, in `gui/widgets`. |
 | Font | Inter, built into the program | The same text on every system. |
 | Presets | JSON with `nlohmann/json` | One file per preset or setup. A step's further rows are its `chord`. The files keep their old key `voice` for a track. |
 | Tests | doctest | |
-| Packaging and dev environment | Guix: `guix.scm` package definition | `guix shell -D -f guix.scm` gives the development environment; `guix build -f guix.scm` builds and tests the package. Use Guix's own packages for SDL2, Mesa, ALSA and X11; the small libraries are vendored in `third_party/`. See section 6a. |
+| Packaging and dev environment | Guix: `guix.scm` package definition | `guix shell -D -f guix.scm` gives the development environment; `guix build -f guix.scm` builds and tests the package. Use Guix's own packages for SDL2, Mesa, ALSA and X11; the small libraries are vendored in `third_party/`. See section 6a. On Windows, `win_start.bat` makes a portable folder; see section 6b. |
 
 ## 3. Architecture
 
@@ -257,7 +258,7 @@ Bypassed effects cost no CPU. Delay and reverb tails keep ringing after the note
 | Recorder: full mix | Record and play back. Always a WAV file: everything is baked in, the click is left out. Play, stop, back to the start, and a click on the picture to go somewhere. Playing a recording stops the transport, and starting to record stops playback. A recording made at another sample rate is converted. |
 | Recorder: each track | A track's Rec records into any of: its loop (default), a MIDI file, a WAV file. The WAV is the track's finished sound before the mixer, so level, pan, mute and solo don't matter. The MIDI file holds the notes that were heard, including those of the sequencer, the loop and the arpeggiator, with pitch bend, mod wheel and tempo. Without the loop, Rec leaves the transport alone. A MIDI file can be loaded into any track's loop (up to 64 bars and 2048 notes), which plays it with that track's sound. |
 | Recorder: the song | Plays the song from bar 1, once, and records the full mix. It ends by itself when the output has been silent for 0.3 s after the last bar, or after 20 s. |
-| Recording format | For the mix and for each track on its own: 16-bit, 24-bit (default) or 32-bit float, and a folder (default `$XDG_MUSIC_DIR/Synthia` or `~/Music/Synthia`). The sample rate is the engine's. Names start with the time, such as `2026-12-24T081500-track-2-Pluck.wav`; no file is ever written over. |
+| Recording format | For the mix and for each track on its own: 16-bit, 24-bit (default) or 32-bit float, and a folder (default `$XDG_MUSIC_DIR/Synthia` or `~/Music/Synthia`; on Windows, `Synthia` in the Music folder). The sample rate is the engine's. Names start with the time, such as `2026-12-24T081500-track-2-Pluck.wav`; no file is ever written over. |
 | Audio engine | Sample rate 44.1 or 48 kHz; buffer 64–1024 samples; shows latency (buffer ÷ rate); parallel rendering on or off; shows the share of the available time that rendering takes |
 | Presets | Each track has its own preset, shown on its track. Loading one changes only the selected track: never another track, the track count, the mixer or the tempo. Any track can be removed, and the ones after it move up. That changes no sound, and the track comes back as it was when a track is added again. Loops, Notes, mute and solo belong to the track and are saved in setups, not in presets. The preset list shows categories on the left and their presets on the right, stays open while sounds are tried, and has a "Your own" group. Also previous/next, Save, Save as (with a name and a category), Rename, change of category, Delete, and Init. Anything a file leaves out gets its default, so no preset depends on the one before. Factory presets are read-only; saving under the same name makes a user preset that takes its place until it is deleted. Save lights up while the track has unsaved changes. Loading another preset keeps them, and More… brings them back. **A preset changes the sound, not what the track plays:** a pattern or arpeggio that the user made stays, and so does any pattern when the new preset has none. Only otherwise does the preset bring its own; More… can load it at any time. "Start from scratch" and setups replace both. |
 | Setups | A menu of their own, because they replace all tracks, the mixer and the tempo. Load, Save, Rename, Delete, and starting over with one empty track. The tracks from before can be brought back. Files from older versions with more than one track are setups; those with one track are presets. |
@@ -289,8 +290,8 @@ Bypassed effects cost no CPU. Delay and reverb tails keep ringing after the note
 
 A map says what a controller has and what each control does. It is a JSON file, so that people can edit and share it. Device facts are only in these files, never in the code.
 
-- **Which map:** by default, the one with a `ports` entry that is part of the device's port name. The user can choose another one per device, or none. A device without a map gets one when something is first assigned.
-- **Files:** `maps/` in the source, installed to `share/synth/maps`, holds the factory maps. The user's are in `~/.local/share/synth/maps`. A change to a factory map is saved there under the same name and takes its place; throwing it away brings the factory map back.
+- **Which map:** by default, the one with a `ports` entry that is part of the device's port name. An entry that begins with `=` must be the whole name, for systems that give a device's main port no name of its own. The user can choose another one per device, or none. A device without a map gets one when something is first assigned.
+- **Files:** `maps/` in the source, installed to `share/synth/maps`, holds the factory maps. The user's are in `~/.local/share/synth/maps` (Windows: section 6b). A change to a factory map is saved there under the same name and takes its place; throwing it away brings the factory map back.
 - **Pickup:** a fader or knob does nothing until it reaches or passes the value on the screen. The top bar then says which way to move it.
 - **Buttons** switch a switch, step through choices, start an action, or put a value back to its default. Faders and knobs move values and choices.
 - **Notes:** a controller whose map says `"plays_notes": false` never plays notes. One that does keeps playing all keys that aren't assigned.
@@ -368,13 +369,15 @@ synthia/
   CMakeLists.txt
   guix.scm          # package definition, also the dev environment
   guix_run.scm      # build if needed, then run
+  win_start.bat     # the same for Windows: update, get the tools, build, run
   .guix-channel     # optional, if published as a channel (Phase 7)
-  data/             # synth.desktop, icon
+  data/             # synth.desktop, icon; for Windows: icon, manifest, version, GCC specs
   docs/             # screenshot
   presets/          # factory presets, one track each; setups/ holds the factory setups
   maps/             # factory maps for controllers
   src/
-    core/       parameters and their text, shared values, smoothing, files
+    core/       parameters and their text, shared values, smoothing, files,
+                thread priority
     engine/     audio engine, worker pool, final mixer, ring buffer, WAV files
     track/      track, note copies, track manager
     modules/    oscillator, noise, mixer, filters, amp, envelope, LFO
@@ -383,7 +386,7 @@ synthia/
     notes/      held notes, arpeggiator, sequencer, loop, song, clock, step rates
     tape/       recorder, WAV and MIDI files
     control/    controller maps, targets, and the mapper between them
-    midi/       ALSA input, and output for lights
+    midi/       input, and output for lights: ALSA, and WinMM for Windows
     mic/        the microphone, takes, and what a mic track plays
     presets/    preset files and the preset store
     project/    projects and exported tracks, and rendering them into files
@@ -536,6 +539,25 @@ guix package -f guix.scm      # install it into your profile
 
 ---
 
+## 6b. Windows
+
+Synthia for Windows is **one portable folder**, like Blender's zip file: no installer, nothing in the registry, and it runs from anywhere.
+
+```
+Synthia-Windows/
+  Synthia.exe       # needs only what Windows itself has
+  presets/ maps/    # the factory ones; replaced by every update
+  portable/         # settings, and the user's presets, setups and maps; never touched by an update
+  LICENSE.txt
+```
+
+- **`portable`:** while this folder is beside the program, everything the user makes that isn't a recording or a project goes there. Without it, `%APPDATA%\Synthia` is used. Recordings and projects go to `Synthia` in the Music folder either way.
+- **`win_start.bat`** does everything from a double-click: get the source or update it, get the tools, build what has changed, put the folder together, start the program. It works alone in an empty folder, offline once it has run, and in folders with spaces in their names.
+- **Tools** are downloaded once into `.win` beside the script: GCC with CMake and Ninja (WinLibs), SDL2, and MinGit if there is no Git. Versions are fixed, and a file whose SHA-256 is wrong is never used.
+- **An update can't leave the user without a working program.** The new one takes the old one's place only after it was built. If the build fails, the script offers the last version. While Synthia is open, nothing is replaced.
+- **Everything is linked in** (`-static`), so there are no DLL files to lose. The manifest sets UTF-8, so names in any language work, and sharp text on every screen.
+- **File names:** Windows forbids more names than Linux does. The program says so when a preset gets such a name.
+
 ## 7. Testing
 
 - **Unit tests** (doctest) for each module, using the ranges and defaults in section 4: a known input gives the expected output (e.g. low-pass at 1 kHz attenuates 10 kHz by the expected amount; envelope reaches sustain at the right time).
@@ -545,6 +567,7 @@ guix package -f guix.scm      # install it into your profile
 - **Note logic tests:** merging keyboard and sequencer notes, arp over held notes, last-note priority, Retrigger vs Legato, sustain pedal, all-notes-off.
 - **Gain staging:** a full-scale saw with every filter on, maximum resonance and all effects at full mix never exceeds 0 dBFS after the limiter.
 - **Parallel correctness:** render the same MIDI serially and in parallel and compare the outputs; ThreadSanitizer build covers the worker pool.
+- **Windows:** `synth_tests` builds for Windows as well, and can run in Wine.
 - **Listening checks** at the end of each phase, done by you on real hardware.
 
 ## 8. Risks

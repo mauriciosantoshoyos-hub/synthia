@@ -11,6 +11,10 @@ CTestTestfile.cmake
 Testing/
 compile_commands.json
 
+# Windows: tools, build files and the finished program (win_start.bat)
+/.win/
+/Synthia-Windows/
+
 # Compiled files
 *.o
 *.obj

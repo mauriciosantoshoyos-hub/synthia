@@ -28,7 +28,7 @@ bool isRecordingName(const std::string& name) {
 }
 
 bool writeBytes(const fs::path& path, const std::vector<uint8_t>& bytes) {
-    File f(std::fopen(path.c_str(), "wbx"));
+    File f(openFile(path, "wbx"));
     if (!f) return false;
     const bool ok = std::fwrite(bytes.data(), 1, bytes.size(), f.get()) == bytes.size();
     return std::fclose(f.release()) == 0 && ok;
@@ -63,7 +63,11 @@ fs::path recordFolder(const RecordFormat& f) {
 std::string recordingName(int64_t seconds, const std::string& what) {
     const std::time_t t = static_cast<std::time_t>(seconds);
     std::tm local{};
+#ifdef _WIN32
+    localtime_s(&local, &t);
+#else
     localtime_r(&t, &local);
+#endif
     char stamp[32]{};
     std::strftime(stamp, sizeof stamp, "%Y-%m-%dT%H%M%S", &local);
     const std::string name = plainName(what);

@@ -7,14 +7,11 @@
 #include "gui/font_data.h"
 #include "gui/prefs.h"
 #include "gui/theme.h"
+#include "midi/midi_devices.h"
 #include "presets/preset_store.h"
 #include "standalone/audio_input.h"
 #include "standalone/audio_output.h"
 #include "standalone/display_scale.h"
-#ifdef SYNTH_WITH_ALSA
-#include "midi/alsa_input.h"
-#include "midi/alsa_output.h"
-#endif
 
 #include "imgui.h"
 #include "imgui_impl_opengl3.h"
@@ -41,6 +38,14 @@ using namespace synth;
 constexpr const char* kUsage =
     "synth [--preset NAME]\n"
     "Environment: SYNTH_SCALE (display scale, such as 1.5), SYNTH_CONFIG_DIR, SYNTH_PRESET_DIR\n";
+
+/// Say why the program can't start.
+void complain(const std::string& what) {
+    std::fprintf(stderr, "%s\n", what.c_str());
+#ifdef _WIN32
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Synthia", what.c_str(), nullptr);  // there is no terminal
+#endif
+}
 
 struct WindowCloser {
     void operator()(SDL_Window* w) const { SDL_DestroyWindow(w); }
@@ -91,13 +96,13 @@ void renderSilently(AudioEngine& engine, double seconds) {
     for (; frames > 0; frames -= kMaxBlock) engine.process(discard.data(), std::min(frames, kMaxBlock), nullptr, 0);
 }
 
-#ifdef SYNTH_WITH_ALSA
+#ifdef SYNTH_WITH_MIDI
 /// Keeps controllers and their lights up to date. Belongs to the main thread.
 class ControllerLights {
 public:
     /// @param midi        Says which devices are connected.
     /// @param controllers Knows their maps and what their lights should show.
-    void update(const AlsaMidiInput& midi, Controllers& controllers, const MapChoices& choices) {
+    void update(const MidiInput& midi, Controllers& controllers, const MapChoices& choices) {
         const int changes = midi.changes();
         controllers.use(midi.heard(), choices);
         if (changes != changes_) {
@@ -124,7 +129,7 @@ public:
     }
 
 private:
-    AlsaMidiOutput output_;
+    MidiOutput output_;
     std::set<std::string> started_;
     int changes_ = -1;
 };
@@ -148,7 +153,7 @@ int run(const std::string& presetName) {
     const Window window = createWindow(panel.prefs);
     const SDL_GLContext gl = window ? SDL_GL_CreateContext(window.get()) : nullptr;
     if (!gl) {
-        std::fprintf(stderr, "Can't open an OpenGL 3.3 window: %s\n", SDL_GetError());
+        complain(std::string("Can't open an OpenGL 3.3 window: ") + SDL_GetError());
         return 1;
     }
     SDL_GL_SetSwapInterval(1);
@@ -186,8 +191,8 @@ int run(const std::string& presetName) {
     audio.open(panel.prefs);
     host.audioDevices = AudioOutput::devices();
     host.mic.devices = AudioInput::devices();
-#ifdef SYNTH_WITH_ALSA
-    AlsaMidiInput midi;  // declared after the engine, so its thread ends first
+#ifdef SYNTH_WITH_MIDI
+    MidiInput midi;  // declared after the engine, so its thread ends first
     const auto receive = [&](const MidiEvent& e, const std::string& device, bool plays) {
         if (!controllers.mapper().handle(e, device) && plays) engine->pushDeviceMidi(e);
     };
@@ -252,7 +257,7 @@ int run(const std::string& presetName) {
             host.mic.devices = AudioInput::devices();
         }
         panel.refreshDevices = false;
-#ifdef SYNTH_WITH_ALSA
+#ifdef SYNTH_WITH_MIDI
         if (applied.midiDevice != panel.prefs.midiDevice) midi.select(panel.prefs.midiDevice);
         host.midiDevices = midi.devices();
         lights.update(midi, controllers, panel.prefs.controllerMaps);
@@ -301,14 +306,14 @@ int run(const std::string& presetName) {
         if (!(panel.prefs == applied)) changedAt = time;
         if ((time - changedAt > 0.5 || !running) && !(sanitizePrefs(panel.prefs) == saved)) {
             saved = sanitizePrefs(panel.prefs);
-            if (!saveUiPrefs(saved)) std::fprintf(stderr, "Can't save %s\n", uiPrefsPath().c_str());
+            if (!saveUiPrefs(saved)) std::fprintf(stderr, "Can't save %s\n", uiPrefsPath().string().c_str());
         }
     }
 
     audio.close();
     mic.close();
     engine->attach(nullptr);
-#ifdef SYNTH_WITH_ALSA
+#ifdef SYNTH_WITH_MIDI
     lights.allOff(controllers.mapper());
 #endif
     ImGui_ImplOpenGL3_Shutdown();
@@ -339,7 +344,7 @@ int main(int argc, char** argv) {
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO) != 0) {
         // Without sound the panel still works and says what is wrong, so only a missing display is fatal.
         if (SDL_Init(SDL_INIT_VIDEO) != 0) {
-            std::fprintf(stderr, "Can't start: %s\n", SDL_GetError());
+            complain(std::string("Can't start: ") + SDL_GetError());
             return 1;
         }
     }

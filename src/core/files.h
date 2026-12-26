@@ -1,11 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <cstdint>
+#include <cstdio>
 #include <filesystem>
 #include <optional>
 #include <string>
 
 namespace synth {
+
+/// @brief Report whether this system can store a file with that name. Windows refuses some letters and words.
+bool storableName(const std::string& name);
 
 /// @brief Read a whole file, or return nothing if it can't be read.
 std::optional<std::string> readTextFile(const std::filesystem::path& path);
@@ -15,6 +20,21 @@ std::optional<std::string> readTextFile(const std::filesystem::path& path);
 /// The text goes to a temporary file first, so a crash or full disk never leaves half a file behind.
 /// @return False when anything failed. The old file is then still there.
 bool writeTextFile(const std::filesystem::path& path, const std::string& text);
+
+/// @brief Open a file as std::fopen() does, whatever letters its path has. It can be renamed and deleted meanwhile.
+/// @param mode "rb", "wb", or "wbx" for a file that must not exist yet.
+std::FILE* openFile(const std::filesystem::path& path, const char* mode);
+/// @brief Go to a place in a file, also behind the first 2 GB.
+bool seekFile(std::FILE* file, int64_t position);
+int64_t tellFile(std::FILE* file);
+
+#ifdef _WIN32
+/// @brief Turn a text from Windows into UTF-8, which is what the program uses inside.
+std::string narrow(const wchar_t* text);
+#endif
+
+// On Windows, a folder named "portable" next to the program holds settings, presets and maps. Then the whole
+// program is one folder that can be moved or copied. Without it they are in %APPDATA%/Synthia.
 
 /// @brief Return the folder for settings: $SYNTH_CONFIG_DIR, $XDG_CONFIG_HOME/synth or ~/.config/synth.
 std::filesystem::path configDir();

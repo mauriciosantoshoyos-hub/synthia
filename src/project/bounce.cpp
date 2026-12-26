@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "project/bounce.h"
 
+#include "core/files.h"
+
 #include "notes/rates.h"
 #include "presets/preset_store.h"
 #include "tape/midi_file.h"
@@ -47,7 +49,7 @@ struct Output {
 };
 
 bool writeBytes(const fs::path& path, const std::vector<uint8_t>& bytes) {
-    File f(std::fopen(path.c_str(), "wb"));
+    File f(openFile(path, "wb"));
     if (!f) return false;
     const bool ok = std::fwrite(bytes.data(), 1, bytes.size(), f.get()) == bytes.size();
     return std::fclose(f.release()) == 0 && ok;
@@ -83,8 +85,10 @@ public:
     }
     ~Run() {
         std::error_code ec;
-        for (const Output& o : outputs_)
+        for (Output& o : outputs_) {
+            o.wav.reset();  // Windows deletes only closed files
             for (const char* ending : {".wav", ".mid"}) fs::remove(o.part(ending), ec);  // what wasn't finished
+        }
     }
     Run(const Run&) = delete;
     Run& operator=(const Run&) = delete;

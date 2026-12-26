@@ -29,8 +29,13 @@ fs::path typedPath(const std::string& text) {
 
 /// Return a path the way people write it.
 std::string shortPath(const fs::path& path) {
-    const std::string text = path.string(), home = homeDir().string() + "/";
+    const std::string text = path.string();
+#ifdef _WIN32
+    return text;  // nobody knows ~ there
+#else
+    const std::string home = homeDir().string() + "/";
     return text.starts_with(home) ? "~/" + text.substr(home.size()) : text;
+#endif
 }
 
 /// Return " Track 2" or " Tracks 2, 3", followed by what fits, or nothing if there are none.

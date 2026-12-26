@@ -1,6 +1,6 @@
 # Synthia
 
-A software synthesizer with one to eight tracks for Linux. Each track has its own sound, effects, arpeggiator, sequencer and loop, and plays one to eight notes at once. What it does and why is in [spec.md](spec.md).
+A software synthesizer with one to eight tracks, for Linux and Windows. Each track has its own sound, effects, arpeggiator, sequencer and loop, and plays one to eight notes at once. What it does and why is in [spec.md](spec.md).
 
 ![The panel](docs/panel.png)
 
@@ -13,6 +13,18 @@ A software synthesizer with one to eight tracks for Linux. Each track has its ow
 This builds into `./output` the first time, and again whenever the source has changed. `./guix_run.scm --rebuild` starts from nothing. Arguments after `--` go to the program.
 
 To install it: `guix package -f guix.scm`.
+
+## Run it on Windows
+
+1. Put `win_start.bat` into a folder of its own. It is at the top of this repository.
+2. Double-click it. The first time, it gets everything it needs and builds Synthia, which takes some minutes. GitHub may ask you to sign in.
+3. Start Synthia with the same file from then on. It looks for a newer version first, and builds only what has changed.
+
+It needs Windows 10 or 11 (64-bit) and about 2 GB of disk space, and installs nothing. The compiler (280 MB), SDL2, and Git if you don't have it are downloaded once, into a folder `.win` beside the file.
+
+**The finished program** is the folder `Synthia-Windows`. It is complete: copy it to another computer or a USB stick and start `Synthia.exe`. Your settings, presets and maps are in its folder `portable`, and an update never touches them. Without that folder they go to `%APPDATA%\Synthia`.
+
+`win_start.bat --no-start` only updates and builds, and `--rebuild` starts from nothing. Other arguments go to the program.
 
 ## Build it with CMake
 
@@ -44,7 +56,7 @@ cmake --build build -j
 - **Record one track:** the button next to a track's *Rec* says what Rec records into: its loop, a MIDI file, a WAV file, or several of them. To use the notes again with another sound, load the MIDI file into any track's loop from the same menu.
 - **Save Project** (top bar) puts everything into one folder: `project.json`, which brings it all back, and MIDI and WAV files of each track and of the mix for other programs. **Import Project** opens it again, and can undo that. The WAV files are worked out while you go on playing.
 - **Export Track** (on each track) does the same for one track, and **Import Track** adds it to any project.
-- **Quality and folder:** set for the mix under *Files and quality…*, and for each track under the button next to *Rec*. Files go to `~/Music/Synthia` unless you choose another folder.
+- **Quality and folder:** set for the mix under *Files and quality…*, and for each track under the button next to *Rec*. Files go to `Synthia` in your music folder unless you choose another folder.
 - **Size:** `Ctrl` with `+`, `-` and `0`, or the A− and A+ buttons.
 
 ### Controllers
@@ -64,9 +76,9 @@ An **Akai APC mini mk2** works as soon as it is plugged in, lights included. If 
 
 A fader does nothing until it reaches the value on the screen, so the sound never jumps.
 
-**To change it, or to use another controller:** press *Map controls*, click anything outlined on the panel, and then use the button, pad, knob or fader that should do it. *Done* or `Esc` ends it. Each controller's map is a text file in `~/.local/share/synth/maps`; [maps](maps) has the ones that come with Synthia, and [spec.md](spec.md#controller-maps) explains the format.
+**To change it, or to use another controller:** press *Map controls*, click anything outlined on the panel, and then use the button, pad, knob or fader that should do it. *Done* or `Esc` ends it. Each controller's map is a text file in `~/.local/share/synth/maps` (on Windows `portable\maps`); [maps](maps) has the ones that come with Synthia, and [spec.md](spec.md#controller-maps) explains the format.
 
-Your presets are in `~/.local/share/synth/presets` (setups in `setups` below it), and settings in `~/.config/synth/ui.json`.
+Your presets are in `~/.local/share/synth/presets` (setups in `setups` below it), and settings in `~/.config/synth/ui.json`. On Windows, all of them are in `Synthia-Windows\portable`.
 
 ## Test
 

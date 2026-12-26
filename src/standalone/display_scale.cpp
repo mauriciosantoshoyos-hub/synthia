@@ -9,6 +9,9 @@
 #ifdef SYNTH_WITH_X11
 #include <X11/Xlib.h>
 #endif
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
 namespace synth {
 namespace {
@@ -17,7 +20,7 @@ namespace {
 float sane(double scale) { return std::isfinite(scale) && scale > 0.0 ? static_cast<float>(std::clamp(scale, 0.5, 4.0)) : 1.f; }
 
 #ifdef SYNTH_WITH_X11
-float xftScale() {
+float desktopScale() {
     Display* display = XOpenDisplay(nullptr);
     if (!display) return 1.f;
     float scale = 1.f;
@@ -27,15 +30,17 @@ float xftScale() {
     XCloseDisplay(display);
     return scale;
 }
+#elif defined(_WIN32)
+float desktopScale() { return sane(GetDpiForSystem() / 96.0); }
 #else
-float xftScale() { return 1.f; }
+float desktopScale() { return 1.f; }
 #endif
 
 }  // namespace
 
 float displayScale() {
     if (const char* v = std::getenv("SYNTH_SCALE"); v && *v) return sane(std::atof(v));
-    return xftScale();
+    return desktopScale();
 }
 
 }  // namespace synth

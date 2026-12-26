@@ -54,7 +54,7 @@ json dumpStyle(const LightStyle& style) {
 }
 
 bool validFileName(const std::string& name) {
-    return !name.empty() && name.size() <= 100 && name.front() != '.' &&
+    return !name.empty() && name.size() <= 100 && name.front() != '.' && storableName(name) &&
            std::none_of(name.begin(), name.end(),
                         [](char c) { return c == '/' || c == '\\' || static_cast<unsigned char>(c) < 32; });
 }
@@ -90,8 +90,10 @@ std::string fileName(std::string name) {
 }  // namespace
 
 bool ControlMap::fits(const std::string& port) const {
-    return std::any_of(ports.begin(), ports.end(),
-                       [&](const std::string& p) { return !p.empty() && port.find(p) != std::string::npos; });
+    return std::any_of(ports.begin(), ports.end(), [&](const std::string& p) {
+        if (p.starts_with('=')) return port == p.substr(1);  // the whole name, where a part of it would fit too much
+        return !p.empty() && port.find(p) != std::string::npos;
+    });
 }
 
 const DeviceControl* ControlMap::find(const ControlInput& input) const {

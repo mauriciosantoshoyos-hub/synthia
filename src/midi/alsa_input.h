@@ -2,9 +2,9 @@
 #pragma once
 
 #include "engine/midi_event.h"
+#include "midi/held_keys.h"
 
 #include <atomic>
-#include <bitset>
 #include <compare>
 #include <functional>
 #include <mutex>
@@ -21,18 +21,6 @@ namespace synth {
 
 /// @brief Turn an ALSA sequencer event into a MIDI message, or nothing if the synth ignores it.
 std::optional<MidiEvent> fromAlsa(const snd_seq_event& ev);
-
-/// @brief Remembers which keys and pedals are down, so they can be let go when a device disappears.
-class HeldKeys {
-public:
-    void track(const MidiEvent& e);
-    /// @brief Return the messages that let go of everything, and forget it all.
-    std::vector<MidiEvent> releaseAll();
-
-private:
-    std::bitset<16 * 128> keys_{};
-    std::bitset<16> pedals_{};
-};
 
 /// @brief A port's address in the ALSA sequencer.
 struct MidiPort {

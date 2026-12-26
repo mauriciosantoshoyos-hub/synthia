@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "core/files.h"
+
 #include <array>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <limits>
 #include <string>
 
@@ -39,11 +42,11 @@ inline WavHeader wavHeader(uint32_t dataBytes, uint32_t channels, uint32_t sampl
 
 /// @brief Write interleaved float samples to `path`.
 /// @return False when the input is empty, too long for a WAV file, or can't be written completely.
-inline bool writeWav(const std::string& path, const float* interleaved, int frames, int channels, int sampleRate) {
+inline bool writeWav(const std::filesystem::path& path, const float* interleaved, int frames, int channels, int sampleRate) {
     if (!interleaved || frames <= 0 || channels <= 0 || sampleRate <= 0) return false;
     const uint64_t bytes = static_cast<uint64_t>(frames) * static_cast<uint64_t>(channels) * sizeof(float);
     if (bytes > std::numeric_limits<uint32_t>::max() - 36) return false;
-    FILE* f = std::fopen(path.c_str(), "wb");
+    FILE* f = openFile(path, "wb");
     if (!f) return false;
     const WavHeader h =
         wavHeader(static_cast<uint32_t>(bytes), static_cast<uint32_t>(channels), static_cast<uint32_t>(sampleRate));

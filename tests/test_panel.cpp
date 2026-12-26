@@ -31,7 +31,7 @@ struct Panel {
         fonts = {io.Fonts->Fonts[0], io.Fonts->Fonts[0], 13.f};
         applyStyle(theme, fonts.px);
         presets.clear(*engine);
-        setenv("XDG_MUSIC_DIR", user.path().c_str(), 1);  // clicks on Record must not write into a real home
+        test::setVariable("XDG_MUSIC_DIR", user.path());  // clicks on Record must not write into a real home
         engine->attach(&recorder);
     }
     ~Panel() {

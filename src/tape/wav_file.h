@@ -61,7 +61,7 @@ public:
 private:
     File file_;
     int rate_ = 48000, bits_ = 16, channels_ = 2;
-    long dataAt_ = 44;
+    int64_t dataAt_ = 44;
     uint64_t frames_ = 0, at_ = 0;
 };
 

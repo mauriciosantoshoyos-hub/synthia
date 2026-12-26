@@ -1,0 +1,4 @@
+# Windows reads batch files with labels correctly only with its own line ends.
+*.bat text eol=crlf
+# GCC reads this file, and expects the line ends of Unix.
+*.specs text eol=lf

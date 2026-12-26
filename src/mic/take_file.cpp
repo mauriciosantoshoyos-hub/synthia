@@ -28,6 +28,7 @@ bool saveTake(const fs::path& path, const Take& take) {
         ok = wav->write(samples);
     }
     ok = ok && wav->close();
+    wav.reset();
     if (ok) fs::rename(part, path, ec);
     if (ok && !ec) return true;
     fs::remove(part, ec);

@@ -6,9 +6,11 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstdlib>
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <random>
 #include <string>
 #include <utility>
 #include <vector>
@@ -20,6 +22,16 @@ constexpr float kRate = 48000.f;
 /// While true, allocations made by this thread are counted in trappedAllocations.
 extern thread_local bool allocationTrap;
 extern std::atomic<int> trappedAllocations;
+
+/// Set a variable of the environment, or remove it when `value` is empty.
+inline void setVariable(const char* name, const std::filesystem::path& value) {
+#ifdef _WIN32
+    _wputenv_s(std::filesystem::path(name).c_str(), value.c_str());
+#else
+    if (value.empty()) unsetenv(name);
+    else setenv(name, value.c_str(), 1);
+#endif
+}
 
 inline std::unique_ptr<synth::AudioEngine> makeEngine(float rate = kRate) {
     auto e = std::make_unique<synth::AudioEngine>();
@@ -99,10 +111,12 @@ constexpr bool kSlowBuild = true;
 constexpr bool kSlowBuild = false;
 #endif
 
+/// An empty folder for one test, which goes when the test ends.
 class TempDir {
 public:
+    /// @param name what the folder is for. A random number behind it keeps two runs at once out of each other's files.
     explicit TempDir(const std::string& name)
-        : path_(std::filesystem::temp_directory_path() / ("synthia-test-" + name)) {
+        : path_(std::filesystem::temp_directory_path() / ("synthia-test-" + name + "-" + std::to_string(std::random_device{}()))) {
         std::filesystem::remove_all(path_);
         std::filesystem::create_directories(path_);
     }

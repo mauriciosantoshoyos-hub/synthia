@@ -2,17 +2,13 @@
 #pragma once
 
 #include "core/denormals.h"
+#include "core/threads.h"
 
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
 #include <thread>
 #include <vector>
-
-#if defined(__linux__)
-#include <pthread.h>
-#include <sched.h>
-#endif
 
 namespace synth {
 
@@ -77,12 +73,7 @@ private:
 
     void work() {
         const ScopedNoDenormals noDenormals;
-#if defined(__linux__)
-        // Best effort: without real-time permission (rtkit or the audio group) this quietly does nothing.
-        sched_param priority{};
-        priority.sched_priority = 5;
-        (void)pthread_setschedparam(pthread_self(), SCHED_FIFO, &priority);
-#endif
+        raiseThreadPriority();
         uint32_t seen = wake_.load(std::memory_order_acquire);
         while (!stopping_) {
             takeItems();

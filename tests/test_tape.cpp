@@ -397,7 +397,11 @@ TEST_CASE("names and folders of recordings") {
     CHECK(recordingName(0, "").ends_with("-recording"));
     CHECK(recordFolder({}) == userRecordingDir());
     CHECK(recordFolder({true, false, 24, "~/x"}) == homeDir() / "x");
+#ifdef _WIN32
+    CHECK(recordFolder({true, false, 24, "D:/a/b"}) == "D:/a/b");
+#else
     CHECK(recordFolder({true, false, 24, "/a/b"}) == "/a/b");
+#endif
     CHECK(recordFolder({true, false, 24, "loose"}) == homeDir() / "loose");
     CHECK(sanitized({true, true, 7, ""}).bits == 24);
 }

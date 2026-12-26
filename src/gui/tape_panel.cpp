@@ -36,7 +36,7 @@ void formatFields(const Style& s, PanelState& state, RecordFormat& f, bool withQ
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted("Folder");
     ImGui::SameLine(column);
-    textField("##folder", userRecordingDir().c_str(), f.folder, 24.f * s.px);
+    textField("##folder", userRecordingDir().string().c_str(), f.folder, 24.f * s.px);
     hint("Where the files go. Empty means the folder shown here. ~/ is your home folder.");
     ImGui::SetCursorPosX(column);
     if (button(s, "Open it")) state.openFolder = recordFolder(f).string();
@@ -135,7 +135,7 @@ void morePopup(const Style& s, PanelState& state, Recorder& tape) {
     const fs::path path = tape.chosen();
     if (!path.empty()) {
         ImGui::Separator();
-        ImGui::TextDisabled("%s", path.filename().c_str());
+        ImGui::TextDisabled("%s", path.filename().string().c_str());
         textField("##name", "New name", state.nameBuffer, 14.f * s.px);
         ImGui::SameLine();
         if (button(s, "Rename")) rename(state, tape, path);
@@ -261,7 +261,7 @@ void drawRecordInto(const Style& s, PanelState& state, AudioEngine& engine, int 
         ImGui::Separator();
         if (ImGui::BeginMenu("Load a MIDI file into this track's loop")) {
             const std::vector<Recording> files = listRecordings(recordFolder(r.file), ".mid");
-            if (files.empty()) ImGui::TextDisabled("There are none in %s yet.", recordFolder(r.file).c_str());
+            if (files.empty()) ImGui::TextDisabled("There are none in %s yet.", recordFolder(r.file).string().c_str());
             for (const Recording& f : files)
                 if (ImGui::MenuItem(f.name.c_str())) loadNotes(state, engine, track, f);
             ImGui::EndMenu();
@@ -309,7 +309,7 @@ void drawTape(const Style& s, PanelState& state, AudioEngine& engine, float widt
     const float moreW = buttonWidth("Files and quality…");
     ImGui::BeginDisabled(tape.recordingMix());
     ImGui::SetNextItemWidth(std::max(6.f * s.px, inside - moreW - gap));
-    if (ImGui::BeginCombo("##recording", chosen.empty() ? "" : chosen.stem().c_str(), ImGuiComboFlags_HeightLarge)) {
+    if (ImGui::BeginCombo("##recording", chosen.stem().string().c_str(), ImGuiComboFlags_HeightLarge)) {
         if (ImGui::IsWindowAppearing()) state.recordingsCount = -1;  // files may have come and gone
         for (const Recording& r : state.recordings)
             if (ImGui::Selectable(r.name.c_str(), r.path == chosen)) tape.choose(r.path);

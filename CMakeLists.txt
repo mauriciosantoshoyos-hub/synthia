@@ -21,11 +21,20 @@ add_library(synth_warnings INTERFACE)
 target_compile_options(synth_warnings INTERFACE -Wall -Wextra -Wpedantic -Wshadow $<$<BOOL:${SYNTH_WERROR}>:-Werror>)
 
 find_package(Threads REQUIRED)
-find_package(ALSA)
+if(NOT WIN32)
+  find_package(ALSA)
+endif()
+
+# On Windows everything goes into the program itself, so that it needs nothing but its folder.
+if(WIN32)
+  add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00 _USE_MATH_DEFINES)
+  add_link_options(-static)
+endif()
 
 add_library(synth_core STATIC
   src/core/files.cpp
   src/core/param_text.cpp
+  src/core/threads.cpp
   src/engine/audio_engine.cpp
   src/engine/final_mixer.cpp
   src/fx/compressor.cpp
@@ -96,6 +105,10 @@ if(ALSA_FOUND)
   target_sources(synth_midi PRIVATE src/midi/alsa_input.cpp src/midi/alsa_output.cpp)
   target_link_libraries(synth_midi PUBLIC synth_core ALSA::ALSA PRIVATE synth_warnings)
   target_compile_definitions(synth_midi PUBLIC SYNTH_WITH_ALSA)
+elseif(WIN32)
+  target_sources(synth_midi PRIVATE src/midi/win_input.cpp src/midi/win_output.cpp)
+  target_link_libraries(synth_midi PUBLIC synth_core winmm PRIVATE synth_warnings)
+  target_compile_definitions(synth_midi PUBLIC SYNTH_WITH_WINMM)
 else()
   message(WARNING "ALSA not found: building without MIDI keyboard support")
   file(WRITE ${CMAKE_BINARY_DIR}/no_midi.cpp "")
@@ -129,6 +142,8 @@ add_executable(synth_tests
 )
 if(ALSA_FOUND)
   target_sources(synth_tests PRIVATE tests/test_midi.cpp)
+elseif(WIN32)
+  target_sources(synth_tests PRIVATE tests/test_midi_win.cpp)
 endif()
 target_include_directories(synth_tests SYSTEM PRIVATE ${CMAKE_SOURCE_DIR}/third_party/doctest)
 target_compile_definitions(synth_tests PRIVATE SYNTH_PRESET_DIR="${CMAKE_SOURCE_DIR}/presets")
@@ -140,7 +155,9 @@ set_tests_properties(render_preset PROPERTIES ENVIRONMENT "SYNTH_PRESET_DIR=${CM
 find_package(SDL2 QUIET)
 set(OpenGL_GL_PREFERENCE GLVND)
 find_package(OpenGL QUIET)
-find_package(X11 QUIET)
+if(NOT WIN32)
+  find_package(X11 QUIET)
+endif()
 if(SDL2_FOUND AND OpenGL_FOUND)
   add_executable(synth
     src/standalone/audio_input.cpp
@@ -151,15 +168,40 @@ if(SDL2_FOUND AND OpenGL_FOUND)
     third_party/imgui/backends/imgui_impl_sdl2.cpp
   )
   target_include_directories(synth SYSTEM PRIVATE ${CMAKE_SOURCE_DIR}/third_party/imgui/backends)
-  target_link_libraries(synth PRIVATE synth_panel synth_midi synth_warnings SDL2::SDL2 OpenGL::GL)
+  target_link_libraries(synth PRIVATE synth_panel synth_midi synth_warnings OpenGL::GL)
   if(X11_FOUND)
     target_compile_definitions(synth PRIVATE SYNTH_WITH_X11)
     target_link_libraries(synth PRIVATE X11::X11)
   endif()
+  if(WIN32)
+    # By hand, because windres can't take paths with spaces: it hands them to a shell without quotes.
+    enable_language(RC)
+    get_filename_component(SYNTH_CPP ${CMAKE_CXX_COMPILER} NAME)
+    add_custom_command(OUTPUT synth_rc.o
+      COMMAND ${CMAKE_RC_COMPILER} --preprocessor=${SYNTH_CPP} --preprocessor-arg=-E --preprocessor-arg=-xc-header
+              --preprocessor-arg=-DRC_INVOKED synth.rc -O coff -o ${CMAKE_CURRENT_BINARY_DIR}/synth_rc.o
+      WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/data
+      DEPENDS data/synth.rc data/synth.manifest data/synth.ico VERBATIM)
+    target_sources(synth PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/synth_rc.o)
+    set_source_files_properties(${CMAKE_CURRENT_BINARY_DIR}/synth_rc.o PROPERTIES EXTERNAL_OBJECT ON GENERATED ON)
+    set_target_properties(synth PROPERTIES OUTPUT_NAME Synthia WIN32_EXECUTABLE ON)
+    target_link_libraries(synth PRIVATE SDL2::SDL2main SDL2::SDL2-static)
+  else()
+    target_link_libraries(synth PRIVATE SDL2::SDL2)
+  endif()
+endif()
+if(WIN32 AND TARGET synth)
+  # One folder with everything in it. "portable" is where the program keeps what belongs to the user.
+  install(TARGETS synth RUNTIME DESTINATION . COMPONENT windows)
+  install(DIRECTORY presets maps DESTINATION . COMPONENT windows FILES_MATCHING PATTERN "*.json")
+  install(DIRECTORY DESTINATION portable COMPONENT windows)
+  install(FILES LICENSE DESTINATION . RENAME LICENSE.txt COMPONENT windows)
+elseif(TARGET synth)
   install(TARGETS synth RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
   install(FILES data/synth.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
   install(FILES data/synth.png DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/256x256/apps)
-else()
+endif()
+if(NOT TARGET synth)
   message(WARNING "SDL2 or OpenGL not found: building without the synth program itself")
 endif()
 install(DIRECTORY presets/ DESTINATION ${CMAKE_INSTALL_DATADIR}/synth/presets FILES_MATCHING PATTERN "*.json")

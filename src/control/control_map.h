@@ -55,7 +55,7 @@ struct Assignment {
 /// @brief A map file: a device, its controls, and what each of them does (spec: Controller maps).
 struct ControlMap {
     std::string name;
-    std::vector<std::string> ports;  // the map is for devices whose port name contains one of these
+    std::vector<std::string> ports;  // the map is for devices whose port name contains one of these, or is one after "="
     std::vector<std::vector<uint8_t>> start;  // SysEx messages to send when the device is connected
     bool playsNotes = false;         // keys without an assignment play notes
     bool pickup = true;              // a fader waits until it reaches the value on the screen

@@ -1,0 +1,8 @@
+# For GCC on Windows. win_start.bat puts this beside the compiler, under the name "specs", which GCC reads by itself.
+#
+# GCC adds a file named default-manifest.o to each program, but forgets that the path to it may have spaces in it.
+# Then nothing can be linked. Synthia brings its own manifest, so this leaves that file out.
+
+*endfile:
+%{mdaz-ftz:crtfastmath.o%s;Ofast|ffast-math|funsafe-math-optimizations:%{!shared:%{!mno-daz-ftz:crtfastmath.o%s}}} crtend.o%s
+
