@@ -10,7 +10,7 @@ namespace synth::ui {
 void drawTracks(const Style& s, PanelState& state, AudioEngine& engine, PresetStore& presets);
 
 /// @brief Add a track and select it, ready to pick its preset.
-void addTrack(AudioEngine& engine);
+void addTrack(PanelState& state, AudioEngine& engine, PresetStore& presets, bool mic);
 /// @brief Take a track away. The others keep their sounds, and adding a track brings it back.
 void removeTrack(PanelState& state, AudioEngine& engine, PresetStore& presets, int track);
 

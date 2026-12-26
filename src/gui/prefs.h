@@ -31,6 +31,9 @@ struct UiPrefs {
     int sampleRate = 48000;
     int bufferSize = 256;
     std::string midiDevice;   // empty = all devices
+    std::string micDevice;    // empty = system default
+    int micChannel = 0;       // which input of the device, from 0
+    int micDelayMs = -1;      // how much later a singer arrives than they heard the music; -1 = guess
     std::map<std::string, std::string> controllerMaps;  // see MapChoices
     RecordFormat mixRecording{true, false, 24, {}};
     std::array<TrackRecording, 8> trackRecording{};  // by track

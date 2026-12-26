@@ -53,6 +53,9 @@ The same words are used in this spec, the code and the panel.
 | **Factory preset** | A read-only preset or setup that comes with the program. The user's own are **user presets**. |
 | **Project** | A folder with one piece of music: `project.json`, which brings everything back, and files for other programs. |
 | **Export** | To save as a folder of files: *Save Project* for everything, *Export Track* for one track. |
+| **Mic track** | A track whose sound comes from a microphone. It plays takes and no notes. |
+| **Take** | One recording from the microphone, as long as the loop it was made for. Each loop of a mic track, A to H, has room for one. |
+| **Delay** (of the microphone) | How much later a voice arrives in Synthia than the singer heard the music. |
 
 ---
 
@@ -160,6 +163,7 @@ Ranges and defaults are decisions for v1; change them here if they don't sound r
 | Loop (per track) | On/off, record; eight loops, A to H, each with its own length and snapping; length 1, 2, 4, 8, 16, 32 or 64 bars; notes move to the nearest 1/8, 1/16 (default) or 1/32, or stay as played. Holds 2048 notes. Recording adds to what is there, round after round. A note joins the loop when its key goes up, and is first repeated on the next round. Recording takes the notes of keys, not those of the sequencer or the loop itself. It selects the track, switches its loop on and starts the transport. Stopping the transport stops recording. The loop plays through the arpeggiator, like keys do. |
 | Song (shared) | On/off; repeat; a lane per track with up to 128 blocks, up to 999 bars. A block starts on a bar and plays its loop, or the track's sequencer, from the beginning, and repeats it until the block ends. Notes that are longer are cut there. **While the song is on,** a track plays only its lane: the switches of loops and sequencers don't matter. Keys, and the arpeggiator with them, always play. At the end of the last block the transport stops, or starts over with Repeat. Play begins at the mark on the ruler, or at bar 1 if the mark is behind the end. Playing a loop or a sequencer by its own button switches the song off. Recording a loop while the song plays lines up with the block that plays it; if the lane is free there, a block appears. In a plugin the song follows the host's place and never stops the host. |
 | Click (shared) | On/off; a click on every beat while the transport runs, higher on the first of a bar. It isn't part of a setup. |
+| Microphone (mic tracks) | See [Mic tracks](#mic-tracks). |
 | Arpeggiator (per track) | On/off; pattern: up, down, up-down, random, as played; rate 1/4–1/32 (+ triplets); octaves 1–4; gate 10–100%; swing 0–75%; hold (latch); chord: none, fifth, major, minor, 7th, minor 7th, sus 4, built on every note it gets. It plays what the keys, the loop and the sequencer hold. A sequencer step then lasts until the next one, whatever its gate, and starts the arpeggio anew if there is room for more than one of its notes |
 | Clock (shared) | Tempo 40–240 BPM (standalone: internal, with play/stop; plugin: follows the host's tempo and transport). Sequencers and arps of all tracks use it. Starting the transport goes back to step 1. The step a sequencer plays depends only on the place in the song, so sequencers that start at different times agree, and a plugin plays the right step wherever the host starts. Arpeggiators keep running on the beat while the transport is stopped, and a new chord starts from its first note. |
 
@@ -187,6 +191,29 @@ Sequencer ───┘    (both merged)       or straight through
 | All notes off (CC123), All sound off (CC120) | Fade the track out within 5 ms and clear its tails. With routing by channel, only the track on that channel. The Panic button does this for all tracks and stops the transport. |
 | Reset all controllers (CC121) | Centers pitch bend, lifts the pedal, and gives LFO 1 its full depth back |
 | Aftertouch, other CCs | Ignored in v1 |
+
+### Mic tracks
+
+*Add a mic track* makes one. It has the preset list, filters, Amp, LFO 2, effects, mixer and song lane of every track. In place of notes, oscillator, noise, mixer, envelope, LFO 1, arpeggiator and sequencer there is the microphone. A track is of one kind for good.
+
+```
+Microphone ─► (Hear me) ─┐
+                         ├─► LP / HP / BP ─► Amp ─► 10 effects ─► Track out
+Take that plays ─────────┘
+```
+
+1. **Rec records one round** of the chosen loop and then stops by itself. If the transport stands still, four clicks count in first, and Play skips them. A second press on Rec stops earlier.
+2. **A take is dry.** Filters and effects work when it is played, so they can be changed afterwards.
+3. **Recording again makes a new take,** which begins as a copy of the old one. Only what is sung over is replaced, with a crossfade of 5 ms at both ends. The take before can be brought back, also after Clear.
+4. **Recordings are moved back by the Delay.** *Automatic* guesses it: two blocks on the way to the speakers, and what waits on the way in. *Measure* plays five clicks and listens for them; at least three have to agree within 3 ms.
+5. **While a take is recorded, the old one is silent.** The singer hears themselves only with *Hear me*. It is off at first, never saved, and ended by Panic, because it can howl.
+6. **A take keeps its speed.** At another tempo it starts with each round and is cut or followed by silence. The panel says at which tempo it was sung.
+7. **In the song,** a block with the take appears where it was recorded, as with notes. A new mic track gets a loop as long as the song, up to 64 bars, or 8 bars.
+8. **One mic track records at a time.** Keys never reach a mic track, and round robin passes it over.
+9. **The microphone is open only while there is a mic track.** One input of the device is used, not a mix of all: a microphone in the first socket of an interface would lose half its level.
+10. **Two devices, two clocks.** About two blocks of sound wait between the microphone and the engine. If that drifts by a quarter of a block, it is read up to 0.4% faster or slower until it is back in the middle.
+11. **Takes are files of their own:** mono, 32-bit float WAV, named by the time and the loop. Setups keep theirs in `setups/<name>.takes/`, and projects in `takes/`. The JSON says `"mic": true` on the track, and `"take": {"id", "bpm"}` on a loop.
+12. **In a plugin,** a mic track stays silent. A DAW has audio tracks for that.
 
 ### Sound path (mono, once per note)
 
@@ -311,18 +338,19 @@ A map says what a controller has and what each control does. It is a JSON file, 
 
 | File | Contents |
 |---|---|
-| `project.json` | The music: `{"synthia": "project", "version": 1, "name", "selected", "presets", "setup"}`. `setup` is a setup as in the preset files, with the names of the tracks' presets. `presets` holds the user's own presets that the tracks play. It is all that is needed to open the project. |
+| `project.json` | The music: `{"synthia": "project", "version": 1, "name", "selected", "presets", "setup"}`. `setup` is a setup as in the preset files, with the names of the tracks' presets. `presets` holds the user's own presets that the tracks play. It is all that is needed to open the project, apart from takes. |
 | `settings.json` | The program's settings, as in `ui.json` |
+| `takes/<id>.wav` | What was recorded from the microphone. `project.json` needs these. |
 | `maps/*.json` | The user's own controller maps, and those in use |
 | `tracks/<n>-<preset>.json` | One track: `{"synthia": "track", "version": 1, "presets", "track"}`. `track` is a preset with `loop`, `level`, `pan` and `lane` (its blocks in the song). |
-| `tracks/<n>-<preset>.mid`, `.wav` | Its notes after the arpeggiator, and its sound before the mixer |
+| `tracks/<n>-<preset>.mid`, `.wav` | Its notes after the arpeggiator (not for mic tracks), and its sound before the mixer |
 | `mix.wav` | The full mix |
 
 *Export Track* writes the three files of one track into `~/Music/Synthia/Tracks/<time>-<preset>`, without asking. *Save Project* has the settings for both: sound files or not, quality, and folder.
 
 Rules:
 
-1. The JSON files are written first and at once. If one fails, the user is told, and no sound is made.
+1. The JSON files and the takes are written first and at once. If one fails, the user is told, and no sound is made.
 2. MIDI and WAV files follow in the background, one export after the other, on an engine of their own, faster than real time. The user goes on playing. Closing the program or *Cancel* stops them. A file gets its name when it is complete, so there are never half files.
 3. If the song has blocks, it is played once, from bar 1 to its end. If not, everything that is switched on plays for as long as the longest loop or pattern. If nothing is switched on, everything plays. A track that isn't heard in that gets a run of its own with its loop, or else its pattern. A track with neither gets only its JSON file, and the message says so.
 4. All files of a run start together and have the same length. After the end they go on until the last echo is gone, for 20 seconds at most.
@@ -356,6 +384,7 @@ synthia/
     tape/       recorder, WAV and MIDI files
     control/    controller maps, targets, and the mapper between them
     midi/       ALSA input, and output for lights
+    mic/        the microphone, takes, and what a mic track plays
     presets/    preset files and the preset store
     project/    projects and exported tracks, and rendering them into files
     gui/        layout, theme, analysis and prefs (no window needed, so they are tested);
@@ -442,7 +471,7 @@ Each phase ends with something you can run and hear. Don't start the next one un
 
 - JSON save and load (`nlohmann/json`) for the track count, every track and the final mixer.
 - Presets per track, setups, and the preset list with categories (section 4).
-- 169 factory presets besides Init, and 22 setups: grooves, stacks and chords.
+- 181 factory presets besides Init, 12 of them for the microphone, and 22 setups: grooves, stacks and chords.
 - **GUI:** the preset browser in the top bar replaces the placeholder; loading a preset updates every knob and graph.
 
 **Done when:** saving, quitting, relaunching and loading reproduces the same sound and the same panel.

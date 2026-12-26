@@ -28,7 +28,8 @@ std::vector<uint8_t> wavBytes(std::span<const float> samples, int bits, uint32_t
 class WavWriter {
 public:
     /// @brief Create the file. Returns nothing if that isn't possible.
-    static std::optional<WavWriter> create(const std::filesystem::path& path, int sampleRate, int bits);
+    /// @param channels 2, or 1 for samples that aren't interleaved.
+    static std::optional<WavWriter> create(const std::filesystem::path& path, int sampleRate, int bits, int channels = 2);
     /// @brief Add interleaved samples. Returns false when the disk is full or the file has reached its limit.
     bool write(std::span<const float> stereo);
     /// @brief Bring the header up to date. Returns false when that failed.
@@ -40,7 +41,7 @@ public:
 
 private:
     File file_;
-    int rate_ = 48000, bits_ = 24;
+    int rate_ = 48000, bits_ = 24, channels_ = 2;
     uint64_t bytes_ = 0;
     uint32_t random_ = 0x2545F491;
     bool full_ = false;

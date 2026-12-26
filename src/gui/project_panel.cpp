@@ -50,6 +50,14 @@ std::string silentTracks(const std::vector<BouncePass>& passes, int count) {
     return aboutTracks(silent, " has nothing to play, so only its settings were saved.", " have nothing to play, so only their settings were saved.");
 }
 
+/// Tell when takes that a file names couldn't be read. Empty if all are there.
+std::string missingTakes(const std::string& text, const Takes& takes) {
+    const std::vector<TakeNote> named = takesIn(text);
+    const auto missing = std::count_if(named.begin(), named.end(), [&](const TakeNote& n) { return !takes.count(n.id); });
+    if (missing == 0) return {};
+    return " " + std::to_string(missing) + (missing == 1 ? " take" : " takes") + " from the microphone couldn't be found in its folder “takes”.";
+}
+
 /// The maps that a project needs: the user's own, and those that are in use.
 NamedTexts mapsToSave(const Controllers& controllers) {
     NamedTexts out;
@@ -75,7 +83,8 @@ void saveProject(PanelState& state, AudioEngine& engine, const PresetStore& pres
 void importProject(PanelState& state, AudioEngine& engine, PresetStore& presets, Controllers& controllers, const fs::path& path) {
     const auto folder = projectFolder(path);
     const auto project = folder ? readProject(*folder) : std::nullopt;
-    if (!project || !openProject(engine, presets, *project)) {
+    const Takes takes = project ? readTakes(*folder, project->setup) : Takes{};
+    if (!project || !openProject(engine, presets, *project, takes)) {
         say(state, "That isn't a Synthia project. Choose a folder with a project.json in it.", 10.0);
         return;
     }
@@ -90,7 +99,7 @@ void importProject(PanelState& state, AudioEngine& engine, PresetStore& presets,
     state.clearedSteps = {};
     state.songBlock.reset();
     state.editedCheck = 0.0;
-    say(state, "Opened “" + project->name + "”. Import Project can bring back what you had before.", 10.0);
+    say(state, "Opened “" + project->name + "”. Import Project can bring back what you had before." + missingTakes(project->setup, takes), 10.0);
 }
 
 void importTrack(PanelState& state, AudioEngine& engine, PresetStore& presets, const fs::path& path) {
@@ -100,14 +109,15 @@ void importTrack(PanelState& state, AudioEngine& engine, PresetStore& presets, c
     }
     const auto file = trackFile(path);
     const auto track = file ? parseTrackFile(readTextFile(*file).value_or("")) : std::nullopt;
-    if (!track || !openTrack(engine, presets, *track)) {
+    const Takes takes = track ? readTakes(*file, track->track) : Takes{};
+    if (!track || !openTrack(engine, presets, *track, takes)) {
         say(state, "That isn't an exported track. Choose the folder that Export Track made, or the .json file in it.", 10.0);
         return;
     }
     const int added = engine.tracks().selectedIndex();
     state.clearedSteps[static_cast<std::size_t>(added)].clear();
     state.editedCheck = 0.0;
-    say(state, "Added “" + presets.current(added) + "” as track " + std::to_string(added + 1) + ".");
+    say(state, "Added “" + presets.current(added) + "” as track " + std::to_string(added + 1) + "." + missingTakes(track->track, takes), 8.0);
 }
 
 void savePopup(const Style& s, PanelState& state, AudioEngine& engine, const PresetStore& presets, const Controllers& controllers) {

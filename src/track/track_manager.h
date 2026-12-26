@@ -51,6 +51,12 @@ public:
     void setRecording(int track, bool on);
     /// @brief Start or stop a track's loop. Tracks that share a keyboard loop together.
     void setLooping(int track, bool on);
+    /// Whether any track in use listens to the microphone.
+    bool wantsMic() const {
+        for (int v = 0; v < trackCount(); ++v)
+            if (tracks_[static_cast<std::size_t>(v)].mic().on()) return true;
+        return false;
+    }
     /// Whether one keyboard plays several tracks, so that a chord is spread over them.
     bool sharesKeyboard() const { return routing() == Routing::RoundRobin || routing() == Routing::Layered; }
     void setParallel(bool on) { parallel_ = on; }

@@ -2,6 +2,7 @@
 #include "gui/tracks.h"
 
 #include "core/param_text.h"
+#include "gui/mic_panel.h"
 #include "gui/preset_menus.h"
 #include "gui/project_panel.h"
 #include "gui/song_panel.h"
@@ -66,7 +67,8 @@ void notesMenu(const Style& s, NoteSettings& notes, float width) {
 }
 
 /// Length and snapping, behind one button.
-void loopLength(const Style& s, Looper& loop, float width) {
+/// @param snaps Whether there are notes that can be moved onto the beat.
+void loopLength(const Style& s, Looper& loop, float width, bool snaps) {
     const ParamInfo& bars = loop.paramInfo(Looper::PBars);
     const ParamInfo& snap = loop.paramInfo(Looper::PQuantize);
     ImGui::SetNextItemWidth(width);
@@ -76,16 +78,18 @@ void loopLength(const Style& s, Looper& loop, float width) {
         for (int i = 0; i < bars.choiceCount; ++i)
             if (ImGui::Selectable(bars.choices[i], loop.choice(Looper::PBars) == i))
                 loop.setParam(Looper::PBars, static_cast<float>(i));
-        ImGui::Separator();
-        ImGui::TextDisabled("Move notes to the nearest");
+        if (snaps) {
+            ImGui::Separator();
+            ImGui::TextDisabled("Move notes to the nearest");
+        }
         ImGui::PushID("snap");
-        for (int i = 0; i < snap.choiceCount; ++i)
+        for (int i = 0; snaps && i < snap.choiceCount; ++i)
             if (ImGui::Selectable(i == 0 ? "Off: keep my timing" : snap.choices[i], loop.choice(Looper::PQuantize) == i))
                 loop.setParam(Looper::PQuantize, static_cast<float>(i));
         ImGui::PopID();
         ImGui::EndCombo();
     }
-    if (!open) hint("How long the loop is, and whether recorded notes are moved onto the beat.");
+    if (!open) hint(snaps ? "How long the loop is, and whether recorded notes are moved onto the beat." : "How long a take is. Rec stops by itself after that. Choose it before you record.");
     mappable(s, loop, Looper::PBars);
 }
 
@@ -134,16 +138,21 @@ void loopPicture(const Style& s, const Looper& loop, ImVec2 size) {
 
 void drawTrack(const Style& s, PanelState& state, AudioEngine& engine, PresetStore& presets, int track, bool& remove) {
     TrackManager& tracks = engine.tracks();
-    Looper& loop = tracks.track(track).looper();
+    Track& all = tracks.track(track);
+    Looper& loop = all.looper();
+    const bool mic = all.mic().on();
     const float row = em::kRow * s.px, gap = 0.2f * s.px, space = ImGui::GetStyle().ItemSpacing.x;
     const ImVec2 square(row, row);
     const float menuW = 11.f * s.px, lengthW = 5.6f * s.px, slotW = 3.1f * s.px;
     const float presetW = 2 * row + menuW + buttonWidth("Save Preset") + buttonWidth("More…") + 4 * gap;
-    const float intoW = 8.6f * s.px, notesW = 5.6f * s.px;
-    const float recordW = buttonWidth("● Rec") + intoW + gap, loopW = buttonWidth("Loop"), clearW = buttonWidth("Clear");
-    const float loopRow = recordW + loopW + slotW + lengthW + clearW + row + 6 * gap, muteW = 2 * row + gap;
+    const float notesW = 5.6f * s.px, line = ImGui::GetContentRegionAvail().x;
+    const float recW = buttonWidth("● Rec"), loopW = buttonWidth("Loop"), clearW = buttonWidth("Clear");
+    // In the narrowest windows, this button gives way, or the last one would be cut off.
+    const float others = recW + loopW + slotW + lengthW + clearW + row + 6 * gap;
+    const float intoW = std::clamp(line - others, 4.6f * s.px, 8.6f * s.px);
+    const float loopRow = others + intoW, muteW = 2 * row + gap;
     // The picture takes what is left of the line. In a narrow window everything about the loop gets its own line.
-    const float line = ImGui::GetContentRegionAvail().x, least = 7.f * s.px;
+    const float least = 7.f * s.px;
     const float exportW = buttonWidth("Export Track");
     const float spare = line - row - presetW - notesW - muteW - exportW - loopRow - 5 * space;
     // In a very narrow one, so does the picture.
@@ -157,7 +166,8 @@ void drawTrack(const Style& s, PanelState& state, AudioEngine& engine, PresetSto
     ImGui::EndGroup();
 
     flow(notesW);
-    notesMenu(s, tracks.track(track).notes(), notesW);
+    if (mic) micMeter(s, state, engine, ImVec2(notesW, row));
+    else notesMenu(s, all.notes(), notesW);
 
     flow(muteW);
     ImGui::BeginGroup();
@@ -172,23 +182,38 @@ void drawTrack(const Style& s, PanelState& state, AudioEngine& engine, PresetSto
 
     flow(pictureBelow ? loopRow : loopRow + pictureW);
     ImGui::BeginGroup();
-    if (litButton(s, "● Rec", loop.recording(), s.theme.record, s.theme.onRecord)) engine.record(track, !loop.recording());
-    hint(!loop.recording() ? "Record this track into what is chosen on the right."
+    if (litButton(s, "● Rec", loop.recording(), s.theme.record, s.theme.onRecord)) {
+        if (mic && !loop.recording() && !state.mic.running) say(state, "There is no microphone: " + state.mic.status + ". Choose one in Settings.", 10.0);
+        else engine.record(track, !loop.recording());
+    }
+    hint(mic ? loop.recording() ? "Recording one round. Click to stop earlier; the rest of the take stays as it was."
+                                : "Record your voice for one round of this loop. When nothing plays yet, four clicks count you in.\nUse headphones, or the music gets into the recording."
+         : !loop.recording() ? "Record this track into what is chosen on the right."
          : loop.filling()  ? "Recording. Every round adds to the loop. Click to stop recording; the loop goes on."
                            : "Recording to a file. Click to stop.");
     mappable(s, idOf(track, "loop.record"));
     ImGui::SameLine(0, gap);
-    drawRecordInto(s, state, engine, track, intoW);
-    explain(s, "record.into");
+    if (mic) {
+        hearButton(s, all.mic(), idOf(track, "mic.hear"), ImVec2(intoW, row));
+    } else {
+        drawRecordInto(s, state, engine, track, intoW);
+        explain(s, "record.into");
+    }
     ImGui::SameLine(0, gap);
     if (button(s, "Loop", loop.on() && !engine.song().on())) engine.loop(track, !loop.on() || engine.song().on());
     hint(loop.on() && !engine.song().on() ? "The loop plays along with the transport. Click to stop it." : engine.song().on() ? "Play this track's loop. That switches the song off." : "Play this track's loop.");
     mappable(s, idOf(track, "loop.on"));
     ImGui::SameLine(0, gap);
-    loopMenu(s, loop, slotW);
+    loopMenu(s, all, slotW);
     ImGui::SameLine(0, gap);
-    loopLength(s, loop, lengthW);
+    loopLength(s, loop, lengthW, !mic);
     const auto picture = [&] {
+        if (mic) {
+            takePicture(s, engine, all, ImVec2(pictureW, row));
+            hint("What you sang, over " + std::string(kLoopBarNames[loop.choice(Looper::PBars)]) + ". A take keeps its speed: at another tempo it no longer fits, so set the tempo first.");
+            explain(s, "mic.take");
+            return;
+        }
         loopPicture(s, loop, ImVec2(pictureW, row));
         hint(loop.size() == 0 ? "Press Rec and play. What you played repeats from the next round on."
                               : std::to_string(loop.size()) + (loop.size() == 1 ? " note" : " notes") + " in the loop.");
@@ -199,10 +224,14 @@ void drawTrack(const Style& s, PanelState& state, AudioEngine& engine, PresetSto
         picture();
     }
     ImGui::SameLine(0, gap);
-    ImGui::BeginDisabled(loop.size() == 0);
-    if (ImGui::Button("Clear")) loop.clear();
+    const bool undo = mic && !all.loopFilled(loop.slot()) && all.mic().takes().hasBefore(loop.slot());
+    ImGui::BeginDisabled(!undo && !all.loopFilled(loop.slot()));
+    if (button(s, undo ? "Undo###clear" : "Clear###clear", false, ImVec2(clearW, 0))) {
+        if (undo) all.mic().takes().bringBack(loop.slot());
+        else all.clearLoop(loop.slot());
+    }
     ImGui::EndDisabled();
-    hint("Erase the loop.");
+    hint(undo ? "Bring the take back." : mic ? "Take this take away. Until you record another one, the button brings it back." : "Erase the loop.");
     mappable(s, idOf(track, "loop.clear"));
     ImGui::SameLine(0, gap);
     ImGui::BeginDisabled(tracks.trackCount() <= 1);
@@ -216,11 +245,9 @@ void drawTrack(const Style& s, PanelState& state, AudioEngine& engine, PresetSto
 
 }  // namespace
 
-void addTrack(AudioEngine& engine) {
-    TrackManager& tracks = engine.tracks();
-    if (tracks.trackCount() >= kMaxTracks) return;
-    tracks.setTrackCount(tracks.trackCount() + 1);
-    tracks.setSelected(tracks.trackCount() - 1);
+void addTrack(PanelState& state, AudioEngine& engine, PresetStore& presets, bool mic) {
+    presets.addTrack(engine, mic);
+    state.editedCheck = 0.0;
 }
 
 void removeTrack(PanelState& state, AudioEngine& engine, PresetStore& presets, int track) {
@@ -255,9 +282,13 @@ void drawTracks(const Style& s, PanelState& state, AudioEngine& engine, PresetSt
         ImGui::PopID();
     }
     if (tracks.trackCount() < kMaxTracks) {
-        if (button(s, "+ Add a track")) addTrack(engine);
+        if (button(s, "+ Add a track")) addTrack(state, engine, presets, false);
         hint("Up to eight. The others stay as they are.");
         mappable(s, "voices.add");
+        flow(buttonWidth("+ Add a mic track"));
+        if (button(s, "+ Add a mic track")) addTrack(state, engine, presets, true);
+        hint("A track for your voice, or anything else that a microphone hears.");
+        mappable(s, "voices.add.mic");
         flow(buttonWidth("Import Track…"));
     }
     drawTrackImport(s, state, engine, presets);

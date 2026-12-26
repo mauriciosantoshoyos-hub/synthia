@@ -2,6 +2,7 @@
 #include "gui/song_panel.h"
 
 #include "core/param_text.h"
+#include "gui/mic_panel.h"
 #include "gui/preset_menus.h"
 
 #include <algorithm>
@@ -45,6 +46,17 @@ void contents(const Style& s, Track& track, const SongBlock& block, ImVec2 a, Im
         for (float x = a.x; x < b.x - 0.5f; x += turn)
             for (int i = 0; i < seq.length() && x + step * static_cast<float>(i) < b.x - 1.f && budget > 0; ++i, --budget)
                 if (seq.step(i).on) dl->AddRectFilled(ImVec2(x + step * static_cast<float>(i), b.y - 2 * line), ImVec2(std::min(b.x, x + step * (static_cast<float>(i) + 0.7f)), b.y - line), ink);
+        return;
+    }
+    if (track.mic().on()) {
+        const TakePtr take = track.mic().takes().get(block.source);
+        if (!take) return;
+        // A take has the length that it had at its own tempo.
+        const double bars = static_cast<double>(take->frames()) / static_cast<double>(take->rate()) * static_cast<double>(take->bpm()) / 240.0;
+        for (int from = 0; from < block.length; from += every) {
+            const float x = a.x + bar * static_cast<float>(from), to = std::min(b.x, x + bar * static_cast<float>(every));
+            waveform(*take, ImVec2(x, a.y), ImVec2(to, b.y), 0.0, static_cast<double>((to - x) / bar) / bars, ink);
+        }
         return;
     }
     const std::vector<LoopNote> notes = track.looper().notes(block.source);
@@ -100,7 +112,8 @@ void blockMenu(PanelState& state, Song& song, Track& track, int lane, const Song
     };
     ImGui::TextDisabled("Plays");
     for (int k = 0; k <= kSongSequencer; ++k) {
-        const bool empty = k < kLoopSlots && track.looper().size(k) == 0;
+        if (k == kSongSequencer && track.mic().on()) continue;
+        const bool empty = k < kLoopSlots && !track.loopFilled(k);
         if (k < kLoopSlots && empty && k != block.source && k != track.looper().slot()) continue;
         const std::string name = k == kSongSequencer ? "The sequencer" : std::string("Loop ") + loopName(k) + (empty ? " (empty)" : "");
         if (ImGui::MenuItem(name.c_str(), nullptr, k == block.source)) put({block.start, block.length, k});
@@ -199,7 +212,7 @@ void emptyLane(const Style& s, PanelState& state, AudioEngine& engine, const Tim
     const float mouse = ImGui::IsItemActive() || clicked ? ImGui::GetIO().MouseClickedPos[0].x : ImGui::GetMousePos().x;
     const int bar = t.barAt(mouse), room = freeBars(blocks, bar);
     // A loop that has nothing in it is a poor thing to place when the sequencer has a pattern.
-    const bool pattern = track.looper().size() == 0 && track.seq().usedSteps() > 0;
+    const bool pattern = !track.mic().on() && track.looper().size() == 0 && track.seq().usedSteps() > 0;
     const int source = pattern ? kSongSequencer : track.looper().slot();
     const SongBlock added{bar, std::min(room, naturalBars(track, source)), source};
     if (hot && room > 0) {
@@ -391,20 +404,25 @@ void followSongRecording(PanelState& state, AudioEngine& engine) {
     const double beat = engine.clock().position();
     for (int v = 0; v < kMaxTracks; ++v) {
         const Looper& loop = tracks.track(v).looper();
-        const std::pair<int, int> now{loop.slot(), loop.size()};
+        const MicPart& mic = tracks.track(v).mic();
+        const std::pair<int, int> now{loop.slot(), mic.on() ? mic.recordings() : loop.size()};
         std::pair<int, int>& before = state.loopSizes[static_cast<std::size_t>(v)];
         const bool grew = now.first == before.first && now.second > before.second;
         before = now;
-        if (!grew || beat < 0.0 || !engine.song().on() || !loop.recording() || !loop.filling()) continue;
+        if (!grew || beat < 0.0 || !engine.song().on() || !loop.recording() || !(loop.filling() || mic.on())) continue;
         // Aligned like the loop itself, which counts its rounds from bar 1.
         const int length = kLoopBars[loop.barsChoice(loop.slot())], start = static_cast<int>(beat / 4.0) / length * length;
         if (const auto next = withBlock(engine.song().lane(v).blocks(), {start, length, loop.slot()})) engine.song().lane(v).set(*next);
     }
 }
 
-void loopMenu(const Style& s, Looper& loop, float width) {
+void loopMenu(const Style& s, Track& track, float width) {
+    Looper& loop = track.looper();
+    const bool mic = track.mic().on();
     const auto describe = [&](int k) {
-        const int notes = loop.size(k);
+        if (const TakePtr take = mic ? track.mic().takes().get(k) : nullptr)
+            return std::string(loopName(k)) + "   " + kLoopBarNames[loop.barsChoice(k)] + ", " + takeTime(*take);
+        const int notes = mic ? 0 : loop.size(k);
         return std::string(loopName(k)) + (notes == 0 ? "   empty" : "   " + std::string(kLoopBarNames[loop.barsChoice(k)]) + ", " + std::to_string(notes) + (notes == 1 ? " note" : " notes"));
     };
     ImGui::SetNextItemWidth(width);
@@ -414,16 +432,18 @@ void loopMenu(const Style& s, Looper& loop, float width) {
         for (int k = 0; k < kLoopSlots; ++k)
             if (ImGui::Selectable(describe(k).c_str(), k == loop.slot())) loop.select(k);
         int spare = 0;
-        while (spare < kLoopSlots && (loop.size(spare) > 0 || spare == loop.slot())) ++spare;
+        while (spare < kLoopSlots && (track.loopFilled(spare) || spare == loop.slot())) ++spare;
         ImGui::Separator();
-        ImGui::BeginDisabled(spare == kLoopSlots || loop.size() == 0);
+        ImGui::BeginDisabled(spare == kLoopSlots || !track.loopFilled(loop.slot()));
         const std::string copy = "Copy it to " + std::string(spare < kLoopSlots ? loopName(spare) : "…") + ", to make a variation";
         if (ImGui::Selectable(copy.c_str())) {
             loop.setLength(spare, loop.barsChoice(loop.slot()), loop.quantizeChoice(loop.slot()));
-            loop.setNotes(spare, loop.notes());
+            if (mic) track.mic().takes().set(spare, track.mic().takes().get(loop.slot()));
+            else loop.setNotes(spare, loop.notes());
             loop.select(spare);
         }
         ImGui::EndDisabled();
+        if (mic && track.mic().takes().hasBefore(loop.slot()) && ImGui::Selectable("Bring back the take before this one")) track.mic().takes().bringBack(loop.slot());
         ImGui::EndCombo();
     }
     if (!open) hint("Which loop this is. Each track has eight, A to H, for example one for the verse and one for the chorus. Put them together on the Song timeline.");

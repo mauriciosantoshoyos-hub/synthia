@@ -17,8 +17,13 @@ public:
     bool on() const { return on_; }
 
     /// @brief Add the clicks to a stereo buffer. Audio thread only.
-    void process(float* interleaved, int frames, const Context& ctx) {
-        if (!on_ || !ctx.playing || ctx.beatsPerSample <= 0.0) {
+    void process(float* interleaved, int frames, const Context& ctx) { run(interleaved, frames, ctx, on_); }
+    /// @brief The same, even when the click is off: for counting in.
+    void count(float* interleaved, int frames, const Context& ctx) { run(interleaved, frames, ctx, true); }
+
+private:
+    void run(float* interleaved, int frames, const Context& ctx, bool on) {
+        if (!on || !ctx.playing || ctx.beatsPerSample <= 0.0) {
             left_ = 0;
             last_ = kNone;
             return;
@@ -44,7 +49,6 @@ public:
         }
     }
 
-private:
     static constexpr int64_t kNone = INT64_MIN;
     Shared<bool> on_{false};
     int64_t last_ = kNone;

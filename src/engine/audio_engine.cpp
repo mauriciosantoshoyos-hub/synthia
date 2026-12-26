@@ -3,6 +3,7 @@
 
 #include "core/denormals.h"
 #include "core/dsp.h"
+#include "tape/recorder.h"
 
 #include <algorithm>
 #include <chrono>
@@ -32,6 +33,7 @@ void AudioEngine::prepare(float sampleRate, int blockSize) {
     ctx_.blockSize = blockSize_;
     tracks_.prepare(sampleRate, kMaxBlock);
     if (Recorder* r = recorder_) r->prepare(sampleRate);
+    mic_.prepare(blockSize_);
     reset();
 }
 
@@ -44,6 +46,9 @@ void AudioEngine::reset() {
     peak_ = 0.f;
     load_ = 0.f;
     panic_ = false;
+    countFor_ = -1;
+    countShown_ = 0;
+    countLeft_ = 0;
 }
 
 /// Gather this block's messages from the host, the panel and the MIDI devices into events_, in time order.
@@ -78,22 +83,61 @@ void AudioEngine::process(float* out, int frames, const MidiEvent* events, int e
     if (!out || frames <= 0) return;
     const auto began = std::chrono::steady_clock::now();
     const ScopedNoDenormals noDenormals;
-    if (panic_.exchange(false)) tracks_.silenceAll();
+    if (panic_.exchange(false)) {
+        tracks_.silenceAll();
+        countFor_ = -1;
+        countLeft_ = 0;
+    }
 
     const int n = collect(events, eventCount, frames, blockTime);
     int first = 0;
     for (int start = 0, size = 0; start < frames; start += size) {
-        size = untilSongEnds(std::min(kMaxBlock, frames - start));
+        size = std::min(kMaxBlock, frames - start);
+        const int counted = followCountIn(size);
+        size = counted > 0 ? counted : untilSongEnds(size);
         int last = first;
         for (; last < n && events_[static_cast<std::size_t>(last)].sampleOffset < start + size; ++last)
             events_[static_cast<std::size_t>(last)].sampleOffset -= start;
         processChunk(out + start * 2, size, events_.data() + first, last - first);
         first = last;
+        if (counted > 0 && (countLeft_ -= counted) == 0) clock_.setPlaying(true);
     }
 
     const std::chrono::duration<float> took = std::chrono::steady_clock::now() - began;
     const float share = took.count() * ctx_.sampleRate / static_cast<float>(frames);
     load_ = load_ + (share > load_ ? 0.3f : 0.02f) * (share - load_);
+}
+
+void AudioEngine::recordMic(int number, bool on) {
+    Track& track = tracks_.track(number);
+    if (!on) {
+        tracks_.setRecording(number, false);
+        return;
+    }
+    // One recording at a time: there is one microphone, and everybody else has to be heard.
+    for (int v = 0; v < kMaxTracks; ++v)
+        if (tracks_.track(v).mic().on()) tracks_.track(v).looper().setParam(Looper::PRecord, 0.f);
+    const auto now = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
+    const int slot = track.looper().slot();
+    track.mic().begin(slot, track.looper().beats(), sampleRate_, clock_.bpm(),
+                      recordingName(now, "take") + "-" + std::to_string(number + 1) + loopName(slot) + std::to_string(++takesMade_));
+    tracks_.setRecording(number, true);
+    if (!clock_.playing()) countFor_ = number;
+}
+
+/// Count a bar before a recording begins, and then start the transport. Returns how many of the next `frames`
+/// samples belong to that, or 0. countBeat_ says where in the bar they are.
+int AudioEngine::followCountIn(int frames) {
+    const double perBeat = 60.0 * static_cast<double>(ctx_.sampleRate) / static_cast<double>(clock_.bpm());
+    if (const int asked = countFor_.exchange(-1); asked >= 0) {
+        countLeft_ = std::llround(4.0 * perBeat);
+        countTrack_ = asked;
+    }
+    // Play starts at once, and a second press on Rec calls it off.
+    if (clock_.playing() || !tracks_.track(countTrack_).looper().recording()) countLeft_ = 0;
+    countShown_ = static_cast<int>(std::ceil(static_cast<double>(countLeft_) / perBeat - 1.0e-9));
+    countBeat_ = countLeft_ > 0 ? 4.0 - static_cast<double>(countLeft_) / perBeat : -1.0;
+    return static_cast<int>(std::min<int64_t>(frames, countLeft_));
 }
 
 void AudioEngine::recordSong(bool on) {
@@ -150,11 +194,23 @@ void AudioEngine::processChunk(float* out, int frames, const MidiEvent* events, 
     ctx_.song = song_.on();
     ctx_.beatStart = span.start;
     ctx_.beatsPerSample = span.perSample;
+    const bool listens = tracks_.wantsMic() || meter_.running();
+    if (listens) mic_.pull(micBlock_.data(), frames);
+    ctx_.mic = listens ? micBlock_.data() : nullptr;
+    ctx_.micDelay = micDelay();
     Recorder* const recorder = recorder_.load(std::memory_order_acquire);
     tracks_.process(out, frames, ctx_, events, eventCount, recorder ? recorder->playBlock(frames) : nullptr);
     if (recorder) recorder->recordBlock(out, frames, ctx_.bpm, tracks_);  // without the click
     followSongRecording(out, frames);
-    metronome_.process(out, frames, ctx_);
+    if (countBeat_ >= 0.0) {
+        Context bar = ctx_;
+        bar.playing = true;
+        bar.beatStart = countBeat_;
+        metronome_.count(out, frames, bar);
+    } else {
+        metronome_.process(out, frames, ctx_);
+    }
+    if (listens) meter_.process(out, micBlock_.data(), frames, ctx_.sampleRate);
 
     float peak = peak_;
     for (int i = 0; i < frames * 2; ++i) peak = std::max(peak, std::fabs(out[i]));

@@ -152,7 +152,7 @@ TEST_CASE("a preset never inherits from the one before it") {
 
 TEST_CASE("every factory preset and setup loads, makes sound, behaves and can be found") {
     PresetStore store(SYNTH_PRESET_DIR, "/nonexistent");
-    CHECK(store.sounds().size() == 170);
+    CHECK(store.sounds().size() == 182);
     CHECK(store.setups().size() == 22);
     std::set<int> used;
     const auto listen = [](AudioEngine& e) {
@@ -222,7 +222,8 @@ TEST_CASE("factory presets and setups are equally loud") {
     int k = 0;
     const auto skip = [&] { return kSlowBuild && ++k % 8; };
     for (const PresetEntry& p : store.sounds()) {
-        if (p.name == "Init" || skip()) continue;  // the plain starting point, with every setting at its default
+        // Those for the microphone were matched with a voice. See tests/test_mic.cpp.
+        if (p.name == "Init" || p.category == kMicCategory || skip()) continue;  // the plain starting point, with every setting at its default
         CAPTURE(p.name);
         auto e = makeEngine();
         store.clear(*e);

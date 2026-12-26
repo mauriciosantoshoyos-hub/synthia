@@ -75,7 +75,7 @@ struct Studio {
 BounceReport runToEnd(const ExportPlan& plan) {
     std::atomic<float> progress{0.f};
     const std::atomic<bool> cancel{false};
-    const BounceReport r = bounce(plan.setup, plan.sampleRate, plan.passes, plan.files, progress, cancel);
+    const BounceReport r = bounce(plan.setup, plan.takes, plan.sampleRate, plan.passes, plan.files, progress, cancel);
     if (r.result == BounceResult::Ok) CHECK(progress == 1.f);
     return r;
 }

@@ -4,12 +4,16 @@
 #include "engine/metronome.h"
 #include "engine/midi_event.h"
 #include "engine/ring_buffer.h"
+#include "mic/latency_meter.h"
+#include "mic/mic_input.h"
 #include "notes/clock.h"
 #include "notes/song.h"
 #include "tape/recorder.h"
 #include "track/track_manager.h"
 
 #include <array>
+#include <cmath>
+#include <span>
 
 namespace synth {
 
@@ -45,8 +49,12 @@ public:
     ///
     /// Starting also selects the track, so that what is played next goes to the track that listens. If it fills
     /// the loop, that also turns the loop on and starts the transport.
+    ///
+    /// A mic track records one round of its loop and then stops by itself. If the transport stands still, a bar is
+    /// counted in first, because nobody can press a button and sing at the same moment.
     void record(int track, bool on) {
         if (on) tracks_.setSelected(track);
+        if (tracks_.track(track).mic().on()) return recordMic(track, on);
         tracks_.setRecording(track, on);
         if (on && tracks_.track(track).looper().filling()) clock_.setPlaying(true);
     }
@@ -88,6 +96,25 @@ public:
     void recordSong(bool on);
     bool recordingSong() const { return recordingSong_; }
 
+    // The microphone.
+    /// @brief Bring sound from the microphone. Its device's thread only.
+    void pushMic(std::span<const float> mono) { mic_.push(mono); }
+    /// @brief Return the loudest sample from the microphone since the last call.
+    float takeMicPeak() { return mic_.takePeak(); }
+    /// @brief Say how much later a singer is recorded than they heard the music, or a negative number for a guess
+    /// from the sizes of the buffers.
+    void setMicDelay(float ms) { micDelayMs_ = ms; }
+    /// The delay that recordings make up for, in samples.
+    int micDelay() const {
+        const float ms = micDelayMs_;
+        // Two blocks are on their way to the speakers at any time.
+        const float frames = ms >= 0.f ? 0.001f * ms * sampleRate_ : 2.f * static_cast<float>(blockSize_.get()) + mic_.waiting();
+        return static_cast<int>(std::lround(frames));
+    }
+    LatencyMeter& latencyMeter() { return meter_; }
+    /// Beats left until a counted-in recording begins, or 0.
+    int countIn() const { return countShown_; }
+
     TrackManager& tracks() { return tracks_; }
     Song& song() { return song_; }
     Clock& clock() { return clock_; }
@@ -107,6 +134,8 @@ public:
     int lastNote() const { return lastNote_; }
 
 private:
+    void recordMic(int track, bool on);
+    int followCountIn(int frames);
     int untilSongEnds(int frames);
     void followSongRecording(const float* out, int frames);
     void processChunk(float* out, int frames, const MidiEvent* events, int eventCount);
@@ -131,6 +160,17 @@ private:
     Shared<int> lastNote_{-1};
     Shared<bool> panic_{false};
     std::atomic<Recorder*> recorder_{nullptr};
+
+    MicInput mic_{};
+    LatencyMeter meter_{};
+    Shared<float> micDelayMs_{-1.f};
+    std::array<float, kMaxBlock> micBlock_{};
+    Shared<int> countFor_{-1};    // the track that a count-in was asked for
+    Shared<int> countShown_{0};
+    int64_t countLeft_ = 0;       // samples
+    int countTrack_ = 0;
+    double countBeat_ = -1.0;     // where in the count-in the next block begins, or -1
+    std::atomic<int> takesMade_{0};
 };
 
 }  // namespace synth

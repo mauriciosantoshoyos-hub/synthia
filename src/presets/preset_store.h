@@ -2,6 +2,7 @@
 #pragma once
 
 #include "engine/audio_engine.h"
+#include "mic/take_file.h"
 
 #include <array>
 #include <filesystem>
@@ -13,9 +14,11 @@ namespace synth {
 
 /// The kinds of sound that presets are sorted into, in the order the panel lists them. The last one takes
 /// presets that don't name a kind.
-inline constexpr std::array<const char*, 9> kPresetCategories{"Bass",      "Leads", "Keys",    "Plucks", "Pads",
-                                                              "Sequences", "Drums", "Effects", "Other"};
+inline constexpr std::array<const char*, 10> kPresetCategories{"Bass",      "Leads", "Keys",    "Plucks", "Pads",
+                                                               "Sequences", "Drums", "Effects", "Mic",    "Other"};
 constexpr int kOtherCategory = static_cast<int>(kPresetCategories.size()) - 1;
+/// Presets for mic tracks. They have no use for an oscillator, and other tracks have none for these.
+constexpr int kMicCategory = kOtherCategory - 1;
 
 using TrackNames = std::array<std::string, kMaxTracks>;
 
@@ -38,14 +41,20 @@ void applyDefaults(AudioEngine& eng);
 std::string dumpSetup(AudioEngine& eng, const std::string& name = {}, const TrackNames& tracks = {});
 
 /// @brief Load a setup. Anything it leaves out gets its default.
+/// @param takes The takes that it names, from collectTakes() or loadTakes(). Loops whose take isn't there are empty.
 /// @return False, with the engine untouched, when `jsonText` isn't a setup.
-bool applySetup(AudioEngine& eng, const std::string& jsonText);
+bool applySetup(AudioEngine& eng, const std::string& jsonText, const Takes& takes = {});
+
+/// @brief Return all takes that the tracks have now.
+Takes collectTakes(AudioEngine& eng);
+/// @brief List the takes that a setup, or a track from dumpWholeTrack(), names.
+std::vector<TakeNote> takesIn(const std::string& jsonText);
 
 /// @brief Return everything about one track as JSON: its sound, how many notes it plays, its pattern, all its
 /// loops, its place in the mix and its lane in the song.
 std::string dumpWholeTrack(AudioEngine& eng, int track, const std::string& presetName);
 /// @brief Load that into a track. Returns false, with the engine untouched, when `jsonText` isn't such a track.
-bool applyWholeTrack(AudioEngine& eng, int track, const std::string& jsonText);
+bool applyWholeTrack(AudioEngine& eng, int track, const std::string& jsonText, const Takes& takes = {});
 
 enum class PresetKind { Sound, Setup };
 enum class PresetResult { Ok, BadName, NotFound, AlreadyExists, FactoryPreset, Unreadable, WriteFailed };
@@ -93,13 +102,17 @@ public:
     /// and any pattern when the preset has none. Otherwise the preset brings its own.
     /// @param fresh Replace that too.
     PresetResult load(AudioEngine& eng, int track, const std::string& name, bool fresh = false);
+    /// @brief Report whether a preset is made for the kind of track that `track` is. The user's own always are.
+    static bool suits(const PresetEntry& preset, Track& track) {
+        return preset.own || preset.name == "Init" || (preset.category == kMicCategory) == track.mic().on();
+    }
     /// Whether the last load() left the track's pattern and arpeggiator alone.
     bool keptNotes(int track) const { return slot(track).kept; }
     /// Whether the preset has a pattern of its own that wasn't loaded then.
     bool hasOtherNotes(int track) const { return slot(track).otherNotes; }
     /// @brief Load the pattern and arpeggiator of the track's preset after all. The sound stays as it is.
     PresetResult loadNotes(AudioEngine& eng, int track);
-    /// @brief Load the preset `offset` places further on in sounds(), wrapping around.
+    /// @brief Load the preset `offset` places further on in sounds(), wrapping around, among those for this kind of track.
     PresetResult step(AudioEngine& eng, int track, int offset);
     /// @brief Save a track's sound to the user's folder.
     /// @param replace  False refuses to overwrite one of the user's presets.
@@ -126,10 +139,15 @@ public:
     void removeTrack(AudioEngine& eng, int track);
     /// @brief Replace all tracks with those of a setup that isn't in the list, such as a project's.
     /// They can always be brought back with restoreTracks().
-    PresetResult loadSetupText(AudioEngine& eng, const std::string& text);
+    PresetResult loadSetupText(AudioEngine& eng, const std::string& text, const Takes& takes = {});
     /// @brief Add a track that dumpWholeTrack() returned, behind the others, and select it.
     /// @return False when it isn't one, or all eight tracks are in use.
-    bool importTrack(AudioEngine& eng, const std::string& text);
+    bool importTrack(AudioEngine& eng, const std::string& text, const Takes& takes = {});
+    /// @brief Add a track behind the others and select it.
+    ///
+    /// A track that was removed comes back with everything it had, if it is of the wanted kind.
+    /// @param mic Whether it is to take its sound from the microphone.
+    void addTrack(AudioEngine& eng, bool mic);
     /// The presets that the tracks play.
     TrackNames names() const;
     /// Goes up whenever other tracks can be brought back than before. For an undo that must fit what it undoes.
@@ -172,6 +190,7 @@ private:
         std::string setup;
         std::string text;
         Slots slots{};
+        Takes takes{};
     };
     const Slot& slot(int track) const { return slots_[static_cast<std::size_t>(track)]; }
     Slot& slot(int track) { return slots_[static_cast<std::size_t>(track)]; }

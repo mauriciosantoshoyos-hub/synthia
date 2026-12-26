@@ -59,11 +59,12 @@ std::vector<uint8_t> wavBytes(std::span<const float> samples, int bits, uint32_t
     return out;
 }
 
-std::optional<WavWriter> WavWriter::create(const std::filesystem::path& path, int sampleRate, int bits) {
+std::optional<WavWriter> WavWriter::create(const std::filesystem::path& path, int sampleRate, int bits, int channels) {
     WavWriter w;
     w.file_.reset(std::fopen(path.c_str(), "wbx"));  // x: never write over another recording
     w.rate_ = sampleRate;
     w.bits_ = bits;
+    w.channels_ = channels;
     if (!w.file_ || !w.update()) return std::nullopt;
     return w;
 }
@@ -75,13 +76,13 @@ bool WavWriter::write(std::span<const float> stereo) {
         return false;
     }
     const std::size_t written = std::fwrite(bytes.data(), 1, bytes.size(), file_.get());
-    const std::size_t frame = static_cast<std::size_t>(bits_ / 4);
+    const std::size_t frame = static_cast<std::size_t>(channels_ * bits_ / 8);
     bytes_ += written / frame * frame;
     return written == bytes.size();
 }
 
 bool WavWriter::update() {
-    const WavHeader h = wavHeader(static_cast<uint32_t>(bytes_), 2, static_cast<uint32_t>(rate_), static_cast<uint32_t>(bits_));
+    const WavHeader h = wavHeader(static_cast<uint32_t>(bytes_), static_cast<uint32_t>(channels_), static_cast<uint32_t>(rate_), static_cast<uint32_t>(bits_));
     std::FILE* f = file_.get();
     const bool ok = std::fseek(f, 0, SEEK_SET) == 0 && std::fwrite(h.data(), 1, h.size(), f) == h.size();
     return std::fseek(f, static_cast<long>(h.size() + bytes_), SEEK_SET) == 0 && std::fflush(f) == 0 && ok;

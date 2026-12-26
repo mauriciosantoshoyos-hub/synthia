@@ -7,6 +7,7 @@
 #include "fx/delay.h"
 #include "fx/distortion.h"
 #include "fx/modulation.h"
+#include "mic/mic_part.h"
 #include "modules/lfo.h"
 #include "notes/arpeggiator.h"
 #include "notes/held_notes.h"
@@ -98,6 +99,16 @@ public:
     TrackOutput& output() { return output_; }
     /// What was recorded on this track. It belongs to the setup, not to the preset.
     Looper& looper() { return looper_; }
+    /// The microphone, for tracks whose sound comes from there and not from the oscillator.
+    MicPart& mic() { return mic_; }
+    const MicPart& mic() const { return mic_; }
+    /// @brief Return whether a loop has anything in it: notes, or a take on a mic track.
+    bool loopFilled(int slot) const { return mic_.on() ? mic_.takes().get(slot) != nullptr : looper_.size(slot) > 0; }
+    /// @brief Erase a loop. A take can be brought back.
+    void clearLoop(int slot) {
+        if (mic_.on()) mic_.takes().set(slot, nullptr);
+        else looper_.clear(slot);
+    }
     NoteSettings& notes() { return notes_; }
     /// The effects in the order the sound passes through them.
     std::array<Effect*, kFxCount> effects() {
@@ -227,6 +238,10 @@ private:
     void noteStart(int note, int velocity);
     void noteEnds();
     void render(float* left, float* right, int frames, const Context& ctx);
+    void processMic(float* left, float* right, int frames, const Context& ctx, const MidiEvent* events, int eventCount);
+    void renderNotes(int frames, const Context& ctx);
+    void finishSound(float* left, float* right, int frames, const Context& ctx);
+    void finishBlock(float* left, float* right, int frames);
     void renderModulation(int frames, const Context& ctx);
 
     std::array<NoteCopy, kMaxNotes> copies_;
@@ -248,6 +263,8 @@ private:
     Sequencer seq_;
     TrackOutput output_;
     Looper looper_;
+    MicPart mic_;
+    bool micWasOn_ = false;
     NoteSettings notes_;
 
     float sr_ = 48000.f;

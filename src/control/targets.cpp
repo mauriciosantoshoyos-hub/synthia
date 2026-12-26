@@ -105,6 +105,8 @@ ControlTargets::ControlTargets(AudioEngine& engine) : engine_(engine) {
                                [e] { e->recordSong(!e->recordingSong()); }, [e] { return e->recordingSong() ? Light::On : Light::Off; }};
     targets_["voices.add"] = {Target::Kind::Action, "Add a track", "white", true, {}, {}, {},
                               [e] { return e->tracks().trackCount() < kMaxTracks ? Light::Off : Light::Dark; }};
+    targets_["voices.add.mic"] = {Target::Kind::Action, "Add a mic track", "white", true, {}, {}, {},
+                                  [e] { return e->tracks().trackCount() < kMaxTracks ? Light::Off : Light::Dark; }};
     targets_["voices.remove"] = {Target::Kind::Action, "Remove the selected track", "white", true, {}, {}, {},
                                  [e] { return e->tracks().trackCount() > 1 ? Light::Off : Light::Dark; }};
 }
@@ -148,8 +150,12 @@ void ControlTargets::addTrack(const std::string& prefix, const std::string& labe
               [e](int v, bool on) { e->record(v, on); });
     addSwitch(".loop.on", "Loop", "green", [e](int v) { return e->tracks().track(v).looper().on(); },
               [e](int v, bool on) { e->loop(v, on); });
-    addAction(".loop.clear", "Clear the loop", "red", [e, track] { e->tracks().track(track()).looper().clear(); },
-              [e](int v) { return e->tracks().track(v).looper().size() > 0; });
+    addAction(".loop.clear", "Clear the loop", "red", [e, track] {
+        Track& t = e->tracks().track(track());
+        t.clearLoop(t.looper().slot());
+    }, [e](int v) { return e->tracks().track(v).loopFilled(e->tracks().track(v).looper().slot()); });
+    addSwitch(".mic.hear", "Hear yourself", "green", [e](int v) { return e->tracks().track(v).mic().hears(); },
+              [e](int v, bool on) { e->tracks().track(v).mic().setHears(on); });
     addAction(".loop.next", "Next loop", "white", [e, track] {
         Looper& loop = e->tracks().track(track()).looper();
         loop.select((loop.slot() + 1) % kLoopSlots);

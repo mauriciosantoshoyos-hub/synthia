@@ -6,6 +6,7 @@
 #include "gui/help_panel.h"
 #include "gui/mapping_bar.h"
 #include "gui/song_panel.h"
+#include "gui/mic_panel.h"
 #include "gui/preset_menus.h"
 #include "gui/project_panel.h"
 #include "gui/tape_panel.h"
@@ -256,6 +257,10 @@ void settingsPopup(const Style& s, PanelState& state, AudioEngine& engine, const
     ImGui::SameLine();
     ImGui::TextUnformatted("Spread tracks over several cores");
 
+    heading("Microphone");
+    ui::micSettings(s, state, engine, column, field);
+    if (!state.mic.wanted) ImGui::TextDisabled("It is off until you add a mic track.");
+
     heading("MIDI");
     label("Keyboard");
     if (host.midiProblem.empty()) {
@@ -443,6 +448,8 @@ void drawPanel(PanelState& state, AudioEngine& engine, PresetStore& presets, Con
     ui::followRecorder(state, engine, presets);
     ui::followSongRecording(state, engine);
     ui::followExports(state, engine, presets, controllers);
+    state.mic = host.mic;
+    ui::followMic(state, engine);
     if (ImGui::GetTime() >= state.editedCheck) {
         for (int v = 0; v < engine.tracks().trackCount(); ++v) state.edited[static_cast<std::size_t>(v)] = presets.edited(engine, v);
         state.editedCheck = ImGui::GetTime() + 0.5;
@@ -497,7 +504,7 @@ void drawPanel(PanelState& state, AudioEngine& engine, PresetStore& presets, Con
         : both           ? "The sequencer plays through the arpeggiator"
                          : std::string(track.arp().on() ? "Arpeggiator on" : "Arpeggiator off") +
                                (track.seq().on() ? ", sequencer on" : ", sequencer off");
-    if (sectionHeader(s, "Arpeggiator and sequencer", notesOn, state.prefs.showNotes))
+    if (!track.mic().on() && sectionHeader(s, "Arpeggiator and sequencer", notesOn, state.prefs.showNotes))
         content(true, [&] { ui::drawNotes(s, state, engine, track, number); });
     if (sectionHeader(s, "Sound", "Solid arrows carry sound, dashed arrows move a setting", state.prefs.showSound))
         content(true, [&] { ui::drawSound(s, state, engine, track); });

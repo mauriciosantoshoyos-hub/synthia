@@ -1,0 +1,1 @@
+{"name":"Clean Voice","category":"Mic","voice":[{"filters":{"lp.on":0,"hp.on":1,"hp.cutoff":90,"hp.res":0},"comp":{"comp.on":1,"comp.th":-24,"comp.ratio":3,"comp.atk":0.006,"comp.rel":0.15,"comp.makeup":5},"reverb":{"rv.on":1,"rv.type":0,"rv.mix":0.06,"rv.decay":0.6,"rv.size":0.4},"out":{"out.level":4.4}}]}

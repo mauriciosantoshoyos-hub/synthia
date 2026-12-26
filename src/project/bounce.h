@@ -2,6 +2,7 @@
 #pragma once
 
 #include "engine/audio_engine.h"
+#include "mic/take.h"
 
 #include <array>
 #include <atomic>
@@ -53,11 +54,12 @@ struct BounceReport {
 ///
 /// It uses an engine of its own, so it may run on any thread while the user goes on playing. All files of a run
 /// have the same length and line up. Track files have the sound of the track before the mixer, as with Rec.
-/// Each file gets its name when it is complete.
+/// Each file gets its name when it is complete. A mic track has no notes, so it gets no MIDI file.
 /// @param setup    The music, from dumpSetup().
+/// @param takes    The takes that it names.
 /// @param progress Goes from 0 to 1.
 /// @param cancel   Set it to true to stop soon.
-BounceReport bounce(const std::string& setup, float sampleRate, const std::vector<BouncePass>& passes, const BounceFiles& files,
+BounceReport bounce(const std::string& setup, const Takes& takes, float sampleRate, const std::vector<BouncePass>& passes, const BounceFiles& files,
                     std::atomic<float>& progress, const std::atomic<bool>& cancel);
 
 }  // namespace synth

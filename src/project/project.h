@@ -47,9 +47,12 @@ TrackFile currentTrack(AudioEngine& eng, const PresetStore& presets, int track);
 /// @brief Replace the music with a project. PresetStore::restoreTracks() undoes it, except that presets which
 /// were added stay.
 /// @return False, with nothing changed, if the project's setup can't be used.
-bool openProject(AudioEngine& eng, PresetStore& presets, const Project& p);
+bool openProject(AudioEngine& eng, PresetStore& presets, const Project& p, const Takes& takes = {});
 /// @brief Add an exported track behind the others. Returns false if all eight are in use or it can't be used.
-bool openTrack(AudioEngine& eng, PresetStore& presets, const TrackFile& t);
+bool openTrack(AudioEngine& eng, PresetStore& presets, const TrackFile& t, const Takes& takes = {});
+/// @brief Read the takes that go with a project's folder, or with the file of an exported track.
+/// @param text What names them: Project::setup or TrackFile::track.
+Takes readTakes(const std::filesystem::path& projectOrTrackFile, const std::string& text);
 
 /// @brief Read all settings and maps that a project's folder has besides project.json.
 struct ProjectExtras {
@@ -82,6 +85,7 @@ std::filesystem::path newExportFolder(const std::filesystem::path& parent, int64
 struct ExportPlan {
     std::filesystem::path folder;
     std::string setup;  // from dumpSetup()
+    Takes takes{};      // that it names
     float sampleRate = 48000.f;
     std::vector<BouncePass> passes;  // see bouncePasses()
     BounceFiles files;
@@ -92,14 +96,14 @@ ExportPlan planProject(AudioEngine& eng, const PresetStore& presets, const std::
 /// @brief Plan the files of one track. They are named after the folder.
 ExportPlan planTrack(AudioEngine& eng, const PresetStore& presets, int track, const std::filesystem::path& folder, bool sound, int bits);
 
-/// @brief Write everything of a project that is text, which is all that is needed to open it again.
+/// @brief Write everything of a project that is needed to open it again: the texts, and the takes from the microphone.
 /// @param plan     Says where, from planProject().
 /// @param settings The program's settings, as JSON.
 /// @param maps     Controller maps, as JSON.
 /// @return False when a file can't be written.
 bool writeProject(AudioEngine& eng, const PresetStore& presets, const std::string& name, const ExportPlan& plan, const std::string& settings,
                   const NamedTexts& maps);
-/// @brief Write the JSON file of an exported track.
+/// @brief Write the JSON file of an exported track, and its takes.
 bool writeTrack(AudioEngine& eng, const PresetStore& presets, int track, const ExportPlan& plan);
 
 /// @brief Writes the MIDI and sound files of an export in the background, while the user goes on playing.

@@ -73,7 +73,7 @@ bool shownIn(const PresetEntry& e, int browse) {
 
 /// The list of presets: categories on the left, their presets on the right. It stays open after a click, so
 /// that sounds can be tried one after the other. Returns the picked name, or an empty one.
-std::string presetBrowser(const Style& s, PanelState& state, const PresetStore& presets, int track, float width) {
+std::string presetBrowser(const Style& s, PanelState& state, AudioEngine& engine, const PresetStore& presets, int track, float width) {
     const std::vector<PresetEntry>& all = presets.sounds();
     const PresetEntry& current = all[static_cast<std::size_t>(presets.index(track))];
     std::string picked;
@@ -82,15 +82,16 @@ std::string presetBrowser(const Style& s, PanelState& state, const PresetStore& 
     const float room = ImGui::GetMainViewport()->Size.y * 0.7f;
     ImGui::SetNextWindowSizeConstraints(ImVec2(0, 0), ImVec2(FLT_MAX, FLT_MAX));  // the lists inside set the size
     if (!ImGui::BeginCombo("##preset", presets.current(track).c_str())) {
-        hint("The sound of track " + std::to_string(track + 1) + ". Choosing another one keeps your sequencer pattern and leaves the other tracks alone.");
+        hint("The sound of track " + std::to_string(track + 1) + ". Choosing another one keeps what you recorded and leaves the other tracks alone.");
         return picked;
     }
     int& browse = state.browseCategory;
+    const auto shown = [&](const PresetEntry& e, int which) { return shownIn(e, which) && PresetStore::suits(e, engine.tracks().track(track)); };
     const auto count = [&](int which) {
-        return static_cast<int>(std::count_if(all.begin(), all.end(), [&](const PresetEntry& e) { return shownIn(e, which); }));
+        return static_cast<int>(std::count_if(all.begin(), all.end(), [&](const PresetEntry& e) { return shown(e, which); }));
     };
     const bool opening = ImGui::IsWindowAppearing();
-    if (opening && !shownIn(current, browse)) browse = current.name == "Init" ? kBrowseAll : current.category;
+    if (opening && !shown(current, browse)) browse = current.name == "Init" ? kBrowseAll : current.category;
     if (count(browse) == 0) browse = kBrowseAll;
     const float height = std::min(room, 12.f * (1.5f * s.px + ImGui::GetStyle().ItemSpacing.y));
 
@@ -111,7 +112,7 @@ std::string presetBrowser(const Style& s, PanelState& state, const PresetStore& 
     ImGui::BeginChild("presets", ImVec2(listW, height), ImGuiChildFlags_None);
     int heading = -1;
     for (const PresetEntry& e : all) {
-        if (!shownIn(e, browse)) continue;
+        if (!shown(e, browse)) continue;
         if (browse < 0 && e.name != "Init" && e.category != heading) {
             heading = e.category;
             ImGui::PushFont(s.bold);
@@ -222,7 +223,7 @@ void drawTrackPreset(const Style& s, PanelState& state, AudioEngine& engine, Pre
     hint("Previous preset for this track");
     mappable(s, target + "previous");
     ImGui::SameLine(0, gap);
-    const std::string picked = presetBrowser(s, state, presets, track, menuWidth);
+    const std::string picked = presetBrowser(s, state, engine, presets, track, menuWidth);
     if (!picked.empty()) changePreset(state, engine, presets, track, [&] { return presets.load(engine, track, picked); });
     explain(s, "preset", ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
     ImGui::SameLine(0, gap);

@@ -45,6 +45,9 @@ add_library(synth_core STATIC
   src/control/controllers.cpp
   src/control/mapper.cpp
   src/control/targets.cpp
+  src/mic/mic_input.cpp
+  src/mic/mic_part.cpp
+  src/mic/take_file.cpp
   src/presets/preset_store.cpp
   src/project/bounce.cpp
   src/project/project.cpp
@@ -77,6 +80,7 @@ add_library(synth_panel STATIC
   src/gui/help_text.cpp
   src/gui/mapping_bar.cpp
   src/gui/preset_menus.cpp
+  src/gui/mic_panel.cpp
   src/gui/prefs.cpp
   src/gui/project_panel.cpp
   src/gui/song_panel.cpp
@@ -115,6 +119,7 @@ add_executable(synth_tests
   tests/test_song.cpp
   tests/test_tape.cpp
   tests/test_main.cpp
+  tests/test_mic.cpp
   tests/test_modules.cpp
   tests/test_notes.cpp
   tests/test_panel.cpp
@@ -138,6 +143,7 @@ find_package(OpenGL QUIET)
 find_package(X11 QUIET)
 if(SDL2_FOUND AND OpenGL_FOUND)
   add_executable(synth
+    src/standalone/audio_input.cpp
     src/standalone/audio_output.cpp
     src/standalone/display_scale.cpp
     src/standalone/main.cpp

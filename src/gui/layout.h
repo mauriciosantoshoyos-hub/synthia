@@ -65,6 +65,9 @@ struct SoundLayout {
     }
 };
 SoundLayout soundLayout(float width, float px);
+/// @brief The same for a mic track: a microphone and a take in place of what makes notes. `noise` is the
+/// microphone's card and `oscillator` the take's. The mixer, LFO 1 and the envelope have no place in it.
+SoundLayout micLayout(float width, float px);
 
 /// @brief Where the arpeggiator and sequencer go, and how many steps fit side by side.
 struct NotesLayout {

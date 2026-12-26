@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "gui/mic_panel.h"
 #include "gui/cards.h"
 
 #include "core/param_text.h"
@@ -750,7 +751,64 @@ void drawNotes(const Style& s, PanelState& state, AudioEngine& engine, Track& v,
     ImGui::Dummy(ImVec2(1, l.height));
 }
 
+namespace {
+
+void micArrows(const Style& s, ImVec2 o, const SoundLayout& l) {
+    const auto at = [&](float x, float y) { return ImVec2(o.x + x, o.y + y); };
+    const auto line = [&](ImVec2 a, ImVec2 b, bool dashed) {
+        const std::array<ImVec2, 2> path{a, b};
+        arrow(s, path, dashed);
+    };
+    const float y = l.amp.y + l.amp.h * 0.5f, takeX = l.noise.w * 0.5f;
+    line(at(l.noise.right(), y), at(l.filterFrame.x, y), false);
+    line(at(l.filterFrame.right(), y), at(l.amp.x, y), false);
+    line(at(l.amp.right(), y), at(l.chain.x, y), false);
+    line(at(l.chain.x + l.chain.w * 0.5f, l.chain.bottom()), at(l.chain.x + l.chain.w * 0.5f, l.output.y), false);
+    line(at(takeX, l.oscillator.y), at(takeX, l.noise.bottom()), false);
+    line(at(l.filterFrame.x + l.filterFrame.w * 0.5f, l.lfo2.y), at(l.filterFrame.x + l.filterFrame.w * 0.5f, l.filterFrame.bottom()), true);
+    line(at(l.amp.x + l.amp.w * 0.5f, l.lfo2.y), at(l.amp.x + l.amp.w * 0.5f, l.amp.bottom()), true);
+}
+
+/// The signal flow of a mic track, from the microphone to the track's output.
+void drawMicSound(const Style& s, PanelState& state, AudioEngine& engine, Track& v) {
+    const SoundLayout l = micLayout(ImGui::GetContentRegionAvail().x, s.px);
+    const ImVec2 o = ImGui::GetCursorScreenPos();
+    if (l.diagram) micArrows(s, o, l);
+    beginCard(s, "microphone", o, l.noise, CardKind::Source, "Microphone");
+    explainWindow(s, "mic");
+    const float hearW = 6.f * s.px;
+    titleRight(hearW);
+    hearButton(s, v.mic(), "voice" + std::to_string(engine.tracks().selectedIndex() + 1) + ".mic.hear", ImVec2(hearW, 0));
+    const float column = 6.5f * s.px;
+    micSettings(s, state, engine, column, std::max(6.f * s.px, std::min(17.f * s.px, ImGui::GetContentRegionAvail().x - column)));
+    if (ImGui::GetContentRegionAvail().y > 7.f * s.px) {
+        ImGui::Spacing();
+        ImGui::PushStyleColor(ImGuiCol_Text, s.theme.muted);
+        ImGui::TextWrapped("To record, choose the number of bars on the track above, press Rec and sing. It stops by itself after one round.\n\n"
+                           "Wear headphones, or the microphone hears the music too.");
+        ImGui::PopStyleColor();
+    }
+    endCard();
+    beginCard(s, "take", o, l.oscillator, CardKind::Source, ("Take " + std::string(loopName(v.looper().slot()))).c_str(), v.loopFilled(v.looper().slot()));
+    explainWindow(s, "mic.take");
+    takePicture(s, engine, v, ImGui::GetContentRegionAvail());
+    endCard();
+    filterGroup(s, o, l, v.filters(), 1);
+    beginCard(s, "amp", o, l.amp, CardKind::Level, "Amp");
+    explainWindow(s, "amp");
+    knobs(s, v.amp(), {Amp::PGain});
+    endCard();
+    chainCard(s, state, o, l.chain, v);
+    outputCard(s, state, o, l.output, engine.sampleRate(), v.peak(), v.output());
+    lfoCard(s, "lfo2", o, l.lfo2, v.lfo2(), "LFO 2: cutoff, volume", true);
+    ImGui::SetCursorScreenPos(o);
+    ImGui::Dummy(ImVec2(1, l.height));
+}
+
+}  // namespace
+
 void drawSound(const Style& s, PanelState& state, AudioEngine& engine, Track& v) {
+    if (v.mic().on()) return drawMicSound(s, state, engine, v);
     const SoundLayout l = soundLayout(ImGui::GetContentRegionAvail().x, s.px);
     const ImVec2 o = ImGui::GetCursorScreenPos();
     if (l.diagram) drawArrows(s, o, l);

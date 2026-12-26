@@ -192,7 +192,8 @@ void drawMappingBar(const Style& s, PanelState& state, AudioEngine& engine, Cont
 void followControllers(PanelState& state, AudioEngine& engine, PresetStore& presets, Controllers& controllers) {
     for (const std::string& pressed : controllers.mapper().takePresses()) {
         const std::string id = ControlTargets::forTrack(pressed, engine.tracks().selectedIndex());
-        if (id == "voices.add") addTrack(engine);
+        if (id == "voices.add") addTrack(state, engine, presets, false);
+        else if (id == "voices.add.mic") addTrack(state, engine, presets, true);
         else if (id == "voices.remove") removeTrack(state, engine, presets, engine.tracks().selectedIndex());
         else if (id.size() > 7 && id.compare(6, 8, ".preset.") == 0)
             stepPreset(state, engine, presets, id[5] - '1', id.ends_with("next") ? 1 : -1);

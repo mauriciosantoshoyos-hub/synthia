@@ -1,0 +1,1 @@
+{"name":"Big Hall","category":"Mic","voice":[{"filters":{"lp.on":0,"hp.on":1,"hp.cutoff":110,"hp.res":0},"comp":{"comp.on":1,"comp.th":-24,"comp.ratio":3,"comp.atk":0.01,"comp.rel":0.2,"comp.makeup":4},"reverb":{"rv.on":1,"rv.type":1,"rv.mix":0.38,"rv.decay":4.5,"rv.size":0.9,"rv.pre":0.04,"rv.damp":0.35},"out":{"out.level":7.7}}]}

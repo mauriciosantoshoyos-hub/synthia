@@ -1,0 +1,1 @@
+{"name":"Megaphone","category":"Mic","voice":[{"filters":{"lp.on":0,"bp.on":1,"bp.cutoff":1700,"bp.res":0.35},"comp":{"comp.on":1,"comp.th":-28,"comp.ratio":8,"comp.atk":0.002,"comp.rel":0.08,"comp.makeup":9},"dist":{"dist.on":1,"dist.mode":1,"dist.drive":0.6,"dist.tone":4500},"delay":{"dl.on":1,"dl.time":0.07,"dl.fb":0.2,"dl.mix":0.15,"dl.tone":2500},"out":{"out.level":5.5}}]}

@@ -144,6 +144,35 @@ SoundLayout soundLayout(float width, float px) {
     return width / px >= kDiagramW ? diagram(width, px) : wrapped(width, px);
 }
 
+SoundLayout micLayout(float width, float px) {
+    SoundLayout s = soundLayout(width, px);
+    const Box none{};
+    const float cardGap = em::kCardGap * px;
+    if (s.diagram) {
+        s.noise = {0, 0, s.mixer.right(), s.filterFrame.h};
+        s.oscillator = {0, s.lfo2.y, s.mixer.right(), s.lfo2.h};
+        s.lfo2 = {s.filterFrame.x, s.lfo2.y, s.amp.right() - s.filterFrame.x, s.lfo2.h};
+    } else {
+        const std::array<Cell, 3> top{Cell{std::min(30.f, width / px), 15.f}, Cell{kSourceW, 8.f}, Cell{kLevelW, kLevelH}};
+        const std::vector<Box> first = flowCards(top, width, px);
+        const float down = bottomOf(first) + cardGap - s.filterFrame.y;
+        s.noise = first[0];
+        s.oscillator = first[1];
+        s.amp = first[2];
+        s.filterFrame.y += down;
+        for (Box& f : s.filters) f.y += down;
+        const std::array<Cell, 3> rest{Cell{kLfo2W, kModulatorH}, Cell{kChainW, kChainH}, Cell{kChainW, kModulatorH}};
+        std::vector<Box> last = flowCards(rest, width, px);
+        for (Box& b : last) b.y += s.filterFrame.bottom() + cardGap;
+        s.lfo2 = last[0];
+        s.chain = last[1];
+        s.output = last[2];
+        s.height = bottomOf(last);
+    }
+    s.mixer = s.lfo1 = s.envelope = none;
+    return s;
+}
+
 NotesLayout notesLayout(float width, float px, int steps, int rows) {
     constexpr float arpW = 28.f, seqW = 42.f;
     const float gap = em::kCardGap * px;

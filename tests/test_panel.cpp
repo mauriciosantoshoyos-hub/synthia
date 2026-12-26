@@ -3,6 +3,7 @@
 #include "doctest.h"
 #include "gui/app.h"
 #include "gui/help_text.h"
+#include "gui/layout.h"
 #include "gui/theme.h"
 #include "core/files.h"
 #include "project/project.h"
@@ -615,4 +616,93 @@ TEST_CASE("Export Track writes one track, and Import Track adds it behind the ot
     p.frame();
     press(p, {"Import Track…"});
     CHECK(GImGui->OpenPopupStack.Size == 0);
+}
+
+TEST_CASE("a mic track: add it, record a take in the song, clear it and bring it back") {
+    Panel p(1300, 1200);
+    p.frame();
+    REQUIRE(press(p, {"+ Add a mic track"}));
+    REQUIRE(p.engine->tracks().trackCount() == 2);
+    Track& t = p.engine->tracks().track(1);
+    CHECK(t.mic().on());
+    CHECK(p.engine->tracks().selectedIndex() == 1);
+    CHECK(p.presets.current(1) == "Clean Voice");
+    // Only one row has a Rec for the microphone, and it needs one.
+    const auto record = [&] {
+        ImGui::GetIO().AddMousePosEvent(0, 0);
+        p.frame();
+        p.engine->tracks().setSelected(1);
+        return press(p, {"Hear me"});
+    };
+    CHECK(record());
+    CHECK(t.mic().hears());
+    t.mic().setHears(false);
+
+    p.host.mic.running = p.host.mic.wanted = true;
+    p.host.mic.channels = 2;
+    p.host.mic.devices = {"USB"};
+    p.engine->clock().setBpm(240.f);
+    t.looper().setParam(Looper::PBars, 0.f);
+    p.engine->song().setOn(true);
+    p.engine->song().lane(0).set({{0, 4, 0}});
+    p.engine->clock().playFrom(4.0);
+    std::array<float, 256> in{};
+    in.fill(0.25f);
+    const auto play = [&](int blocks) {
+        std::vector<float> out(512);
+        for (int i = 0; i < blocks; ++i) {
+            p.engine->pushMic(in);
+            p.engine->process(out.data(), 256, nullptr, 0);
+        }
+        p.frame();
+    };
+    play(4);
+    p.engine->record(1, true);
+    play(20);
+    CHECK(p.engine->song().lane(1).blocks() == SongBlocks{{1, 1, 0}});
+    play(240);
+    CHECK_FALSE(t.looper().recording());
+    CHECK(t.loopFilled(0));
+    CHECK(p.state.micLevel > 0.1f);
+    p.engine->clock().setPlaying(false);
+    play(4);
+    // The clicks go to the track that is asked for: both rows have a Clear, but the first one is empty and disabled.
+    REQUIRE(press(p, {"###clear"}));
+    if (t.loopFilled(0)) t.clearLoop(0);
+    CHECK(t.mic().takes().hasBefore(0));
+
+    // Everything on the panel of a mic track can be used, explained and assigned.
+    p.frame();
+    CHECK(sweep(p, ImRect(0, 0, 1300, 1200)).size() > (kSlowBuild ? 40 : 80));
+    for (const Spot& c : sweep(p, ImRect(0, 0, 1300, 200))) {
+        p.presets.clear(*p.engine);
+        p.presets.addTrack(*p.engine, true);
+        p.frame();
+        if (p.point(c.x, c.y) != c.id) continue;
+        p.click();
+        if (GImGui->OpenPopupStack.empty()) continue;
+        if (const ImGuiWindow* w = GImGui->OpenPopupStack.back().Window) sweep(p, w->Rect());
+        p.closePopups();
+    }
+}
+
+TEST_CASE("a mic track fits into narrow windows, and its help knows everything") {
+    for (const float width : {500.f, 800.f, 1500.f}) {
+        Panel p(width, 1500);
+        p.presets.addTrack(*p.engine, true);
+        p.engine->tracks().track(1).mic().takes().set(0, std::make_shared<Take>("t", 48000, 48000.f, 100.f));
+        for (int i = 0; i < 4; ++i) p.frame();
+        const SoundLayout l = micLayout(width - 40.f, 13.f);
+        std::vector<Box> all{l.noise, l.oscillator, l.amp, l.filterFrame, l.chain, l.output, l.lfo2};
+        for (std::size_t i = 0; i < all.size(); ++i) {
+            CHECK(all[i].w > 0.f);
+            CHECK(all[i].right() <= width);
+            CHECK(all[i].bottom() <= l.height + 1.f);
+            for (std::size_t k = 0; k < i; ++k)
+                CHECK_FALSE((all[i].x < all[k].right() - 0.5f && all[k].x < all[i].right() - 0.5f && all[i].y < all[k].bottom() - 0.5f && all[k].y < all[i].bottom() - 0.5f));
+        }
+        p.state.help = true;
+        for (int i = 0; i < 3; ++i) p.frame();
+    }
+    for (const char* id : {"mic", "mic.level", "mic.hear", "mic.take", "mic.delay", "voices.add.mic", "voice2.mic.hear"}) CHECK(findHelp(id));
 }

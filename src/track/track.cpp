@@ -82,12 +82,14 @@ void Track::reset() {
     modWheel_ = 1.f;
     peak_ = 0.f;
     shownNote_ = -1;
+    mic_.reset();
     for (auto& bits : shownNotes_) bits = 0;
     for (NoteCopy& c : copies_) c.held = false;
     liveNotes_ = noteCount();
 }
 
 void Track::silence() {
+    mic_.setHears(false);  // it may be what howls
     finishAllRecording();
     loopHeldCount_ = 0;
     held_ = HeldNotes{};
@@ -587,6 +589,11 @@ void Track::process(float* left, float* right, int frames, const Context& ctx, c
                     int eventCount) {
     frames = std::min(frames, kMaxBlock);
     if (!left || !right || frames <= 0) return;
+    if (mic_.on() != micWasOn_) {
+        reset();
+        micWasOn_ = mic_.on();
+    }
+    if (micWasOn_) return processMic(left, right, frames, ctx, events, eventCount);
     followSettings();
 
     const Plan plan = planAt(ctx.beatStart, ctx);
@@ -646,7 +653,11 @@ void Track::process(float* left, float* right, int frames, const Context& ctx, c
         render(left + pos, right + pos, end - pos, part);
         pos = end;
     }
+    finishBlock(left, right, frames);
+}
 
+/// Measure the finished block, for the panel and to know when the track can sleep.
+void Track::finishBlock(float* left, float* right, int frames) {
     float peak = 0.f;
     bool finite = true;
     for (int i = 0; i < frames; ++i) {
@@ -665,8 +676,50 @@ void Track::process(float* left, float* right, int frames, const Context& ctx, c
     for (const NoteCopy& c : copies_)
         if (c.held && c.note >= 0) shown[c.note < 64 ? 0 : 1] |= uint64_t{1} << (c.note & 63);
     for (std::size_t i = 0; i < shown.size(); ++i) shownNotes_[i] = shown[i];
-    quietFrames_ = (peak > 1.0e-5f || active() || fxRinging()) ? 0 : quietFrames_ + frames;
+    quietFrames_ = (peak > 1.0e-5f || active() || (micWasOn_ && mic_.sounding()) || fxRinging()) ? 0 : quietFrames_ + frames;
     if (quietFrames_ > static_cast<int>(0.05f * sr_)) awake_ = false;  // longer than chorus and flanger ring
+}
+
+/// Render a mic track. It knows no notes. Takes follow the transport as loops do, and the singer may be heard too.
+void Track::processMic(float* left, float* right, int frames, const Context& ctx, const MidiEvent* events, int eventCount) {
+    for (int i = 0; i < eventCount; ++i)
+        if (events[i].isSilence()) silence();
+    const double end = ctx.beatStart + ctx.beatsPerSample * frames;
+    const bool jumped = expectedBeat_ == kTied || std::fabs(ctx.beatStart - expectedBeat_) > 1.0e-3;
+    expectedBeat_ = ctx.playing ? end : kTied;
+    int size = 0;
+    for (int pos = 0; pos < frames; pos += size) {
+        double beat = ctx.beatStart + ctx.beatsPerSample * pos;
+        // The song goes on at a sample, which lies a hair behind the bar line it stands for.
+        if (pos > 0 && plan_.until < kTied && beat >= plan_.until && beat - plan_.until < ctx.beatsPerSample) beat = plan_.until;
+        plan_ = planAt(beat, ctx);
+        mic_.follow({ctx.playing, plan_.loop, plan_.slot, plan_.from}, beat, pos == 0 && (jumped || ctx.restarted), ctx, looper_);
+        size = std::min(frames - pos, mic_.until());
+        if (const int next = offsetOf(plan_.until, ctx, frames); next > pos) size = std::min(size, next - pos);
+        mic_.process(buf_.data() + pos, ctx.mic ? ctx.mic + pos : nullptr, size, ctx.sampleRate);
+    }
+    if (mic_.sounding() && !awake_) {
+        resetSound();  // as with a note: a track that slept takes over its settings at once
+        awake_ = true;
+    }
+    renderModulation(frames, ctx);
+    if (awake_) {
+        AudioBlock sound = monoBlock(buf_.data(), frames);
+        FilterBank& filters = copies_[0].filters;
+        filters.setVelocity(0.f);
+        filters.setCutoffModOct(octBuf_.data(), frames);
+        filters.process(sound, ctx);
+        Amp& amp = copies_[0].amp;
+        amp.setVelocity(1.f, false);
+        amp.setEnv(nullptr, 0);
+        amp.setVolMod(volBuf_.data(), frames);
+        amp.process(sound, ctx);
+        finishSound(left, right, frames, ctx);
+    } else {
+        std::fill(left, left + frames, 0.f);
+        std::fill(right, right + frames, 0.f);
+    }
+    finishBlock(left, right, frames);
 }
 
 bool Track::fxRinging() const { return delay_.hasTail() || reverb_.hasTail(); }
@@ -718,6 +771,12 @@ void Track::render(float* left, float* right, int frames, const Context& ctx) {
         std::fill(right, right + frames, 0.f);
         return;
     }
+    renderNotes(frames, ctx);
+    finishSound(left, right, frames, ctx);
+}
+
+/// Render the notes into buf_.
+void Track::renderNotes(int frames, const Context& ctx) {
     // One note alone goes straight through, exactly as if there were no other copies.
     bool several = false;
     if (liveNotes_ == 1 || copies_[0].env.active()) renderCopy(copies_[0], buf_.data(), frames, ctx);
@@ -745,6 +804,10 @@ void Track::render(float* left, float* right, int frames, const Context& ctx) {
             if (powerBuf_[n] > 1.f) buf_[n] /= std::sqrt(std::sqrt(powerBuf_[n]));
         }
 
+}
+
+/// Send buf_ through the effects and the output level.
+void Track::finishSound(float* left, float* right, int frames, const Context& ctx) {
     std::copy(buf_.begin(), buf_.begin() + frames, left);
     std::copy(buf_.begin(), buf_.begin() + frames, right);
     for (Effect* fx : effects()) fx->process(left, right, frames, ctx);

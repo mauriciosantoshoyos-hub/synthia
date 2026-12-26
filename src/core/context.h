@@ -18,6 +18,11 @@ struct Context {
     double beatStart = 0.0;
     double beatsPerSample = 0.0;
 
+    /// What the microphone brought for this block, or nullptr if no track wants it. And how many samples later it
+    /// comes than what was heard when it was sung.
+    const float* mic = nullptr;
+    int micDelay = 0;
+
     void setSampleRate(float sr) { sampleRate = sr; }
 };
 

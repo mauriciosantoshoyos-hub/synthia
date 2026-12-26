@@ -20,6 +20,7 @@ using json = nlohmann::json;
 constexpr const char* kProjectFile = "project.json";
 constexpr const char* kSettingsFile = "settings.json";
 constexpr const char* kMapFolder = "maps";
+constexpr const char* kTakeFolder = "takes";
 constexpr int kVersion = 1;
 
 json parse(const std::string& text) { return json::parse(text, nullptr, false); }
@@ -121,16 +122,16 @@ TrackFile currentTrack(AudioEngine& eng, const PresetStore& presets, int track) 
     return t;
 }
 
-bool openProject(AudioEngine& eng, PresetStore& presets, const Project& p) {
+bool openProject(AudioEngine& eng, PresetStore& presets, const Project& p, const Takes& takes) {
     eng.clock().setPlaying(false);
-    if (presets.loadSetupText(eng, p.setup) != PresetResult::Ok) return false;
+    if (presets.loadSetupText(eng, p.setup, takes) != PresetResult::Ok) return false;
     addPresets(presets, p.presets);
     eng.tracks().setSelected(std::min(p.selected, eng.tracks().trackCount() - 1));
     return true;
 }
 
-bool openTrack(AudioEngine& eng, PresetStore& presets, const TrackFile& t) {
-    if (!presets.importTrack(eng, t.track)) return false;
+bool openTrack(AudioEngine& eng, PresetStore& presets, const TrackFile& t, const Takes& takes) {
+    if (!presets.importTrack(eng, t.track, takes)) return false;
     addPresets(presets, t.presets);
     return true;
 }
@@ -166,7 +167,7 @@ fs::path newExportFolder(const fs::path& parent, int64_t seconds, const std::str
 ExportPlan planProject(AudioEngine& eng, const PresetStore& presets, const fs::path& folder, bool sound, int bits) {
     TrackSet all{};
     std::fill_n(all.begin(), eng.tracks().trackCount(), true);
-    ExportPlan p{folder, dumpSetup(eng), eng.sampleRate(), bouncePasses(eng, all, sound), {{}, presets.names(), folder / "mix", sound, bits}};
+    ExportPlan p{folder, dumpSetup(eng), collectTakes(eng), eng.sampleRate(), bouncePasses(eng, all, sound), {{}, presets.names(), folder / "mix", sound, bits}};
     for (int v = 0; v < kMaxTracks; ++v)
         p.files.tracks[static_cast<std::size_t>(v)] = folder / "tracks" / (std::to_string(v + 1) + "-" + plainName(presets.current(v)));
     return p;
@@ -175,22 +176,40 @@ ExportPlan planProject(AudioEngine& eng, const PresetStore& presets, const fs::p
 ExportPlan planTrack(AudioEngine& eng, const PresetStore& presets, int track, const fs::path& folder, bool sound, int bits) {
     TrackSet one{};
     one[static_cast<std::size_t>(track)] = true;
-    ExportPlan p{folder, dumpSetup(eng), eng.sampleRate(), bouncePasses(eng, one, false), {{}, presets.names(), {}, sound, bits}};
+    ExportPlan p{folder, dumpSetup(eng), collectTakes(eng), eng.sampleRate(), bouncePasses(eng, one, false), {{}, presets.names(), {}, sound, bits}};
     p.files.tracks[static_cast<std::size_t>(track)] = folder / folder.filename();
     return p;
 }
 
-bool writeTrack(AudioEngine& eng, const PresetStore& presets, int track, const ExportPlan& plan) {
+Takes readTakes(const fs::path& path, const std::string& text) {
+    std::error_code ec;
+    const fs::path folder = fs::is_directory(path, ec) ? path : path.parent_path();
+    // A project keeps the takes of all its tracks beside the folder with the tracks.
+    for (const fs::path& place : {folder / kTakeFolder, folder.parent_path() / kTakeFolder})
+        if (fs::is_directory(place, ec)) return loadTakes(place, takesIn(text));
+    return {};
+}
+
+namespace {
+bool writeTrackFile(AudioEngine& eng, const PresetStore& presets, int track, const ExportPlan& plan) {
     return writeTextFile(fs::path(plan.files.tracks[static_cast<std::size_t>(track)]).concat(".json"), dumpTrackFile(currentTrack(eng, presets, track)));
+}
+}  // namespace
+
+bool writeTrack(AudioEngine& eng, const PresetStore& presets, int track, const ExportPlan& plan) {
+    Takes own;
+    for (const TakeNote& note : takesIn(dumpWholeTrack(eng, track, "")))
+        if (const auto it = plan.takes.find(note.id); it != plan.takes.end()) own.insert(*it);
+    return writeTrackFile(eng, presets, track, plan) && saveTakes(plan.folder / kTakeFolder, own);
 }
 
 bool writeProject(AudioEngine& eng, const PresetStore& presets, const std::string& name, const ExportPlan& plan, const std::string& settings,
                   const NamedTexts& maps) {
     bool ok = writeTextFile(plan.folder / kProjectFile, dumpProject(currentProject(eng, presets, name))) &&
               writeTextFile(plan.folder / kSettingsFile, settings);
-    for (int v = 0; ok && v < eng.tracks().trackCount(); ++v) ok = writeTrack(eng, presets, v, plan);
+    for (int v = 0; ok && v < eng.tracks().trackCount(); ++v) ok = writeTrackFile(eng, presets, v, plan);
     for (const auto& [map, text] : maps) ok = ok && writeTextFile(plan.folder / kMapFolder / (plainName(map) + ".json"), text);
-    return ok;
+    return ok && saveTakes(plan.folder / kTakeFolder, plan.takes);
 }
 
 std::optional<Project> readProject(const fs::path& folder) { return parseProject(readTextFile(folder / kProjectFile).value_or("")); }
@@ -208,7 +227,7 @@ ExportJob::ExportJob(ExportPlan plan) : plan_(std::move(plan)), thread_([this] {
     // On Linux this is about the calling thread alone. The music that is playing goes first.
     setpriority(PRIO_PROCESS, static_cast<id_t>(gettid()), 10);
 #endif
-    result_ = bounce(plan_.setup, plan_.sampleRate, plan_.passes, plan_.files, progress_, cancel_);
+    result_ = bounce(plan_.setup, plan_.takes, plan_.sampleRate, plan_.passes, plan_.files, progress_, cancel_);
     done_.store(true, std::memory_order_release);
 }) {}
 

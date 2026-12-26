@@ -16,7 +16,7 @@ std::string songNote(AudioEngine& engine);
 void followSongRecording(PanelState& state, AudioEngine& engine);
 
 /// @brief Choose which of its loops a track shows, records and plays outside the song.
-void loopMenu(const Style& s, Looper& loop, float width);
+void loopMenu(const Style& s, Track& track, float width);
 
 /// Minutes and seconds of a number of bars.
 std::string songTime(int bars, float bpm);

@@ -49,6 +49,8 @@ UiPrefs sanitizePrefs(UiPrefs p) {
     int buffer = 64;
     while (buffer < p.bufferSize && buffer < 1024) buffer *= 2;
     p.bufferSize = buffer;
+    p.micChannel = std::clamp(p.micChannel, 0, 7);
+    p.micDelayMs = p.micDelayMs < 0 ? -1 : std::min(p.micDelayMs, 700);
     if (p.exportBits != 16 && p.exportBits != 24) p.exportBits = 32;
     p.mixRecording = sanitized(p.mixRecording);
     p.mixRecording.wav = true;
@@ -96,6 +98,9 @@ UiPrefs parseUiPrefs(const std::string& jsonText) {
     p.sampleRate = readInt(j, "sample_rate", d.sampleRate);
     p.bufferSize = readInt(j, "buffer_size", d.bufferSize);
     p.midiDevice = readText(j, "midi_device");
+    p.micDevice = readText(j, "mic_device");
+    p.micChannel = readInt(j, "mic_channel", d.micChannel);
+    p.micDelayMs = readInt(j, "mic_delay_ms", d.micDelayMs);
     if (const auto it = j.find("record_mix"); it != j.end()) p.mixRecording = readFormat(*it);
     if (const auto it = j.find("record_voices"); it != j.end() && it->is_array())
         for (std::size_t v = 0; v < std::min(p.trackRecording.size(), it->size()); ++v) {
@@ -134,6 +139,9 @@ std::string dumpUiPrefs(const UiPrefs& prefs) {
                     {"sample_rate", p.sampleRate},
                     {"buffer_size", p.bufferSize},
                     {"midi_device", p.midiDevice},
+                    {"mic_device", p.micDevice},
+                    {"mic_channel", p.micChannel},
+                    {"mic_delay_ms", p.micDelayMs},
                     {"controller_maps", p.controllerMaps},
                     {"record_mix", dumpFormat(p.mixRecording)},
                     {"record_voices", tracks},

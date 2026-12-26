@@ -39,7 +39,7 @@ void TrackManager::setTrackCount(int n) {
 
 void TrackManager::setRecording(int v, bool on) {
     for (int i = 0; i < trackCount(); ++i) {
-        if (i != v && !sharesKeyboard()) continue;
+        if (i != v && (!sharesKeyboard() || track(i).mic().on() || track(v).mic().on())) continue;
         track(i).looper().setParam(Looper::PRecord, on ? 1.f : 0.f);
         if (on && track(i).looper().filling()) track(i).looper().setParam(Looper::POn, 1.f);
     }
@@ -75,6 +75,7 @@ void TrackManager::sendToAll(const MidiEvent& e) {
 int TrackManager::pickTrack(int note) {
     const auto busyness = [&](int v) {
         const std::size_t k = static_cast<std::size_t>(v);
+        if (tracks_[k].mic().on()) return 9;  // it plays no notes
         if (noteOf_[k] >= 0) return 3;
         if (tracks_[k].holding()) return 2;
         return tracks_[k].active() ? 1 : 0;
@@ -147,7 +148,10 @@ void TrackManager::followSettings() {
 void TrackManager::process(float* interleavedStereo, int frames, const Context& ctx, const MidiEvent* events,
                            int eventCount, const float* tape) {
     frames = std::min(frames, kMaxBlock);
-    for (Track& v : tracks_) v.clearPlayed();
+    for (Track& v : tracks_) {
+        v.clearPlayed();
+        v.mic().takes().tick(frames);  // also for tracks that just stopped playing takes
+    }
     followSettings();
     const int count = liveCount_;
 

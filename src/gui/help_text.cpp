@@ -45,6 +45,23 @@ constexpr auto kTopics = std::to_array<HelpTopic>({
     {"loop.next", "Next loop", "Goes on to the track's next loop, A to H."},
     {"loop.clear", "Clear", "Erases the notes in this loop."},
 
+    // --- Microphone ---
+    {"mic", "Microphone",
+     "A mic track takes its sound from a microphone and not from an oscillator: your voice, a guitar, anything. Add one with “+ Add a mic track”. It has filters, effects, a fader and a lane in the song like every other track.\n\n"
+     "Press Rec and sing. If nothing plays yet, four clicks count you in. The recording lasts for one round of the loop, so choose its length first. Then it stops by itself and plays along.\n\n"
+     "Wear headphones, or the microphone hears the music too. It is off while there is no mic track."},
+    {"mic.level", "Microphone level",
+     "How loud your voice arrives. It should be well visible and never turn red. Turn it up or down on your audio interface, or with Gain in the Amp.\n\nClick it to choose another microphone or to measure its delay."},
+    {"mic.hear", "Hear me",
+     "Lets you hear yourself through the track, with its effects, while you sing. Use headphones: with speakers the sound goes round in circles and howls. Panic switches it off. It is always off when a project is opened."},
+    {"mic.take", "Take",
+     "One recording of your voice. Each loop, A to H, has room for one. The recording itself is dry, so you can change the effects afterwards.\n\n"
+     "Recording again replaces what you sing over, and only that. The letter next to it brings back the take before, and Clear can be undone.\n\n"
+     "A take keeps its speed. If you change the tempo afterwards, it no longer fits, and the picture says at which tempo it was sung."},
+    {"mic.delay", "Delay",
+     "What you hear left the computer a moment ago, and your voice takes a moment to get in. Recordings are moved back by that much, so that they are in time.\n\n"
+     "Measure plays five clicks and listens for them. Do it once for your equipment, with speakers, or with the microphone at your headphones."},
+
     // --- Song ---
     {"song", "Song",
      "A timeline from left to right, with a lane for each track. A block says which loop the track plays there, and for how long. Use the same loop in many places: when you change it, it changes everywhere."
@@ -62,6 +79,7 @@ constexpr auto kTopics = std::to_array<HelpTopic>({
     {"song.zoom", "Zoom", "Shows more or fewer bars. Fit always shows the whole song."},
     {"song.clear", "Clear the song", "Takes all blocks off the timeline. The loops stay."},
     {"voices.remove", "Remove the track (×)", "Takes this track away. The others stay as they are. “Add a track” brings it back with its sound."},
+    {"voices.add.mic", "Add a mic track", "Adds a track that records from your microphone. The others stay as they are."},
     {"voices.add", "Add a track", "Adds a track, up to eight. The others stay as they are."},
 
     // --- Notes ---
@@ -226,14 +244,14 @@ constexpr auto kTopics = std::to_array<HelpTopic>({
      "A project is a folder with one piece of music in it: everything that Synthia needs to go on with it, and MIDI and WAV files for other programs. Save Project makes one, and Import Project opens it."},
     {"project.save", "Save Project",
      "Puts everything into one new folder, named after the time and your song. The file project.json brings it all back: tracks, sounds, patterns, loops, the song and the mixer. "
-     "Next to it are a MIDI and a WAV file of each track, a WAV file of the full mix, your controller maps and your settings.\n\n"
+     "The folder takes has what you sang. Next to it are a MIDI and a WAV file of each track, a WAV file of the full mix, your controller maps and your settings.\n\n"
      "If there is a song, the files hold the song. Otherwise they hold one round of the loops and patterns that are switched on. The WAV files are worked out in the background, "
      "faster than they would play, and you can go on playing. A track can be louder than a 16- or 24-bit file can hold, so 32-bit float is the best choice for them. If you close Synthia before they are done, the rest of them is missing, but the project is safe."},
     {"project.import", "Import Project",
      "Opens a saved project. It replaces everything that is open, and “Bring back the tracks you had before” in the same menu undoes that. Presets and controller maps that you don't have are added; yours are never overwritten. "
      "Your sound card, folders, window and text size stay as they are.\n\nYou can also drop a project's folder on the window."},
     {"track.export", "Export Track",
-     "Puts this track into a folder of its own: a file with its sound, pattern, loops and place in the song, a MIDI file and a WAV file. The WAV file has the sound of the track before the mixer. Quality and place are chosen under Save Project."},
+     "Puts this track into a folder of its own: a file with its sound, pattern, loops and place in the song, a MIDI file and a WAV file. The WAV file has the sound of the track before the mixer. Quality and place are chosen under Save Project. A mic track gets its takes instead of a MIDI file."},
     {"track.import", "Import Track", "Adds a track that Export Track saved, for example from another project. The others stay as they are. The tracks in a project's folder can be added too: drop one of their .json files on the window."},
     {"setups", "Setups", "A setup is everything at once: all tracks with their sounds, patterns, loops and number of notes, the mixer and the tempo. Load one, or save your own."},
     {"transport", "Play, tempo and click", "They work for all tracks together."},

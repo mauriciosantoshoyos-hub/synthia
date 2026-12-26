@@ -41,6 +41,7 @@ struct Output {
     std::string title;
     std::optional<WavWriter> wav;
     std::vector<TimedMidi> notes;
+    bool midi = false;
 
     fs::path part(const char* ending) const { return fs::path(base).concat(ending).concat(".part"); }
 };
@@ -73,11 +74,11 @@ void prepareEngine(AudioEngine& e, const BouncePass& p) {
 /// Renders one pass.
 class Run {
 public:
-    Run(const std::string& setup, float rate, const BouncePass& pass, const BounceFiles& files)
+    Run(const std::string& setup, const Takes& takes, float rate, const BouncePass& pass, const BounceFiles& files)
         : engine_(std::make_unique<AudioEngine>()), pass_(pass), files_(files), rate_(rate) {
         engine_->tracks().limitWorkers(0);  // the user's own music needs the other cores
         engine_->prepare(rate, kStep);
-        applySetup(*engine_, setup);
+        applySetup(*engine_, setup, takes);
         prepareEngine(*engine_, pass);
     }
     ~Run() {
@@ -128,7 +129,8 @@ private:
             Output& o = outputs_[i];
             o.base = i == kMix ? files_.mix : files_.tracks[i];
             fs::create_directories(o.base.parent_path(), ec);
-            if (i != kMix) {
+            o.midi = i != kMix && !engine_->tracks().track(static_cast<int>(i)).mic().on();
+            if (o.midi) {
                 o.title = files_.titles[i];
                 o.notes.push_back({0, 0, 0, 0, engine_->clock().bpm()});
             }
@@ -175,7 +177,7 @@ private:
             if (!wants(i)) continue;
             Output& o = outputs_[i];
             if (o.wav && !(o.wav->close() && keep(o, ".wav"))) return false;
-            if (i == kMix) continue;
+            if (!o.midi) continue;
             // What ends with the music ends at its last sample, not a moment after it.
             for (TimedMidi& m : o.notes) m.frame = std::min(m.frame, frames);
             if (!writeBytes(o.part(".mid"), midiFile(o.notes, frames, static_cast<double>(rate_), o.title)) || !keep(o, ".mid")) return false;
@@ -200,8 +202,8 @@ std::vector<BouncePass> bouncePasses(AudioEngine& eng, const TrackSet& wanted, b
     const int count = eng.tracks().trackCount();
     TrackSet hasLoop{}, hasPattern{};
     for (int v = 0; v < count; ++v) {
-        hasLoop[static_cast<std::size_t>(v)] = eng.tracks().track(v).looper().size() > 0;
-        hasPattern[static_cast<std::size_t>(v)] = eng.tracks().track(v).seq().usedSteps() > 0;
+        hasLoop[static_cast<std::size_t>(v)] = eng.tracks().track(v).loopFilled(eng.tracks().track(v).looper().slot());
+        hasPattern[static_cast<std::size_t>(v)] = !eng.tracks().track(v).mic().on() && eng.tracks().track(v).seq().usedSteps() > 0;
     }
 
     std::vector<BouncePass> out;
@@ -254,13 +256,13 @@ double bounceBytes(const std::vector<BouncePass>& passes, double bpm, double sam
     return bytes;
 }
 
-BounceReport bounce(const std::string& setup, float sampleRate, const std::vector<BouncePass>& passes, const BounceFiles& files,
+BounceReport bounce(const std::string& setup, const Takes& takes, float sampleRate, const std::vector<BouncePass>& passes, const BounceFiles& files,
                     std::atomic<float>& progress, const std::atomic<bool>& cancel) {
     BounceReport report;
     int all = 0, done = 0;
     for (const BouncePass& p : passes) all += p.bars;
     for (const BouncePass& p : passes) {
-        const auto run = std::make_unique<Run>(setup, sampleRate, p, files);
+        const auto run = std::make_unique<Run>(setup, takes, sampleRate, p, files);
         report.result = run->go([&](float share) {
             progress = (static_cast<float>(done) + share * static_cast<float>(p.bars)) / static_cast<float>(all);
             return !cancel;

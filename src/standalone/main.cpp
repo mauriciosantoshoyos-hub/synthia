@@ -8,6 +8,7 @@
 #include "gui/prefs.h"
 #include "gui/theme.h"
 #include "presets/preset_store.h"
+#include "standalone/audio_input.h"
 #include "standalone/audio_output.h"
 #include "standalone/display_scale.h"
 #ifdef SYNTH_WITH_ALSA
@@ -180,9 +181,11 @@ int run(const std::string& presetName) {
     HostInfo host;
     Recorder recorder;  // before the audio output, so that it outlives it
     engine->attach(&recorder);
-    AudioOutput audio(*engine);
+    AudioInput mic(*engine);
+    AudioOutput audio(*engine);  // closes first, so that the microphone never feeds an engine that is being changed
     audio.open(panel.prefs);
     host.audioDevices = AudioOutput::devices();
+    host.mic.devices = AudioInput::devices();
 #ifdef SYNTH_WITH_ALSA
     AlsaMidiInput midi;  // declared after the engine, so its thread ends first
     const auto receive = [&](const MidiEvent& e, const std::string& device, bool plays) {
@@ -198,7 +201,7 @@ int run(const std::string& presetName) {
     Uint64 last = SDL_GetPerformanceCounter();
     double changedAt = 0.0;
     for (bool running = true; running;) {
-        bool reopenAudio = false;
+        bool reopenAudio = false, reopenMic = false;
         for (SDL_Event ev; SDL_PollEvent(&ev);) {
             ImGui_ImplSDL2_ProcessEvent(&ev);
             if (ev.type == SDL_QUIT) running = false;
@@ -208,6 +211,8 @@ int run(const std::string& presetName) {
             }
             if (ev.type == SDL_AUDIODEVICEADDED || ev.type == SDL_AUDIODEVICEREMOVED) panel.refreshDevices = true;
             if (ev.type == SDL_AUDIODEVICEREMOVED && !ev.adevice.iscapture && audio.uses(ev.adevice.which)) reopenAudio = true;
+            if (ev.type == SDL_AUDIODEVICEREMOVED && ev.adevice.iscapture && mic.uses(ev.adevice.which)) reopenMic = true;
+            if (ev.type == SDL_AUDIODEVICEADDED && ev.adevice.iscapture && (!mic.running() || mic.status() != panel.prefs.micDevice)) reopenMic = true;
             // Start as soon as there is a sound card at all.
             if (ev.type == SDL_AUDIODEVICEADDED && !ev.adevice.iscapture && !audio.running()) reopenAudio = true;
             // Pick the chosen device up again when it is plugged back in.
@@ -227,8 +232,25 @@ int run(const std::string& presetName) {
             panel.openFolder.clear();
         }
         // The panel asks for things by changing its preferences.
-        if (reopenAudio || !sameAudio(applied, panel.prefs)) audio.open(panel.prefs);
-        if (panel.refreshDevices) host.audioDevices = AudioOutput::devices();
+        if (reopenAudio || !sameAudio(applied, panel.prefs)) {
+            mic.close();  // its rate follows the output's
+            audio.open(panel.prefs);
+            reopenMic = true;
+        }
+        const bool wantsMic = engine->tracks().wantsMic();
+        reopenMic = reopenMic || wantsMic != host.mic.wanted || applied.micDevice != panel.prefs.micDevice || applied.micChannel != panel.prefs.micChannel;
+        if (reopenMic) {
+            mic.close();
+            if (wantsMic) mic.open(panel.prefs);
+        }
+        host.mic.wanted = wantsMic;
+        host.mic.running = mic.running();
+        host.mic.status = mic.status();
+        host.mic.channels = mic.channels();
+        if (panel.refreshDevices) {
+            host.audioDevices = AudioOutput::devices();
+            host.mic.devices = AudioInput::devices();
+        }
         panel.refreshDevices = false;
 #ifdef SYNTH_WITH_ALSA
         if (applied.midiDevice != panel.prefs.midiDevice) midi.select(panel.prefs.midiDevice);
@@ -284,6 +306,7 @@ int run(const std::string& presetName) {
     }
 
     audio.close();
+    mic.close();
     engine->attach(nullptr);
 #ifdef SYNTH_WITH_ALSA
     lights.allOff(controllers.mapper());

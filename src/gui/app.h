@@ -19,6 +19,15 @@
 
 namespace synth {
 
+/// @brief What the panel shows about the microphone.
+struct MicInfo {
+    std::vector<std::string> devices;  // without the system default
+    bool wanted = false;               // whether a track listens to it
+    bool running = false;
+    std::string status;                // which one it is, or why there is none
+    int channels = 1;
+};
+
 /// @brief What the panel shows about the machine it runs on. The host fills it in before each frame.
 struct HostInfo {
     std::vector<std::string> audioDevices;  // without the system default
@@ -26,6 +35,7 @@ struct HostInfo {
     std::string audioStatus;                // what is running, or why nothing is
     std::vector<std::string> midiDevices;
     std::string midiProblem;                // empty while MIDI input works
+    MicInfo mic;
 };
 
 /// @brief The fonts at the current size.
@@ -106,6 +116,8 @@ struct PanelState {
     std::optional<PlayingKey> mouseKey;
     std::deque<float> scope;      // recent output of the selected track
     float outputLevel = 0.f;      // peak that falls slowly, for the master meter
+    float micLevel = 0.f;         // and for the microphone
+    MicInfo mic;                  // from the host, for this frame
     int scrollToEffect = -1;
 };
 
