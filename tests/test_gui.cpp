@@ -131,7 +131,7 @@ TEST_CASE("typed values are understood") {
 
 TEST_CASE("the text shown for a value can be typed back in") {
     auto e = makeEngine();
-    e->voices().voice(0).forEachGroup([](const char*, ParamOwner& m) {
+    e->tracks().track(0).forEachGroup([](const char*, ParamOwner& m) {
         for (int i = 0; i < m.paramCount(); ++i) {
             const ParamInfo& p = m.paramInfo(i);
             for (const float t : {0.f, 0.21f, 0.5f, 0.83f, 1.f}) {

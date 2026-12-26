@@ -10,7 +10,7 @@ namespace synth {
 /// @param phase Position in the cycle, 0..1.
 float lfoValue(int wave, float phase);
 
-/// @brief A free-running low-frequency oscillator. It writes -1..1; the voice applies the depths.
+/// @brief A free-running low-frequency oscillator. It writes -1..1; the track applies the depths.
 class Lfo final : public Module {
 public:
     enum Wave { Sine = 0, Tri = 1, Square = 2 };

@@ -105,9 +105,9 @@ TEST_CASE("no two controls of the panel share an ID, not even in its menus") {
     // Every click below may change what is on the panel, so each one starts from the same picture.
     const auto restart = [&] {
         p.presets.clear(*p.engine);
-        p.engine->voices().setVoiceCount(3);
-        p.engine->voices().setSelected(0);
-        p.engine->voices().voice(0).notes().setParam(NoteSettings::PNotes, 3.f);
+        p.engine->tracks().setTrackCount(3);
+        p.engine->tracks().setSelected(0);
+        p.engine->tracks().track(0).notes().setParam(NoteSettings::PNotes, 3.f);
         p.state.mapping = p.state.help = false;
         p.state.prefs = UiPrefs{};
         p.frame();
@@ -154,7 +154,7 @@ TEST_CASE("Escape closes a menu first, and only then stops everything") {
 TEST_CASE("the sequencer's Play button switches it on and starts at step 1, and Stop stops it") {
     Panel p(1300, 900);
     p.frame();
-    Sequencer& seq = p.engine->voices().voice(0).seq();
+    Sequencer& seq = p.engine->tracks().track(0).seq();
     render(*p.engine, 40000);  // the transport runs from the start, so it is somewhere in the middle by now
     const auto press = [&] {
         for (const Spot& c : sweep(p, ImRect(300, 60, 1300, 260), 1.f)) {
@@ -173,11 +173,11 @@ TEST_CASE("the sequencer's Play button switches it on and starts at step 1, and 
     render(*p.engine, 256);
     CHECK(seq.position() == 0);
     // Stopping it leaves the loops alone, and stops the transport only when nothing else needs it.
-    p.engine->voices().voice(0).looper().setParam(Looper::POn, 1.f);
+    p.engine->tracks().track(0).looper().setParam(Looper::POn, 1.f);
     REQUIRE(press());
     CHECK_FALSE(seq.on());
     CHECK(p.engine->clock().playing());
-    p.engine->voices().voice(0).looper().setParam(Looper::POn, 0.f);
+    p.engine->tracks().track(0).looper().setParam(Looper::POn, 0.f);
     REQUIRE(press());
     REQUIRE(press());
     CHECK_FALSE(p.engine->clock().playing());
@@ -185,7 +185,7 @@ TEST_CASE("the sequencer's Play button switches it on and starts at step 1, and 
 
 TEST_CASE("rows of notes: a click fills them, and rows that the track can't play don't react") {
     Panel p(1300, 1200);
-    Voice& v = p.engine->voices().voice(0);
+    Track& v = p.engine->tracks().track(0);
     v.notes().setParam(NoteSettings::PNotes, 2.f);
     for (int row = 0; row < 4; ++row) v.seq().setStep(0, {true, static_cast<uint8_t>(60 + row), 100, 0.5f}, row);
     p.frame();
@@ -216,7 +216,7 @@ TEST_CASE("the help knows everything that is on the panel") {
         CHECK(findHelp(id));
     }
     // A knob whose text is only that of its card would leave the user wondering.
-    e->voices().voice(0).forEachGroup([&](const char*, ParamOwner& m) {
+    e->tracks().track(0).forEachGroup([&](const char*, ParamOwner& m) {
         for (int i = 0; i < m.paramCount(); ++i) {
             const std::string full = targets.idOf(&m, i);
             const std::string_view id = helpId(full);
@@ -240,8 +240,8 @@ TEST_CASE("the help knows everything that is on the panel") {
 
 TEST_CASE("in help mode, a click explains and changes nothing") {
     Panel p(1500, 2000);
-    p.engine->voices().setVoiceCount(2);
-    p.engine->voices().voice(0).notes().setParam(NoteSettings::PNotes, 3.f);
+    p.engine->tracks().setTrackCount(2);
+    p.engine->tracks().track(0).notes().setParam(NoteSettings::PNotes, 3.f);
     p.state.prefs.showEffects = true;
     p.frame();
     p.state.help = true;
@@ -283,7 +283,7 @@ TEST_CASE("in help mode, a click explains and changes nothing") {
 TEST_CASE("mapping mode: a click on the panel and a move on the controller belong together") {
     constexpr const char* kPort = "APC mini mk2 Contr";
     Panel p(1300, 1000);
-    p.engine->voices().setVoiceCount(3);
+    p.engine->tracks().setTrackCount(3);
     p.controllers.use({kPort}, {});
     p.state.mapping = true;
     p.frame();
@@ -294,15 +294,15 @@ TEST_CASE("mapping mode: a click on the panel and a move on the controller belon
             for (float x = area.Min.x; x < area.Max.x; x += 14) {
                 p.point(x, y);
                 p.click();
-                p.state.prefs.showVoices = true;  // the click may have hit its header
+                p.state.prefs.showTracks = true;  // the click may have hit its header
                 if (p.state.mapTarget == wanted) return true;
             }
         return false;
     };
     const std::string before = dumpSetup(*p.engine);
     REQUIRE(choose(ImRect(0, 130, 1300, 400), "voice2.loop.on"));
-    CHECK(p.engine->voices().selectedIndex() == 1);  // the click on its number came first, and shows the voice
-    p.engine->voices().setSelected(0);
+    CHECK(p.engine->tracks().selectedIndex() == 1);  // the click on its number came first, and shows the track
+    p.engine->tracks().setSelected(0);
     CHECK(dumpSetup(*p.engine) == before);  // no click used a control
     CHECK(p.controllers.mapper().handle({0xB0, 50, 9}, kPort));
     p.frame();
@@ -332,13 +332,13 @@ TEST_CASE("mapping mode: a click on the panel and a move on the controller belon
     REQUIRE(p.controllers.restore(kPort));
     CHECK(p.controllers.controlsFor("voice1.mixer.level") == "Fader 1");
 
-    // The bar itself has no clashes either, and a controller's request for a new voice is followed.
+    // The bar itself has no clashes either, and a controller's request for a new track is followed.
     sweep(p, ImRect(0, 0, 1300, 1000), 1.5f);
     p.state.mapping = false;
     p.frame();
     p.controllers.mapper().handle(noteOnEvent(0, 118, 127), kPort);
     p.frame();
-    CHECK(p.engine->voices().voiceCount() == 4);
+    CHECK(p.engine->tracks().trackCount() == 4);
     p.controllers.mapper().handle(noteOnEvent(0, 117, 127), kPort);
     p.frame();
     CHECK(p.presets.current(3) != "Init");

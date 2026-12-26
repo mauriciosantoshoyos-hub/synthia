@@ -44,7 +44,7 @@ public:
     SynthiaPlugin()
         : Plugin(parameterCount(), 0, 1), engine_(std::make_unique<synth::AudioEngine>()), params_(*engine_) {
         // Hosts already spread their tracks over the processor's cores, so start no threads of our own.
-        engine_->voices().limitWorkers(0);
+        engine_->tracks().limitWorkers(0);
         engine_->prepare(static_cast<float>(getSampleRate()), static_cast<int>(getBufferSize()));
     }
 

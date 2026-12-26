@@ -16,7 +16,7 @@ namespace synth {
 struct Target {
     enum class Kind { Value, Choice, Switch, Action };
     Kind kind = Kind::Value;
-    std::string name;                 // for people, such as "Voice 1: Low-pass cutoff"
+    std::string name;                 // for people, such as "Track 1: Low-pass cutoff"
     std::string color = "white";      // a color that suits it, if the controller has colors
     bool onPanel = false;
     std::function<float()> position;  // where it stands, 0..1; not for an Action
@@ -28,7 +28,7 @@ struct Target {
 /// @brief Everything that can be assigned, by id.
 ///
 /// Ids look like "voice1.mixer.level", "voice3.filters.lp.cutoff" or "transport.play". With "selected" instead
-/// of a voice, they mean the voice that is selected on the panel. Map files hold these ids, so they never change.
+/// of a track, they mean the track that is selected on the panel. Map files hold these ids, so they never change.
 class ControlTargets {
 public:
     explicit ControlTargets(AudioEngine& engine);
@@ -37,16 +37,16 @@ public:
 
     const Target* find(const std::string& id) const;
     const std::map<std::string, Target>& all() const { return targets_; }
-    /// @brief Return the id of a parameter of one of the voices, or an empty one.
+    /// @brief Return the id of a parameter of one of the tracks, or an empty one.
     std::string idOf(const ParamOwner* owner, int index) const;
 
-    /// @brief Return `id` for the selected voice instead of a certain one, or the other way round.
+    /// @brief Return `id` for the selected track instead of a certain one, or the other way round.
     static std::string followingSelection(const std::string& id);
-    static std::string forVoice(const std::string& id, int voice);
+    static std::string forTrack(const std::string& id, int track);
 
 private:
-    void addVoice(const std::string& prefix, const std::string& label, const std::function<int()>& voice);
-    void addParams(const std::string& prefix, const std::string& label, const std::function<int()>& voice);
+    void addTrack(const std::string& prefix, const std::string& label, const std::function<int()>& track);
+    void addParams(const std::string& prefix, const std::string& label, const std::function<int()>& track);
 
     AudioEngine& engine_;
     std::map<std::string, Target> targets_;

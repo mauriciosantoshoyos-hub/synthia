@@ -73,8 +73,8 @@ void playFromKeyboard(PanelState& state, AudioEngine& engine) {
     for (const TypingKey& k : kTypingKeys) {
         const int note = lowestNote(state) + k.semitone;
         if (note > 127 || !ImGui::IsKeyPressed(k.key, false) || state.typedKeys.count(k.key)) continue;
-        // Typing plays the voice you are looking at.
-        const PlayingKey playing{engine.voices().selectedIndex(), note};
+        // Typing plays the track you are looking at.
+        const PlayingKey playing{engine.tracks().selectedIndex(), note};
         state.typedKeys[k.key] = playing;
         press(engine, playing, 100);
     }
@@ -132,13 +132,13 @@ void drawPiano(const Style& s, PanelState& state, AudioEngine& engine) {
         state.mouseKey.reset();
     }
     if (under && !state.mouseKey) {
-        state.mouseKey = PlayingKey{engine.voices().selectedIndex(), *under};
+        state.mouseKey = PlayingKey{engine.tracks().selectedIndex(), *under};
         // Further down the key is louder, like many pads.
         const float depth = clampf((ImGui::GetMousePos().y - p.y) / h, 0.f, 1.f);
         press(engine, *state.mouseKey, 50 + static_cast<int>(77.f * depth));
     }
 
-    const Voice& played = engine.voices().selected();
+    const Track& played = engine.tracks().selected();
     const auto labelOf = [&](int note) -> const char* {
         const int k = note - lowestNote(state);
         return k >= 0 && k < 24 ? kTypingKeys[static_cast<std::size_t>(k)].label : "";
@@ -169,7 +169,7 @@ void drawPiano(const Style& s, PanelState& state, AudioEngine& engine) {
 
 // --- Top bar -----------------------------------------------------------------------------------
 
-/// Play, the tempo and the click. They are shared by the loops and sequencers of all voices.
+/// Play, the tempo and the click. They are shared by the loops and sequencers of all tracks.
 void drawTransport(const Style& s, AudioEngine& engine) {
     static const ParamInfo tempo{"bpm", "Tempo", 40, 240, 120, "BPM", ParamCurve::Linear, false, 1};
     const bool playing = engine.clock().playing();
@@ -250,7 +250,7 @@ void settingsPopup(const Style& s, PanelState& state, AudioEngine& engine, const
     }
     ImGui::NewLine();
     label("Processor");
-    if (ui::toggle(s, "cores", engine.voices().parallel())) engine.voices().setParallel(!engine.voices().parallel());
+    if (ui::toggle(s, "cores", engine.tracks().parallel())) engine.tracks().setParallel(!engine.tracks().parallel());
     ImGui::SameLine();
     ImGui::TextUnformatted("Spread tracks over several cores");
 
@@ -264,7 +264,7 @@ void settingsPopup(const Style& s, PanelState& state, AudioEngine& engine, const
     }
     label("Notes go to");
     const auto routing = [&](const char* name, Routing r, const char* what) {
-        if (ui::button(s, name, engine.voices().routing() == r)) engine.voices().setRouting(r);
+        if (ui::button(s, name, engine.tracks().routing() == r)) engine.tracks().setRouting(r);
         ui::hint(what);
     };
     routing("Selected track", Routing::Selected, "Your keyboard plays the track that is selected on the panel.");
@@ -275,11 +275,11 @@ void settingsPopup(const Style& s, PanelState& state, AudioEngine& engine, const
     ui::flow(ui::buttonWidth("All tracks"));
     routing("All tracks", Routing::Layered, "Every track plays every note, so different sounds stack up into one.");
     label("Pitch bend");
-    NoteSettings& notes = engine.voices().selected().notes();
+    NoteSettings& notes = engine.tracks().selected().notes();
     ui::slider(s, ui::valueOf(notes, NoteSettings::PBend), 8.f * s.px,
                "±" + paramText(notes.paramInfo(NoteSettings::PBend), notes.param(NoteSettings::PBend)));
     ImGui::SameLine();
-    ImGui::TextDisabled("for track %d", engine.voices().selectedIndex() + 1);
+    ImGui::TextDisabled("for track %d", engine.tracks().selectedIndex() + 1);
 
     ImGui::Spacing();
     if (ui::button(s, "Look for devices again")) state.refreshDevices = true;
@@ -399,7 +399,7 @@ void bar(const Style& s, const char* id, Fn content) {
 
 void drawPanel(PanelState& state, AudioEngine& engine, PresetStore& presets, Controllers& controllers, const HostInfo& host,
                const Theme& theme, const Fonts& fonts) {
-    ui::Mapping mapping{controllers, engine.voices().selectedIndex(), state.mapTarget, false, {}};
+    ui::Mapping mapping{controllers, engine.tracks().selectedIndex(), state.mapTarget, false, {}};
     ui::Help help{controllers.targets(), state.helpTopic, state.helpReveal};
     const Style s{theme, fonts.px, fonts.bold, fonts.small, state.mapping ? &mapping : nullptr, state.help ? &help : nullptr};
     if (!state.mapping) {
@@ -410,7 +410,7 @@ void drawPanel(PanelState& state, AudioEngine& engine, PresetStore& presets, Con
     ui::followControllers(state, engine, presets, controllers);
     ui::followRecorder(state, engine, presets);
     if (ImGui::GetTime() >= state.editedCheck) {
-        for (int v = 0; v < engine.voices().voiceCount(); ++v) state.edited[static_cast<std::size_t>(v)] = presets.edited(engine, v);
+        for (int v = 0; v < engine.tracks().trackCount(); ++v) state.edited[static_cast<std::size_t>(v)] = presets.edited(engine, v);
         state.editedCheck = ImGui::GetTime() + 0.5;
     }
     for (float x = 0.f; engine.scope().pop(x);) state.scope.push_back(x);
@@ -430,7 +430,7 @@ void drawPanel(PanelState& state, AudioEngine& engine, PresetStore& presets, Con
     bar(s, "top", [&] { drawTopBar(s, state, engine, presets, host); });
     if (s.mapping) bar(s, "mapping", [&] { ui::drawMappingBar(s, state, engine, controllers, host); });
 
-    // The top and bottom bars stay put; only the selected voice's page scrolls. The bottom bar's height is
+    // The top and bottom bars stay put; only the selected track's page scrolls. The bottom bar's height is
     // known from the last frame, because it depends on how its content wraps.
     ImGuiStorage* store = ImGui::GetStateStorage();
     const ImGuiID heightId = ImGui::GetID("bottom height");
@@ -438,38 +438,38 @@ void drawPanel(PanelState& state, AudioEngine& engine, PresetStore& presets, Con
     const float pageH = std::max(8.f * s.px, ImGui::GetContentRegionAvail().y - bottomH - ImGui::GetStyle().ItemSpacing.y);
     ImGui::BeginChild("page", ImVec2(0, pageH), ImGuiChildFlags_None, ImGuiWindowFlags_AlwaysVerticalScrollbar);
     /// Draw a section's content. In mapping mode its widgets only show and take assignments.
-    const auto content = [&](bool ofSelectedVoice, auto draw) {
-        mapping.followSelection = ofSelectedVoice;
+    const auto content = [&](bool ofSelectedTrack, auto draw) {
+        mapping.followSelection = ofSelectedTrack;
         ImGui::BeginDisabled(s.mapping || s.help);
         draw();
         ImGui::EndDisabled();
         mapping.followSelection = false;
     };
-    const int count = engine.voices().voiceCount();
+    const int count = engine.tracks().trackCount();
     const auto label = [&](int v) { return std::to_string(v + 1) + " (" + presets.current(v) + ")"; };
     if (sectionHeader(s, "Tracks", (count == 1 ? "1 track" : std::to_string(count) + " tracks") + ", showing " +
-                                       label(engine.voices().selectedIndex()), state.prefs.showVoices))
+                                       label(engine.tracks().selectedIndex()), state.prefs.showTracks))
         content(false, [&] { ui::drawTracks(s, state, engine, presets); });
 
-    // Each voice keeps its own focus. Selecting another one above already counts for this frame.
-    const int number = engine.voices().selectedIndex();
-    Voice& voice = engine.voices().voice(number);
+    // Each track keeps its own focus. Selecting another one above already counts for this frame.
+    const int number = engine.tracks().selectedIndex();
+    Track& track = engine.tracks().track(number);
     ImGui::PushID(number);
-    const bool both = voice.arp().on() && voice.seq().on();
-    const bool spreads = std::min(voice.noteCount(), voice.seq().usedRows()) > 1 || voice.arp().choice(Arpeggiator::PChord) > 0 || voice.arp().choice(Arpeggiator::POctaves) > 1;
+    const bool both = track.arp().on() && track.seq().on();
+    const bool spreads = std::min(track.noteCount(), track.seq().usedRows()) > 1 || track.arp().choice(Arpeggiator::PChord) > 0 || track.arp().choice(Arpeggiator::POctaves) > 1;
     const std::string notesOn =
         both && !spreads ? "Add a chord or more octaves, or the arpeggiator only repeats the note of each step"
         : both           ? "The sequencer plays through the arpeggiator"
-                         : std::string(voice.arp().on() ? "Arpeggiator on" : "Arpeggiator off") +
-                               (voice.seq().on() ? ", sequencer on" : ", sequencer off");
+                         : std::string(track.arp().on() ? "Arpeggiator on" : "Arpeggiator off") +
+                               (track.seq().on() ? ", sequencer on" : ", sequencer off");
     if (sectionHeader(s, "Arpeggiator and sequencer", notesOn, state.prefs.showNotes))
-        content(true, [&] { ui::drawNotes(s, state, engine, voice, number); });
+        content(true, [&] { ui::drawNotes(s, state, engine, track, number); });
     if (sectionHeader(s, "Sound", "Solid arrows carry sound, dashed arrows move a setting", state.prefs.showSound))
-        content(true, [&] { ui::drawSound(s, state, engine, voice); });
+        content(true, [&] { ui::drawSound(s, state, engine, track); });
     int effectsOn = 0;
-    for (const Effect* fx : voice.effects()) effectsOn += fx->on() ? 1 : 0;
+    for (const Effect* fx : track.effects()) effectsOn += fx->on() ? 1 : 0;
     if (sectionHeader(s, "Effects", std::to_string(effectsOn) + " of 10 on", state.prefs.showEffects))
-        content(true, [&] { ui::drawEffects(s, state, engine, voice); });
+        content(true, [&] { ui::drawEffects(s, state, engine, track); });
     ImGui::PopID();
     ImGui::EndChild();
 
@@ -481,8 +481,8 @@ void drawPanel(PanelState& state, AudioEngine& engine, PresetStore& presets, Con
     store->SetFloat(heightId, ImGui::GetItemRectSize().y);
     ImGui::PopStyleVar();
     if (!mapping.clicked.empty()) {
-        // Clicking a voice's number also shows that voice, or its controls couldn't be reached in this mode.
-        if (mapping.clicked.ends_with(".select")) engine.voices().setSelected(mapping.clicked[5] - '1');
+        // Clicking a track's number also shows that track, or its controls couldn't be reached in this mode.
+        if (mapping.clicked.ends_with(".select")) engine.tracks().setSelected(mapping.clicked[5] - '1');
         state.mapTarget = mapping.clicked;
         state.mapNote.clear();
     }

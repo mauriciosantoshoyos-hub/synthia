@@ -9,7 +9,7 @@ using namespace test;
 
 TEST_CASE("every parameter starts at its table default and stays in range") {
     auto eng = makeEngine();
-    eng->voices().voice(0).forEachGroup([](const char* key, ParamOwner& m) {
+    eng->tracks().track(0).forEachGroup([](const char* key, ParamOwner& m) {
         std::set<std::string> ids;
         for (int i = 0; i < m.paramCount(); ++i) {
             const ParamInfo& p = m.paramInfo(i);
@@ -112,7 +112,7 @@ TEST_CASE("amp gain and velocity") {
     CHECK(run(amp, std::vector<float>(9600, 1.f)).back() == doctest::Approx(0.501f).epsilon(0.01));
 }
 
-TEST_CASE("noise colors have energy, and voices don't share the same noise") {
+TEST_CASE("noise colors have energy, and tracks don't share the same noise") {
     for (int color = 0; color <= 2; ++color) {
         Noise a, b;
         b.seed(7u);

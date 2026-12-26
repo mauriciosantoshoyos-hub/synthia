@@ -16,17 +16,17 @@
 
 namespace synth {
 
-/// @brief A fixed set of threads that render voices side by side (spec: "Parallel voice rendering").
+/// @brief A fixed set of threads that render tracks side by side (spec: "Parallel track rendering").
 ///
 /// Threads are created by start(), never while audio runs. run() uses no locks and allocates nothing.
 /// Job number, item count and next item share one atomic word, so a thread that wakes up late can't
 /// take an item from a job it knows nothing about.
-class VoicePool {
+class TrackPool {
 public:
-    VoicePool() = default;
-    VoicePool(const VoicePool&) = delete;
-    VoicePool& operator=(const VoicePool&) = delete;
-    ~VoicePool() { stop(); }
+    TrackPool() = default;
+    TrackPool(const TrackPool&) = delete;
+    TrackPool& operator=(const TrackPool&) = delete;
+    ~TrackPool() { stop(); }
 
     void start(int workers) {
         stop();

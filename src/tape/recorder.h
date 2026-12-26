@@ -5,7 +5,7 @@
 #include "tape/midi_file.h"
 #include "tape/record_format.h"
 #include "tape/wav_file.h"
-#include "voice/voice_manager.h"
+#include "track/track_manager.h"
 
 #include <array>
 #include <atomic>
@@ -37,7 +37,7 @@ struct Recording {
 /// @brief List the recordings in a folder with this ending, newest first.
 std::vector<Recording> listRecordings(const std::filesystem::path& folder, const char* extension);
 
-/// @brief Records the mix and single voices to files, and plays recordings back.
+/// @brief Records the mix and single tracks to files, and plays recordings back.
 ///
 /// The audio thread only moves samples and notes in and out of queues. A thread of its own does the rest, so a
 /// slow disk never disturbs the sound. Recording starts and ends on a block of the audio thread.
@@ -51,16 +51,16 @@ public:
     // --- For the panel and controllers ---
     /// @brief Say how to save the mix, for recordings that start from now on.
     void setMixFormat(const RecordFormat& f);
-    /// @brief Say how to save a voice, and what to call it.
-    void setVoiceFormat(int voice, const RecordFormat& f, const std::string& name);
+    /// @brief Say how to save a track, and what to call it.
+    void setTrackFormat(int track, const RecordFormat& f, const std::string& name);
 
     /// @brief Start or stop recording the mix. Starting ends playback.
     void recordMix(bool on);
     bool recordingMix() const { return mixWanted_; }
     /// Seconds of the mix recorded so far.
     double mixSeconds() const;
-    /// Whether a voice is being saved to a file now.
-    bool recordingVoice(int voice) const;
+    /// Whether a track is being saved to a file now.
+    bool recordingTrack(int track) const;
 
     /// @brief Choose the recording to play. It starts at the beginning and stands still.
     void choose(const std::filesystem::path& path);
@@ -90,14 +90,14 @@ public:
     /// @brief Return `frames` stereo samples of the recording that plays, or nullptr.
     const float* playBlock(int frames);
     /// @brief Take in a block, after everything was mixed.
-    void recordBlock(const float* mix, int frames, float bpm, VoiceManager& voices);
+    void recordBlock(const float* mix, int frames, float bpm, TrackManager& tracks);
 
     /// @brief Follow a changed sample rate. Only while the audio thread stands still.
     void prepare(float sampleRate);
 
 private:
-    static constexpr int kChannels = kMaxVoices + 1;  // the voices, and the mix as the last one
-    static constexpr int kMix = kMaxVoices;
+    static constexpr int kChannels = kMaxTracks + 1;  // the tracks, and the mix as the last one
+    static constexpr int kMix = kMaxTracks;
 
     struct Event {
         enum class Kind : uint8_t { Start, Midi, Stop };
@@ -134,7 +134,7 @@ private:
         std::string name = "mix";
     };
 
-    void capture(Channel& c, bool wanted, const float* l, const float* r, int stride, int frames, float bpm, Voice* voice);
+    void capture(Channel& c, bool wanted, const float* l, const float* r, int stride, int frames, float bpm, Track* track);
 
     void ask(std::function<void()> job);
     void run();
@@ -151,8 +151,8 @@ private:
 
     std::array<std::atomic<Channel*>, kChannels> channels_{};  // made when first needed, and kept
     std::array<std::unique_ptr<Channel>, kChannels> owned_;
-    std::array<std::atomic<bool>, kMaxVoices> voiceWav_{};
-    std::array<std::atomic<bool>, kMaxVoices> voiceMidi_{};
+    std::array<std::atomic<bool>, kMaxTracks> trackWav_{};
+    std::array<std::atomic<bool>, kMaxTracks> trackMidi_{};
     std::atomic<bool> mixWanted_{false};
     std::atomic<int> filesWritten_{0};
     std::atomic<float> rate_{48000.f};

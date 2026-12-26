@@ -6,7 +6,7 @@
 #include "engine/ring_buffer.h"
 #include "notes/clock.h"
 #include "tape/recorder.h"
-#include "voice/voice_manager.h"
+#include "track/track_manager.h"
 
 #include <array>
 
@@ -39,28 +39,28 @@ public:
         panic_ = true;
     }
 
-    /// @brief Start or stop recording a voice, into its loop and to files, as it is set up.
+    /// @brief Start or stop recording a track, into its loop and to files, as it is set up.
     ///
-    /// Starting also selects the voice, so that what is played next goes to the voice that listens. If it fills
+    /// Starting also selects the track, so that what is played next goes to the track that listens. If it fills
     /// the loop, that also turns the loop on and starts the transport.
-    void record(int voice, bool on) {
-        if (on) voices_.setSelected(voice);
-        voices_.setRecording(voice, on);
-        if (on && voices_.voice(voice).looper().filling()) clock_.setPlaying(true);
+    void record(int track, bool on) {
+        if (on) tracks_.setSelected(track);
+        tracks_.setRecording(track, on);
+        if (on && tracks_.track(track).looper().filling()) clock_.setPlaying(true);
     }
-    /// @brief Start or stop recording keys into a voice's sequencer steps. Starting also selects the voice.
+    /// @brief Start or stop recording keys into a track's sequencer steps. Starting also selects the track.
     ///
     /// While the transport runs, the sequencer is switched on, so that the keys follow its rhythm. While it
     /// stands still, they fill one step after the other.
-    void recordSteps(int voice, bool on) {
-        if (on) voices_.setSelected(voice);
-        Sequencer& seq = voices_.voice(voice).seq();
+    void recordSteps(int track, bool on) {
+        if (on) tracks_.setSelected(track);
+        Sequencer& seq = tracks_.track(track).seq();
         if (on && clock_.playing()) seq.setParam(Sequencer::POn, 1.f);
         seq.setRecording(on);
     }
-    /// @brief Start or stop a voice's loop. Starting also starts the transport.
-    void loop(int voice, bool on) {
-        voices_.setLooping(voice, on);
+    /// @brief Start or stop a track's loop. Starting also starts the transport.
+    void loop(int track, bool on) {
+        tracks_.setLooping(track, on);
         if (on) clock_.setPlaying(true);
     }
 
@@ -79,7 +79,7 @@ public:
         r->play();
     }
 
-    VoiceManager& voices() { return voices_; }
+    TrackManager& tracks() { return tracks_; }
     Clock& clock() { return clock_; }
     Metronome& metronome() { return metronome_; }
 
@@ -87,7 +87,7 @@ public:
     int blockSize() const { return blockSize_; }
     float latencyMs() const { return 1000.f * static_cast<float>(blockSize()) / sampleRate(); }
 
-    /// The selected voice's output, for the panel's scope and spectrum.
+    /// The selected track's output, for the panel's scope and spectrum.
     RingBuffer<float, kScopeCap>& scope() { return scope_; }
     /// @brief Return the loudest output sample since the last call.
     float takeOutputPeak() { return peak_.exchange(0.f); }
@@ -104,7 +104,7 @@ private:
     Context ctx_{};
     Clock clock_{};
     Metronome metronome_{};
-    VoiceManager voices_{};
+    TrackManager tracks_{};
     RingBuffer<MidiEvent, 256> panelMidi_{};
     RingBuffer<MidiEvent, 1024> deviceMidi_{};
     RingBuffer<float, kScopeCap> scope_{};

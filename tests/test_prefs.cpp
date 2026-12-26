@@ -23,12 +23,12 @@ TEST_CASE("preferences survive saving, and bad files give defaults") {
     p.bufferSize = 512;
     p.showEffects = false;
     p.mixRecording = {true, false, 16, "~/takes"};
-    p.voiceRecording[2] = {false, {true, true, 32, "/x/y"}};
+    p.trackRecording[2] = {false, {true, true, 32, "/x/y"}};
     p.controllerMaps = {{"Some port", "Some map"}};
     CHECK(parseUiPrefs(dumpUiPrefs(p)) == p);
     const UiPrefs odd = parseUiPrefs(R"({"record_mix":{"wav":false,"bits":5},"record_voices":[3,{"loop":false},{"midi":"x"}]})");
     CHECK(odd.mixRecording == UiPrefs{}.mixRecording);
-    CHECK(odd.voiceRecording == UiPrefs{}.voiceRecording);  // Rec must always have something to record into
+    CHECK(odd.trackRecording == UiPrefs{}.trackRecording);  // Rec must always have something to record into
     for (const char* bad : {"", "{broken", "[]", "7"}) CHECK(parseUiPrefs(bad) == UiPrefs{});
     CHECK(parseUiPrefs(R"({"theme":42,"font_size":"big","buffer_size":300})").bufferSize == 512);
     CHECK_FALSE(parseUiPrefs(R"({"theme":"LIGHT"})").dark);

@@ -31,7 +31,7 @@ bool textField(const char* id, const char* empty, std::string& text, float width
     return true;
 }
 
-/// Quality and folder: the same for the mix and for a voice.
+/// Quality and folder: the same for the mix and for a track.
 void formatFields(const Style& s, PanelState& state, RecordFormat& f, bool withQuality) {
     const float column = 5.5f * s.px;
     if (withQuality) {
@@ -64,8 +64,8 @@ void formatFields(const Style& s, PanelState& state, RecordFormat& f, bool withQ
     ImGui::EndDisabled();
 }
 
-/// Put the notes of a file into a voice's loop.
-void loadNotes(PanelState& state, AudioEngine& engine, int voice, const Recording& file) {
+/// Put the notes of a file into a track's loop.
+void loadNotes(PanelState& state, AudioEngine& engine, int track, const Recording& file) {
     std::ifstream in(file.path, std::ios::binary);
     const std::vector<char> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     const auto notes = readMidiNotes({reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size()});
@@ -74,11 +74,11 @@ void loadNotes(PanelState& state, AudioEngine& engine, int voice, const Recordin
         return;
     }
     const FittedLoop fitted = fitLoop(*notes);
-    Looper& loop = engine.voices().voice(voice).looper();
+    Looper& loop = engine.tracks().track(track).looper();
     loop.setParam(Looper::PBars, static_cast<float>(fitted.bars));
     loop.setNotes(fitted.notes);
-    engine.loop(voice, true);
-    say(state, "Track " + std::to_string(voice + 1) + " plays the notes of " + file.name + " with its own sound." +
+    engine.loop(track, true);
+    say(state, "Track " + std::to_string(track + 1) + " plays the notes of " + file.name + " with its own sound." +
                    (fitted.notes.size() < notes->notes.size() ? " A loop holds 8 bars and 256 notes, so the rest was left out." : ""), 8.0);
 }
 
@@ -222,20 +222,20 @@ void followRecorder(PanelState& state, AudioEngine& engine, const PresetStore& p
         const std::vector<Recording> all = listRecordings(recordFolder(state.prefs.mixRecording), ".wav");
         if (!all.empty()) tape->choose(all.front().path);
     }
-    for (int v = 0; v < kMaxVoices; ++v) {
+    for (int v = 0; v < kMaxTracks; ++v) {
         const std::size_t k = static_cast<std::size_t>(v);
-        const VoiceRecording& r = state.prefs.voiceRecording[k];
-        engine.voices().voice(v).looper().setFilling(r.loop);
+        const TrackRecording& r = state.prefs.trackRecording[k];
+        engine.tracks().track(v).looper().setFilling(r.loop);
         const std::pair<RecordFormat, std::string> now{r.file, "track " + std::to_string(v + 1) + " " + presets.current(v)};
         if (now == state.sentFormats[k]) continue;
-        tape->setVoiceFormat(v, now.first, now.second);
+        tape->setTrackFormat(v, now.first, now.second);
         state.sentFormats[k] = now;
     }
     while (const auto message = tape->takeMessage()) say(state, *message, 10.0);
 }
 
-void drawRecordInto(const Style& s, PanelState& state, AudioEngine& engine, int voice, float width) {
-    VoiceRecording& r = state.prefs.voiceRecording[static_cast<std::size_t>(voice)];
+void drawRecordInto(const Style& s, PanelState& state, AudioEngine& engine, int track, float width) {
+    TrackRecording& r = state.prefs.trackRecording[static_cast<std::size_t>(track)];
     std::string into;
     for (const auto& [on, name] : {std::pair{r.loop, "loop"}, std::pair{r.file.midi, "MIDI"}, std::pair{r.file.wav, "WAV"}})
         if (on) into += (into.empty() ? "" : ", ") + std::string(name);
@@ -252,7 +252,7 @@ void drawRecordInto(const Style& s, PanelState& state, AudioEngine& engine, int 
         ImGui::TextUnformatted(what);
     };
     ImGui::PushFont(s.bold);
-    ImGui::Text("Rec on track %d records into", voice + 1);
+    ImGui::Text("Rec on track %d records into", track + 1);
     ImGui::PopFont();
     option("loop", "its loop", r.loop);
     if (engine.recorder()) {
@@ -261,14 +261,14 @@ void drawRecordInto(const Style& s, PanelState& state, AudioEngine& engine, int 
         if (r.file.wav || r.file.midi) {
             ImGui::Separator();
             formatFields(s, state, r.file, r.file.wav);
-            if (button(s, "Use this for all tracks")) state.prefs.voiceRecording.fill(VoiceRecording{r});
+            if (button(s, "Use this for all tracks")) state.prefs.trackRecording.fill(TrackRecording{r});
         }
         ImGui::Separator();
         if (ImGui::BeginMenu("Load a MIDI file into this track's loop")) {
             const std::vector<Recording> files = listRecordings(recordFolder(r.file), ".mid");
             if (files.empty()) ImGui::TextDisabled("There are none in %s yet.", recordFolder(r.file).c_str());
             for (const Recording& f : files)
-                if (ImGui::MenuItem(f.name.c_str())) loadNotes(state, engine, voice, f);
+                if (ImGui::MenuItem(f.name.c_str())) loadNotes(state, engine, track, f);
             ImGui::EndMenu();
         }
     }

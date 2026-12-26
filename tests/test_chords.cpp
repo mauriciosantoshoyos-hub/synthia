@@ -12,8 +12,8 @@ using namespace test;
 
 namespace {
 /// A plain sine through open filters, so that a note is one line in the spectrum.
-Voice& sineTrack(AudioEngine& e, int notes) {
-    Voice& v = e.voices().voice(0);
+Track& sineTrack(AudioEngine& e, int notes) {
+    Track& v = e.tracks().track(0);
     v.osc().setParam(Oscillator::PWave, 0.f);
     v.filters().setParam(FilterBank::PLpCut, 20000.f);
     v.filters().setParam(FilterBank::PLpRes, 0.f);
@@ -34,7 +34,7 @@ float levelOf(const std::vector<float>& stereo, int note) {
         sum += static_cast<double>(x[i]) * (0.5 - 0.5 * std::cos(6.283185307179586 * static_cast<double>(i) / n)) * std::polar(1.0, -w * static_cast<double>(i));
     return static_cast<float>(4.0 * std::abs(sum) / n);
 }
-std::set<int> shown(const Voice& v) {
+std::set<int> shown(const Track& v) {
     std::set<int> notes;
     for (int n = 0; n < 128; ++n)
         if (v.showsNote(n)) notes.insert(n);
@@ -50,7 +50,7 @@ std::vector<MidiEvent> chord(std::vector<int> notes) {
 TEST_CASE("a track with several notes plays chords, and each key lets go of its own note") {
     auto e = makeEngine();
     e->clock().setPlaying(false);
-    Voice& v = sineTrack(*e, 3);
+    Track& v = sineTrack(*e, 3);
     render(*e, 9600, chord({60, 64, 67}));
     CHECK(shown(v) == std::set<int>{60, 64, 67});
     auto sound = render(*e, 24000);
@@ -71,7 +71,7 @@ TEST_CASE("a track with several notes plays chords, and each key lets go of its 
 
 TEST_CASE("one note at a time stays one note at a time") {
     auto e = makeEngine();
-    Voice& v = sineTrack(*e, 1);
+    Track& v = sineTrack(*e, 1);
     render(*e, 9600, chord({60, 64, 67}));
     CHECK(shown(v) == std::set<int>{67});
     CHECK(v.activeNotes() == 1);
@@ -82,7 +82,7 @@ TEST_CASE("one note at a time stays one note at a time") {
 TEST_CASE("when all notes are taken, the new one replaces a fading one, or else the oldest, without a click") {
     auto e = makeEngine();
     e->clock().setPlaying(false);
-    Voice& v = sineTrack(*e, 2);
+    Track& v = sineTrack(*e, 2);
     v.env().setParam(Envelope::PRelease, 1.f);
     render(*e, 9600, {noteOnEvent(0, 48, 100)});
     render(*e, 9600, {noteOnEvent(0, 52, 100)});
@@ -103,7 +103,7 @@ TEST_CASE("when all notes are taken, the new one replaces a fading one, or else 
 TEST_CASE("the number of notes can change while keys are down, and nothing hangs") {
     auto e = makeEngine();
     e->clock().setPlaying(false);
-    Voice& v = sineTrack(*e, 4);
+    Track& v = sineTrack(*e, 4);
     render(*e, 4800, chord({60, 64, 67, 71}));
     v.notes().setParam(NoteSettings::PNotes, 1.f);
     render(*e, 24000);
@@ -119,7 +119,7 @@ TEST_CASE("the number of notes can change while keys are down, and nothing hangs
 
 TEST_CASE("the pedal holds a chord, and Panic ends it") {
     auto e = makeEngine();
-    Voice& v = sineTrack(*e, 4);
+    Track& v = sineTrack(*e, 4);
     render(*e, 4800, {MidiEvent{0xB0, 64, 127}, noteOnEvent(0, 60, 100), noteOnEvent(0, 64, 100), noteOffEvent(0, 60), noteOffEvent(0, 64)});
     CHECK(shown(v) == std::set<int>{60, 64});
     render(*e, 4800, {MidiEvent{0xB0, 64, 0}});
@@ -145,7 +145,7 @@ TEST_CASE("a chord is louder than a note, but not as much as its notes together"
 TEST_CASE("the copies of a track all follow its settings") {
     auto e = makeEngine();
     e->clock().setPlaying(false);
-    Voice& v = sineTrack(*e, 3);
+    Track& v = sineTrack(*e, 3);
     render(*e, 9600, chord({60, 64, 67}));
     v.osc().setParam(Oscillator::POctave, 1.f);
     render(*e, 9600);
@@ -158,7 +158,7 @@ TEST_CASE("the copies of a track all follow its settings") {
 
 TEST_CASE("a step plays all its rows, and rows without a note of the track keep still and are kept") {
     auto e = makeEngine();
-    Voice& v = sineTrack(*e, 3);
+    Track& v = sineTrack(*e, 3);
     Sequencer& seq = v.seq();
     seq.setParam(Sequencer::PLength, 1.f);
     seq.setParam(Sequencer::PRate, 0.f);
@@ -183,7 +183,7 @@ TEST_CASE("a step plays all its rows, and rows without a note of the track keep 
 
 TEST_CASE("rows with different lengths, ties and the same note twice end when they should") {
     auto e = makeEngine();
-    Voice& v = sineTrack(*e, 3);
+    Track& v = sineTrack(*e, 3);
     Sequencer& seq = v.seq();
     seq.setParam(Sequencer::PLength, 2.f);
     seq.setParam(Sequencer::PRate, 0.f);
@@ -205,7 +205,7 @@ TEST_CASE("rows with different lengths, ties and the same note twice end when th
 
 TEST_CASE("the arpeggiator takes the chord of a step apart") {
     auto e = makeEngine();
-    Voice& v = sineTrack(*e, 3);
+    Track& v = sineTrack(*e, 3);
     Sequencer& seq = v.seq();
     seq.setParam(Sequencer::PLength, 2.f);
     seq.setParam(Sequencer::PRate, 0.f);  // four notes of the arpeggio in each step
@@ -228,7 +228,7 @@ TEST_CASE("the arpeggiator takes the chord of a step apart") {
 TEST_CASE("chords are recorded into the rows of a step") {
     auto e = makeEngine();
     e->clock().setPlaying(false);
-    Voice& v = sineTrack(*e, 3);
+    Track& v = sineTrack(*e, 3);
     Sequencer& seq = v.seq();
     for (int row = 0; row < 3; ++row) seq.setStep(0, {true, 30, 100, 0.5f}, row);  // what was there goes
     const auto notesAt = [&](int i) {
@@ -289,7 +289,7 @@ TEST_CASE("setups keep the number of notes and the chords, and presets leave the
     PresetStore s(SYNTH_PRESET_DIR, user.path());
     auto e = makeEngine();
     s.clear(*e);
-    Voice& v = e->voices().voice(0);
+    Track& v = e->tracks().track(0);
     v.notes().setParam(NoteSettings::PNotes, 5.f);
     for (int row = 0; row < 7; ++row) v.seq().setStep(2, {true, static_cast<uint8_t>(40 + row), 77, 0.3f}, row);
     REQUIRE(s.saveSetup(*e, "Mine", false) == PresetResult::Ok);
@@ -318,11 +318,11 @@ TEST_CASE("setups keep the number of notes and the chords, and presets leave the
 
 TEST_CASE("chords on all tracks need no memory while they play, and stay within limits") {
     auto e = makeEngine();
-    e->voices().setVoiceCount(kMaxVoices);
-    e->voices().setRouting(Routing::Layered);
+    e->tracks().setTrackCount(kMaxTracks);
+    e->tracks().setRouting(Routing::Layered);
     e->clock().setPlaying(true);
-    for (int i = 0; i < kMaxVoices; ++i) {
-        Voice& v = e->voices().voice(i);
+    for (int i = 0; i < kMaxTracks; ++i) {
+        Track& v = e->tracks().track(i);
         v.notes().setParam(NoteSettings::PNotes, 8.f);
         v.seq().setParam(Sequencer::POn, 1.f);
         for (int k = 0; k < 32; ++k)
@@ -334,7 +334,7 @@ TEST_CASE("chords on all tracks need no memory while they play, and stay within 
     trappedAllocations = 0;
     float loudest = 0.f;
     for (int k = 0; k < 200; ++k) {
-        for (int i = 0; i < kMaxVoices; ++i) e->voices().voice(i).notes().setParam(NoteSettings::PNotes, static_cast<float>(1 + (k / 20 + i) % 8));
+        for (int i = 0; i < kMaxTracks; ++i) e->tracks().track(i).notes().setParam(NoteSettings::PNotes, static_cast<float>(1 + (k / 20 + i) % 8));
         allocationTrap = true;
         e->process(out.data(), 256, nullptr, 0);
         allocationTrap = false;

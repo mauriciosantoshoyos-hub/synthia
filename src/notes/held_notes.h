@@ -15,7 +15,7 @@ struct HeldNote {
     uint8_t reasons = 0;
 };
 
-/// @brief The notes a voice is holding, oldest first (spec: "How note sources combine").
+/// @brief The notes a track is holding, oldest first (spec: "How note sources combine").
 ///
 /// A small value type: each function below returns a changed copy.
 struct HeldNotes {

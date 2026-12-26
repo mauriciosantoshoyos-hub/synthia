@@ -22,7 +22,7 @@ struct ControlInput {
 
 /// @brief What the synth says about a control, for the lights on the controller.
 enum class Light {
-    Dark,    // it does nothing now, such as the button of a voice that isn't there
+    Dark,    // it does nothing now, such as the button of a track that isn't there
     Off,
     On,
     Active,  // it is at work at this moment, such as the step that is playing

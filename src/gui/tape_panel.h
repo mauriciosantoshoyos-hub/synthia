@@ -10,7 +10,7 @@ namespace synth::ui {
 void followRecorder(PanelState& state, AudioEngine& engine, const PresetStore& presets);
 
 /// @brief The button next to a track's Rec, with what Rec records into, quality and folder.
-void drawRecordInto(const Style& s, PanelState& state, AudioEngine& engine, int voice, float width);
+void drawRecordInto(const Style& s, PanelState& state, AudioEngine& engine, int track, float width);
 
 /// Height of the tall form, in ems.
 constexpr float kTapeH = 8.45f;

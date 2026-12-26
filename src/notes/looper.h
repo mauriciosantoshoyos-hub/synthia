@@ -50,9 +50,9 @@ inline constexpr std::array<ParamInfo, 4> kLooperParams{{
     {"quantize", "Snap", 0, 3, 2, "", ParamCurve::Linear, false, 1, kQuantizeNames, 4},
 }};
 
-/// @brief A voice's note loop: what was recorded, and whether it plays or records.
+/// @brief A track's note loop: what was recorded, and whether it plays or records.
 ///
-/// It is a plain list that Voice plays and fills. Notes are single atomic words, so the panel can draw and
+/// It is a plain list that Track plays and fills. Notes are single atomic words, so the panel can draw and
 /// replace them while the audio thread uses them.
 class Looper final : public ParamOwner {
 public:

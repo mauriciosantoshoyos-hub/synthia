@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Recording, looping, mute and solo, the click, and which voice the keyboard plays.
+// Recording, looping, mute and solo, the click, and which track the keyboard plays.
 #include "doctest.h"
 #include "helpers.h"
 #include "presets/preset_store.h"
@@ -12,20 +12,20 @@ using namespace test;
 namespace {
 constexpr int kBeat = 24000;  // samples per quarter note at 120 BPM and 48 kHz
 
-/// An engine whose transport starts at beat 0 with the next block, with a one-bar loop on voice 1.
+/// An engine whose transport starts at beat 0 with the next block, with a one-bar loop on track 1.
 std::unique_ptr<AudioEngine> looping(float snap = 0.f) {
     auto e = makeEngine();
-    e->voices().voice(0).looper().setParam(Looper::PBars, 0.f);
-    e->voices().voice(0).looper().setParam(Looper::PQuantize, snap);
+    e->tracks().track(0).looper().setParam(Looper::PBars, 0.f);
+    e->tracks().track(0).looper().setParam(Looper::PQuantize, snap);
     return e;
 }
 /// Render `samples` and list when a new note starts, as (sample, note).
-std::vector<std::pair<int, int>> onsets(AudioEngine& e, int samples, int voice = 0) {
+std::vector<std::pair<int, int>> onsets(AudioEngine& e, int samples, int track = 0) {
     std::vector<std::pair<int, int>> out;
-    int last = e.voices().voice(voice).soundingNote();
+    int last = e.tracks().track(track).soundingNote();
     for (int at = 0; at < samples; at += 32) {
         render(e, 32);
-        const int now = e.voices().voice(voice).soundingNote();
+        const int now = e.tracks().track(track).soundingNote();
         if (now >= 0 && now != last) out.emplace_back(at, now);
         last = now;
     }
@@ -35,7 +35,7 @@ std::vector<std::pair<int, int>> onsets(AudioEngine& e, int samples, int voice =
 
 TEST_CASE("what is played while recording comes back on every round") {
     auto e = looping();
-    Looper& loop = e->voices().voice(0).looper();
+    Looper& loop = e->tracks().track(0).looper();
     e->record(0, true);
     CHECK(loop.on());
     render(*e, kBeat);                               // beat 1: nothing yet
@@ -69,11 +69,11 @@ TEST_CASE("recording goes on over the loop, and a note isn't heard twice on its 
     const auto live = render(*e, 1000, {noteOnEvent(0, 60, 100)});
     render(*e, 256, {noteOffEvent(0, 60)});
     CHECK(onsets(*e, 2 * kBeat).empty());  // it snapped to beat 2, which is just ahead, and stays silent there
-    CHECK(e->voices().voice(0).looper().note(0).start == kLoopTicks);
+    CHECK(e->tracks().track(0).looper().note(0).start == kLoopTicks);
     render(*e, kBeat);  // into the next round
     render(*e, 1000, {noteOnEvent(0, 72, 100)});
     render(*e, 256, {noteOffEvent(0, 72)});
-    CHECK(e->voices().voice(0).looper().size() == 2);
+    CHECK(e->tracks().track(0).looper().size() == 2);
 }
 
 TEST_CASE("a note held past the end of the loop plays across it") {
@@ -83,37 +83,37 @@ TEST_CASE("a note held past the end of the loop plays across it") {
     render(*e, kBeat, {noteOnEvent(0, 60, 100)});  // from 4.5 to 1.5
     render(*e, kBeat, {noteOffEvent(0, 60)});
     e->record(0, false);
-    CHECK(e->voices().voice(0).looper().note(0).length == kLoopTicks);
+    CHECK(e->tracks().track(0).looper().note(0).length == kLoopTicks);
     render(*e, 2 * kBeat + 256);  // just into the held note on the next round
-    CHECK(e->voices().voice(0).soundingNote() == 60);
+    CHECK(e->tracks().track(0).soundingNote() == 60);
     render(*e, kBeat / 2 + 256);  // past the end of the loop
-    CHECK(e->voices().voice(0).soundingNote() == 60);
+    CHECK(e->tracks().track(0).soundingNote() == 60);
     render(*e, kBeat / 2);
-    CHECK(e->voices().voice(0).soundingNote() == -1);
+    CHECK(e->tracks().track(0).soundingNote() == -1);
 }
 
 TEST_CASE("nothing hangs when a loop stops in the middle of a note") {
     for (int way = 0; way < 5; ++way) {
         CAPTURE(way);
         auto e = looping();
-        Looper& loop = e->voices().voice(0).looper();
+        Looper& loop = e->tracks().track(0).looper();
         loop.setNotes({{0, 4 * kLoopTicks - 10, 60, 100}});
         e->loop(0, true);
         render(*e, kBeat);
-        REQUIRE(e->voices().voice(0).soundingNote() == 60);
+        REQUIRE(e->tracks().track(0).soundingNote() == 60);
         if (way == 0) e->loop(0, false);
         if (way == 1) e->clock().setPlaying(false);
         if (way == 2) e->panic();
         if (way == 3) loop.setParam(Looper::PBars, 2.f);
         if (way == 4) loop.clear();
         render(*e, 3 * kBeat + 512);
-        CHECK(e->voices().voice(0).soundingNote() == -1);
+        CHECK(e->tracks().track(0).soundingNote() == -1);
     }
 }
 
 TEST_CASE("a loop plays through the arpeggiator and is kept in a setup, not in a preset") {
     auto e = looping();
-    Voice& v = e->voices().voice(0);
+    Track& v = e->tracks().track(0);
     v.looper().setNotes({{0, 4 * kLoopTicks - 1, 60, 100}, {0, 4 * kLoopTicks - 1, 64, 100}, {0, 4 * kLoopTicks - 1, 67, 100}});
     v.arp().setParam(Arpeggiator::POn, 1.f);
     e->loop(0, true);
@@ -124,11 +124,11 @@ TEST_CASE("a loop plays through the arpeggiator and is kept in a setup, not in a
     v.looper().setParam(Looper::PRecord, 1.f);
     auto f = makeEngine();
     REQUIRE(applySetup(*f, dumpSetup(*e)));
-    CHECK(f->voices().voice(0).looper().notes() == v.looper().notes());
-    CHECK(f->voices().voice(0).looper().on());
-    CHECK_FALSE(f->voices().voice(0).looper().recording());
+    CHECK(f->tracks().track(0).looper().notes() == v.looper().notes());
+    CHECK(f->tracks().track(0).looper().on());
+    CHECK_FALSE(f->tracks().track(0).looper().recording());
     const auto before = v.looper().notes();
-    REQUIRE(applyPreset(v, dumpPreset(f->voices().voice(3))));
+    REQUIRE(applyPreset(v, dumpPreset(f->tracks().track(3))));
     CHECK(v.looper().notes() == before);
 }
 
@@ -139,60 +139,60 @@ TEST_CASE("the loop takes no more notes than it can hold, and odd files are read
     CHECK(loop.add({0, 1, 60, 100}) == -1);
     auto e = makeEngine();
     REQUIRE(applySetup(*e, R"({"voices":1,"voice":[{"loop":{"on":1,"bars":99,"notes":[[1,2],7,[-5,1e99,500,0],["a",1,2,3]]}}]})"));
-    CHECK(e->voices().voice(0).looper().size() == 2);
+    CHECK(e->tracks().track(0).looper().size() == 2);
     render(*e, 48000);
     auto many = looping();
     std::vector<LoopNote> all;
     for (int i = 0; i < Looper::kCapacity; ++i) all.push_back({0, 100, static_cast<uint8_t>(i % 128), 100});
-    many->voices().voice(0).looper().setNotes(all);
+    many->tracks().track(0).looper().setNotes(all);
     many->loop(0, true);
     CHECK(peak(render(*many, 48000)) <= 1.f);
 }
 
-TEST_CASE("a chord is recorded on all the voices that share it") {
+TEST_CASE("a chord is recorded on all the tracks that share it") {
     auto e = makeEngine();
-    e->voices().setVoiceCount(3);
-    e->voices().setRouting(Routing::RoundRobin);
+    e->tracks().setTrackCount(3);
+    e->tracks().setRouting(Routing::RoundRobin);
     e->record(1, true);
     render(*e, kBeat, {noteOnEvent(0, 60, 100), noteOnEvent(0, 64, 100), noteOnEvent(0, 67, 100)});
     render(*e, 256, {noteOffEvent(0, 60), noteOffEvent(0, 64), noteOffEvent(0, 67)});
     std::set<int> notes;
     for (int v = 0; v < 3; ++v) {
-        REQUIRE(e->voices().voice(v).looper().size() == 1);
-        notes.insert(e->voices().voice(v).looper().note(0).note);
+        REQUIRE(e->tracks().track(v).looper().size() == 1);
+        notes.insert(e->tracks().track(v).looper().note(0).note);
     }
     CHECK(notes == std::set<int>{60, 64, 67});
 }
 
-TEST_CASE("the keyboard can follow the selected voice") {
+TEST_CASE("the keyboard can follow the selected track") {
     auto e = makeEngine();
-    e->voices().setVoiceCount(3);
-    e->voices().setRouting(Routing::Selected);
+    e->tracks().setTrackCount(3);
+    e->tracks().setRouting(Routing::Selected);
     render(*e, 256, {noteOnEvent(5, 60, 100), MidiEvent{0xE5, 127, 127}});
-    CHECK(e->voices().voice(0).soundingNote() == 60);
-    e->voices().setSelected(2);
+    CHECK(e->tracks().track(0).soundingNote() == 60);
+    e->tracks().setSelected(2);
     render(*e, 256, {noteOnEvent(5, 69, 100)});
-    CHECK(e->voices().voice(2).soundingNote() == 69);
-    CHECK(e->voices().voice(1).soundingNote() == -1);
+    CHECK(e->tracks().track(2).soundingNote() == 69);
+    CHECK(e->tracks().track(1).soundingNote() == -1);
     render(*e, 256, {noteOffEvent(5, 60), noteOffEvent(5, 69)});
-    CHECK(e->voices().voice(0).soundingNote() == -1);  // the key went up after the selection moved on
-    CHECK(e->voices().voice(2).soundingNote() == -1);
+    CHECK(e->tracks().track(0).soundingNote() == -1);  // the key went up after the selection moved on
+    CHECK(e->tracks().track(2).soundingNote() == -1);
     render(*e, 48000);
-    e->voices().setSelected(0);
-    e->voices().mixer().setMuted(2, true);
+    e->tracks().setSelected(0);
+    e->tracks().mixer().setMuted(2, true);
     CHECK(risingCrossings(leftOf(render(*e, 48000, {noteOnEvent(5, 69, 100)}))) == doctest::Approx(440).epsilon(0.01));
 }
 
 TEST_CASE("mute and solo") {
     auto e = makeEngine();
-    e->voices().setVoiceCount(2);
-    FinalMixer& mix = e->voices().mixer();
+    e->tracks().setTrackCount(2);
+    FinalMixer& mix = e->tracks().mixer();
     render(*e, 9600, {noteOnEvent(0, 60, 100), noteOnEvent(1, 60, 100)});
     const auto level = [&] {
         render(*e, 4800);
         return rms(render(*e, 9600));
     };
-    mix.setVoiceLevelDb(1, -20.f);
+    mix.setTrackLevelDb(1, -20.f);
     const float both = level();
     mix.setSoloed(1, true);
     const float second = level();
@@ -203,9 +203,9 @@ TEST_CASE("mute and solo") {
     mix.setMuted(1, false);
     mix.setSoloed(1, false);
     CHECK(level() == doctest::Approx(both).epsilon(0.1));
-    // The solo of a voice that was taken away must not silence the rest.
+    // The solo of a track that was taken away must not silence the rest.
     mix.setSoloed(1, true);
-    e->voices().setVoiceCount(1);
+    e->tracks().setTrackCount(1);
     CHECK(level() > 0.5f * both);
 }
 
@@ -226,42 +226,42 @@ TEST_CASE("the click sounds on every beat, and only while it is on") {
     CHECK(peak(render(*e, 2 * kBeat)) == 0.f);
 }
 
-TEST_CASE("removing a voice in the middle leaves the others as they were") {
+TEST_CASE("removing a track in the middle leaves the others as they were") {
     PresetStore s(SYNTH_PRESET_DIR, "/nonexistent");
     auto e = makeEngine();
     s.clear(*e);
-    e->voices().setVoiceCount(4);
+    e->tracks().setTrackCount(4);
     const char* names[] = {"Acid 303", "Pluck", "Marimba", "Aurora"};
     for (int v = 0; v < 4; ++v) {
         REQUIRE(s.load(*e, v, names[v]) == PresetResult::Ok);
-        e->voices().mixer().setVoiceLevelDb(v, -static_cast<float>(v));
-        e->voices().voice(v).looper().setNotes({{v, 10, static_cast<uint8_t>(60 + v), 100}});
+        e->tracks().mixer().setTrackLevelDb(v, -static_cast<float>(v));
+        e->tracks().track(v).looper().setNotes({{v, 10, static_cast<uint8_t>(60 + v), 100}});
     }
-    e->voices().mixer().setMuted(3, true);
-    e->voices().voice(3).filters().setParam(FilterBank::PLpCut, 777.f);
-    const std::string last = dumpPreset(e->voices().voice(3));
-    e->voices().setSelected(2);
-    s.removeVoice(*e, 1);
-    CHECK(e->voices().voiceCount() == 3);
-    CHECK(e->voices().selectedIndex() == 1);
+    e->tracks().mixer().setMuted(3, true);
+    e->tracks().track(3).filters().setParam(FilterBank::PLpCut, 777.f);
+    const std::string last = dumpPreset(e->tracks().track(3));
+    e->tracks().setSelected(2);
+    s.removeTrack(*e, 1);
+    CHECK(e->tracks().trackCount() == 3);
+    CHECK(e->tracks().selectedIndex() == 1);
     CHECK(s.current(0) == "Acid 303");
     CHECK(s.current(1) == "Marimba");
     CHECK(s.current(2) == "Aurora");
-    CHECK(dumpPreset(e->voices().voice(2)) == last);
+    CHECK(dumpPreset(e->tracks().track(2)) == last);
     CHECK(s.edited(*e, 2));
     CHECK_FALSE(s.edited(*e, 1));
-    CHECK(e->voices().mixer().voiceLevelDb(2) == -3.f);
-    CHECK(e->voices().mixer().muted(2));
-    CHECK(e->voices().voice(2).looper().note(0).note == 63);
-    e->voices().setVoiceCount(4);
+    CHECK(e->tracks().mixer().trackLevelDb(2) == -3.f);
+    CHECK(e->tracks().mixer().muted(2));
+    CHECK(e->tracks().track(2).looper().note(0).note == 63);
+    e->tracks().setTrackCount(4);
     CHECK(s.current(3) == "Pluck");
-    CHECK(e->voices().voice(3).looper().note(0).note == 61);
+    CHECK(e->tracks().track(3).looper().note(0).note == 61);
 }
 
 TEST_CASE("steps are recorded one after the other while the sequencer stands still") {
     auto e = makeEngine();
     e->clock().setPlaying(false);
-    Sequencer& seq = e->voices().voice(0).seq();
+    Sequencer& seq = e->tracks().track(0).seq();
     seq.setParam(Sequencer::PLength, 4.f);
     seq.setStep(1, {true, 33, 100, 0.9f});
     seq.setStep(2, {true, 34, 100, 0.9f});
@@ -282,7 +282,7 @@ TEST_CASE("steps are recorded one after the other while the sequencer stands sti
     CHECK(seq.step(1).gate == doctest::Approx(0.9f));  // step by step, the gate stays as it was set
     CHECK_FALSE(seq.step(2).on);
     CHECK(seq.step(3).note == 64);
-    CHECK(e->voices().voice(0).soundingNote() == 64);  // and every key is heard
+    CHECK(e->tracks().track(0).soundingNote() == 64);  // and every key is heard
     e->recordSteps(0, false);
     render(*e, 256, {noteOffEvent(0, 64), noteOnEvent(0, 70, 70)});
     CHECK(seq.step(0).note == 60);
@@ -293,7 +293,7 @@ TEST_CASE("steps are recorded one after the other while the sequencer stands sti
 TEST_CASE("while the sequencer plays, notes go to the nearest step and are heard once") {
     constexpr int kStep = kBeat / 4;
     auto e = makeEngine();
-    Sequencer& seq = e->voices().voice(0).seq();
+    Sequencer& seq = e->tracks().track(0).seq();
     e->recordSteps(0, true);
     CHECK(seq.on());
     render(*e, 2 * kStep + 1500);  // a little after step 3
@@ -329,7 +329,7 @@ TEST_CASE("a long note fills one whole step, and every order records where it pl
     for (int order = 0; order < 4; ++order) {
         CAPTURE(order);
         auto e = makeEngine();
-        Sequencer& seq = e->voices().voice(0).seq();
+        Sequencer& seq = e->tracks().track(0).seq();
         seq.setParam(Sequencer::PLength, 8.f);
         seq.setParam(Sequencer::PDirection, static_cast<float>(order));
         e->recordSteps(0, true);
@@ -348,31 +348,31 @@ TEST_CASE("recording steps takes all keys, and nothing hangs when it ends") {
         CAPTURE(static_cast<int>(routing));
         auto e = makeEngine();
         e->clock().setPlaying(false);
-        e->voices().setVoiceCount(3);
-        e->voices().setRouting(routing);
+        e->tracks().setTrackCount(3);
+        e->tracks().setRouting(routing);
         e->recordSteps(1, true);
-        CHECK(e->voices().selectedIndex() == 1);
+        CHECK(e->tracks().selectedIndex() == 1);
         render(*e, 256);
         render(*e, 256, {noteOnEvent(0, 60, 100)});
         render(*e, 256, {noteOffEvent(0, 60)});
         render(*e, 256, {noteOnEvent(0, 62, 100)});
-        CHECK(e->voices().voice(1).seq().step(0).note == 60);
-        CHECK(e->voices().voice(1).seq().step(1).note == 62);
-        CHECK_FALSE(e->voices().voice(0).seq().step(0).on);
+        CHECK(e->tracks().track(1).seq().step(0).note == 60);
+        CHECK(e->tracks().track(1).seq().step(1).note == 62);
+        CHECK_FALSE(e->tracks().track(0).seq().step(0).on);
         e->recordSteps(1, false);
         render(*e, 256);
         render(*e, 256, {noteOffEvent(0, 62)});
-        for (int v = 0; v < 3; ++v) CHECK(e->voices().voice(v).soundingNote() == -1);
+        for (int v = 0; v < 3; ++v) CHECK(e->tracks().track(v).soundingNote() == -1);
         e->recordSteps(1, true);
-        e->voices().setSelected(2);
-        CHECK_FALSE(e->voices().voice(1).seq().recording());
+        e->tracks().setSelected(2);
+        CHECK_FALSE(e->tracks().track(1).seq().recording());
     }
 }
 
 TEST_CASE("a sequence plays through the arpeggiator as chords") {
     constexpr int kStep = kBeat / 4;
     auto e = makeEngine();
-    Voice& v = e->voices().voice(0);
+    Track& v = e->tracks().track(0);
     v.seq().setParam(Sequencer::PLength, 2.f);
     v.seq().setParam(Sequencer::PRate, 0.f);  // quarter notes, with four notes of the arpeggio in each
     v.seq().setStep(0, {true, 60, 100, 0.2f});  // the short gate doesn't cut the arpeggio off

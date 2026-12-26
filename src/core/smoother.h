@@ -10,7 +10,7 @@ namespace synth {
 
 /// @brief One-pole smoother (about 5 ms) so that moving a control never clicks.
 ///
-/// The first target after a reset is taken at once: a fresh voice must not fade in from zero.
+/// The first target after a reset is taken at once: a fresh track must not fade in from zero.
 struct Smoother {
     float current = 0.f;
     float target = 0.f;

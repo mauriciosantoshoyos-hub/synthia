@@ -26,13 +26,13 @@ void AudioEngine::prepare(float sampleRate, int blockSize) {
     blockSize_ = std::clamp(blockSize, 16, 8192);
     ctx_.setSampleRate(sampleRate);
     ctx_.blockSize = blockSize_;
-    voices_.prepare(sampleRate, kMaxBlock);
+    tracks_.prepare(sampleRate, kMaxBlock);
     if (Recorder* r = recorder_) r->prepare(sampleRate);
     reset();
 }
 
 void AudioEngine::reset() {
-    voices_.reset();
+    tracks_.reset();
     clock_.reset();
     panelMidi_.clear();
     deviceMidi_.clear();
@@ -74,7 +74,7 @@ void AudioEngine::process(float* out, int frames, const MidiEvent* events, int e
     if (!out || frames <= 0) return;
     const auto began = std::chrono::steady_clock::now();
     const ScopedNoDenormals noDenormals;
-    if (panic_.exchange(false)) voices_.silenceAll();
+    if (panic_.exchange(false)) tracks_.silenceAll();
 
     const int n = collect(events, eventCount, frames, blockTime);
     int first = 0;
@@ -100,15 +100,15 @@ void AudioEngine::processChunk(float* out, int frames, const MidiEvent* events, 
     ctx_.beatStart = span.start;
     ctx_.beatsPerSample = span.perSample;
     Recorder* const recorder = recorder_.load(std::memory_order_acquire);
-    voices_.process(out, frames, ctx_, events, eventCount, recorder ? recorder->playBlock(frames) : nullptr);
-    if (recorder) recorder->recordBlock(out, frames, ctx_.bpm, voices_);  // without the click
+    tracks_.process(out, frames, ctx_, events, eventCount, recorder ? recorder->playBlock(frames) : nullptr);
+    if (recorder) recorder->recordBlock(out, frames, ctx_.bpm, tracks_);  // without the click
     metronome_.process(out, frames, ctx_);
 
     float peak = peak_;
     for (int i = 0; i < frames * 2; ++i) peak = std::max(peak, std::fabs(out[i]));
     peak_ = peak;
-    const float* l = voices_.selectedLeft();
-    const float* r = voices_.selectedRight();
+    const float* l = tracks_.selectedLeft();
+    const float* r = tracks_.selectedRight();
     for (int i = 0; i < frames; ++i) scope_.push(0.5f * (l[i] + r[i]));
 }
 

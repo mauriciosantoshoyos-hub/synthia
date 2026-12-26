@@ -29,7 +29,7 @@ float shape(float x, int mode) {
     return std::tanh(x + bias) - std::tanh(bias);
 }
 
-// A typical voice peaks near this level; the curve keeps it equally loud at any drive.
+// A typical track peaks near this level; the curve keeps it equally loud at any drive.
 constexpr float kReferenceLevel = 0.5f;
 
 float compensation(int mode, float gain) {

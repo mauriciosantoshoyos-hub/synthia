@@ -14,14 +14,14 @@ void say(PanelState& state, std::string text, double seconds = 5.0);
 /// @brief A line of a list, with its text in the middle and a note at the right end. A click doesn't close the menu.
 bool listRow(const Style& s, const std::string& name, bool selected, const std::string& note);
 
-/// @brief Go to the next or previous preset of a voice.
+/// @brief Go to the next or previous preset of a track.
 /// @param direction 1 or -1.
-void stepPreset(PanelState& state, AudioEngine& engine, PresetStore& presets, int voice, int direction);
+void stepPreset(PanelState& state, AudioEngine& engine, PresetStore& presets, int track, int direction);
 
-/// @brief The preset of one voice, with everything that can be done to it. It touches no other voice.
+/// @brief The preset of one track, with everything that can be done to it. It touches no other track.
 /// @param menuWidth Width of the list of presets while it is closed, in pixels.
-void drawVoicePreset(const Style& s, PanelState& state, AudioEngine& engine, PresetStore& presets, int voice, float menuWidth);
-/// @brief Load and save setups. They replace all voices at once, so they live apart from the presets and say so.
+void drawTrackPreset(const Style& s, PanelState& state, AudioEngine& engine, PresetStore& presets, int track, float menuWidth);
+/// @brief Load and save setups. They replace all tracks at once, so they live apart from the presets and say so.
 void drawSetups(const Style& s, PanelState& state, AudioEngine& engine, PresetStore& presets);
 
 }  // namespace synth::ui

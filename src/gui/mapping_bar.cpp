@@ -46,18 +46,18 @@ void listen(PanelState& state, Controllers& controllers) {
     state.mapTarget.clear();
 }
 
-/// The chosen control: for one voice or for the selected one, and a way to take its assignment off.
+/// The chosen control: for one track or for the selected one, and a way to take its assignment off.
 void drawChosen(const Style& s, PanelState& state, AudioEngine& engine, Controllers& controllers) {
     const std::string following = ControlTargets::followingSelection(state.mapTarget);
-    const std::string exact = ControlTargets::forVoice(state.mapTarget, engine.voices().selectedIndex());
+    const std::string exact = ControlTargets::forTrack(state.mapTarget, engine.tracks().selectedIndex());
     if (following != exact && controllers.targets().find(following)) {
         const bool follows = state.mapTarget == following;
-        const std::string voice = "Track " + exact.substr(5, 1) + " only";
-        flow(buttonWidth("Selected track") + buttonWidth(voice.c_str()));
+        const std::string track = "Track " + exact.substr(5, 1) + " only";
+        flow(buttonWidth("Selected track") + buttonWidth(track.c_str()));
         if (button(s, "Selected track", follows)) state.mapTarget = following;
         hint("The control always works the track that is selected.");
         ImGui::SameLine(0, 0.2f * s.px);
-        if (button(s, voice.c_str(), !follows)) state.mapTarget = exact;
+        if (button(s, track.c_str(), !follows)) state.mapTarget = exact;
         hint("The control always works this track, whichever is selected.");
     }
     const std::string controls = controllers.controlsFor(state.mapTarget);
@@ -191,9 +191,9 @@ void drawMappingBar(const Style& s, PanelState& state, AudioEngine& engine, Cont
 
 void followControllers(PanelState& state, AudioEngine& engine, PresetStore& presets, Controllers& controllers) {
     for (const std::string& pressed : controllers.mapper().takePresses()) {
-        const std::string id = ControlTargets::forVoice(pressed, engine.voices().selectedIndex());
-        if (id == "voices.add") addVoice(engine);
-        else if (id == "voices.remove") removeVoice(state, engine, presets, engine.voices().selectedIndex());
+        const std::string id = ControlTargets::forTrack(pressed, engine.tracks().selectedIndex());
+        if (id == "voices.add") addTrack(engine);
+        else if (id == "voices.remove") removeTrack(state, engine, presets, engine.tracks().selectedIndex());
         else if (id.size() > 7 && id.compare(6, 8, ".preset.") == 0)
             stepPreset(state, engine, presets, id[5] - '1', id.ends_with("next") ? 1 : -1);
     }

@@ -33,7 +33,7 @@ struct Rig {
         REQUIRE(store.forPort(kApcPort));
         map = store.forPort(kApcPort)->map;
         mapper.use({{kApcPort, map}});
-        e->voices().setVoiceCount(3);
+        e->tracks().setTrackCount(3);
     }
     bool pad(int note) { return mapper.handle(noteOnEvent(0, note, 127), kApcPort); }
     /// The color of a pad now, after taking every change.
@@ -80,21 +80,21 @@ TEST_CASE("every factory map is sound: known targets, one input per control, kno
 TEST_CASE("everything on the panel can be assigned, and works") {
     auto e = makeEngine();
     const ControlTargets targets(*e);
-    e->voices().setVoiceCount(2);
-    e->voices().setSelected(1);
-    // Every parameter of every voice has an id that leads back to it.
-    for (int v = 0; v < kMaxVoices; ++v) {
+    e->tracks().setTrackCount(2);
+    e->tracks().setSelected(1);
+    // Every parameter of every track has an id that leads back to it.
+    for (int v = 0; v < kMaxTracks; ++v) {
         const auto check = [&](const char*, ParamOwner& m) {
             for (int i = 0; i < m.paramCount(); ++i) {
                 const std::string id = targets.idOf(&m, i);
                 CAPTURE(id);
                 REQUIRE(targets.find(id));
                 REQUIRE(targets.find(ControlTargets::followingSelection(id)));
-                CHECK(ControlTargets::forVoice(ControlTargets::followingSelection(id), v) == id);
+                CHECK(ControlTargets::forTrack(ControlTargets::followingSelection(id), v) == id);
             }
         };
-        e->voices().voice(v).forEachGroup(check);
-        check("loop", e->voices().voice(v).looper());
+        e->tracks().track(v).forEachGroup(check);
+        check("loop", e->tracks().track(v).looper());
     }
     for (const auto& [id, t] : targets.all()) {
         CAPTURE(id);
@@ -115,10 +115,10 @@ TEST_CASE("everything on the panel can be assigned, and works") {
             if (x != 0.5f && (id.find("voice1") == 0 || id.find("selected") == 0)) CHECK(at == doctest::Approx(x));
         }
     }
-    e->voices().setSelected(1);
+    e->tracks().setSelected(1);
     targets.find("selected.filters.lp.cutoff")->move(0.f);
-    CHECK(e->voices().voice(1).filters().param(FilterBank::PLpCut) == 20.f);
-    CHECK(e->voices().voice(0).filters().param(FilterBank::PLpCut) != 20.f);
+    CHECK(e->tracks().track(1).filters().param(FilterBank::PLpCut) == 20.f);
+    CHECK(e->tracks().track(0).filters().param(FilterBank::PLpCut) != 20.f);
     CHECK(targets.find("voice1.filters.lp.cutoff")->name == "Track 1: Low-pass Cutoff");
     CHECK(targets.find("voice1.filters.lp.on")->name == "Track 1: Low-pass on/off");
     CHECK(ControlTargets::followingSelection("voices.add") == "voices.add");
@@ -126,53 +126,53 @@ TEST_CASE("everything on the panel can be assigned, and works") {
 
 TEST_CASE("the APC mini's faders mix, and wait for the value on the screen") {
     Rig r;
-    FinalMixer& mix = r.e->voices().mixer();
-    mix.setVoiceLevelDb(1, 0.f);  // at 0.909 of the way up
+    FinalMixer& mix = r.e->tracks().mixer();
+    mix.setTrackLevelDb(1, 0.f);  // at 0.909 of the way up
     CHECK(r.mapper.handle(control(49, 10), kApcPort));
-    CHECK(mix.voiceLevelDb(1) == 0.f);  // far away: nothing jumps
+    CHECK(mix.trackLevelDb(1) == 0.f);  // far away: nothing jumps
     const auto waiting = r.mapper.takeWaiting();
     REQUIRE(waiting);
     CHECK(waiting->control == "Fader 2");
     CHECK(waiting->turnUp);
     r.mapper.handle(control(49, 60), kApcPort);
-    CHECK(mix.voiceLevelDb(1) == 0.f);
+    CHECK(mix.trackLevelDb(1) == 0.f);
     r.mapper.handle(control(49, 120), kApcPort);  // a quick move past it takes over
-    CHECK(mix.voiceLevelDb(1) == doctest::Approx(-60.f + 66.f * 120.f / 127.f));
+    CHECK(mix.trackLevelDb(1) == doctest::Approx(-60.f + 66.f * 120.f / 127.f));
     r.mapper.handle(control(49, 0), kApcPort);
-    CHECK(mix.voiceLevelDb(1) == kSilentDb);
-    mix.setVoiceLevelDb(1, -6.f);  // moved with the mouse: the fader has to catch up again
+    CHECK(mix.trackLevelDb(1) == kSilentDb);
+    mix.setTrackLevelDb(1, -6.f);  // moved with the mouse: the fader has to catch up again
     r.mapper.handle(control(49, 2), kApcPort);
-    CHECK(mix.voiceLevelDb(1) == -6.f);
+    CHECK(mix.trackLevelDb(1) == -6.f);
     CHECK_FALSE(r.mapper.handle(control(49, 90), "Some keyboard"));
 }
 
-TEST_CASE("the APC mini's pads work the voices and light up") {
+TEST_CASE("the APC mini's pads work the tracks and light up") {
     Rig r;
-    VoiceManager& voices = r.e->voices();
+    TrackManager& tracks = r.e->tracks();
     auto lights = r.lights();
     CHECK(lights.size() == 64 + 16);
     const int white = 3, red = 5, green = 21, blue = 45, orange = 9;
-    CHECK(lights[56] == light(0x96, 56, white));  // voice 1 is selected: bright
-    CHECK(lights[57] == light(0x91, 57, white));  // voice 2 is there: dim
-    CHECK(lights[59] == light(0x90, 59, 0));      // voice 4 isn't: dark
+    CHECK(lights[56] == light(0x96, 56, white));  // track 1 is selected: bright
+    CHECK(lights[57] == light(0x91, 57, white));  // track 2 is there: dim
+    CHECK(lights[59] == light(0x90, 59, 0));      // track 4 isn't: dark
     CHECK(r.mapper.lightChanges(1000).empty());
 
     CHECK(r.pad(58));
-    CHECK(voices.selectedIndex() == 2);
+    CHECK(tracks.selectedIndex() == 2);
     CHECK(r.pad(59));  // a dark pad does nothing
-    CHECK(voices.selectedIndex() == 2);
+    CHECK(tracks.selectedIndex() == 2);
     r.pad(48 + 1);
-    CHECK(voices.voice(1).looper().recording());
-    CHECK(voices.voice(1).looper().on());
-    CHECK(voices.selectedIndex() == 1);  // what is played next is meant for the voice that records
+    CHECK(tracks.track(1).looper().recording());
+    CHECK(tracks.track(1).looper().on());
+    CHECK(tracks.selectedIndex() == 1);  // what is played next is meant for the track that records
     r.pad(40);
-    CHECK(voices.voice(0).looper().on());
+    CHECK(tracks.track(0).looper().on());
     r.pad(32 + 2);
-    CHECK(voices.mixer().soloed(2));
+    CHECK(tracks.mixer().soloed(2));
     r.pad(24 + 4);
-    CHECK(voices.voice(1).seq().step(4).on);  // the steps follow the selection
+    CHECK(tracks.track(1).seq().step(4).on);  // the steps follow the selection
     r.pad(100);
-    CHECK(voices.mixer().muted(0));
+    CHECK(tracks.mixer().muted(0));
     lights = r.lights();
     CHECK(lights[57] == light(0x96, 57, white));
     CHECK(lights[58] == light(0x91, 58, white));
@@ -185,7 +185,7 @@ TEST_CASE("the APC mini's pads work the voices and light up") {
     r.pad(100);
     CHECK(r.lights()[100] == light(0x90, 100, 0));
 
-    r.pad(118);  // adding a voice is the panel's business
+    r.pad(118);  // adding a track is the panel's business
     CHECK(r.mapper.takePresses() == std::vector<std::string>{"voices.add"});
     CHECK(r.mapper.takePresses().empty());
     CHECK(r.mapper.handle(noteOffEvent(0, 118), kApcPort));  // no pad ever plays a note
@@ -205,7 +205,7 @@ TEST_CASE("mapping mode: listen for a control and assign it") {
     const auto heard = r.mapper.takeHeard();
     REQUIRE(heard);
     CHECK(heard->input == ControlInput{ControlInput::Kind::Control, 1, 48});
-    CHECK(r.e->voices().mixer().voiceLevelDb(0) == 0.f);  // nothing moved
+    CHECK(r.e->tracks().mixer().trackLevelDb(0) == 0.f);  // nothing moved
     r.mapper.listen(false);
 
     ControlMap changed = assigned(r.map, heard->input, "selected.filters.lp.cutoff");
@@ -214,7 +214,7 @@ TEST_CASE("mapping mode: listen for a control and assign it") {
     changed.pickup = false;
     r.mapper.use({{kApcPort, changed}});
     r.mapper.handle(control(48, 127), kApcPort);
-    CHECK(r.e->voices().voice(0).filters().param(FilterBank::PLpCut) == 20000.f);
+    CHECK(r.e->tracks().track(0).filters().param(FilterBank::PLpCut) == 20000.f);
     CHECK(unassigned(changed, "selected.filters.lp.cutoff").controlsFor("selected.filters.lp.cutoff").empty());
 }
 
@@ -240,10 +240,10 @@ TEST_CASE("a keyboard with knobs plays notes, except on keys that got a job") {
     CHECK(mapper.handle(noteOnEvent(0, 36, 100), "Keys"));
     CHECK(e->clock().playing() != playing);
     mapper.handle(control(21, 127), "Keys");
-    CHECK(e->voices().voice(0).dist().choice(DistortionFx::PMode) == 2);
+    CHECK(e->tracks().track(0).dist().choice(DistortionFx::PMode) == 2);
     // A button that sends 127 and then 0 is one press.
     for (const int value : {127, 0, 127, 0, 127, 0}) mapper.handle(control(22, value), "Keys");
-    CHECK(e->voices().voice(0).dist().on());
+    CHECK(e->tracks().track(0).dist().on());
 }
 
 TEST_CASE("map files: own ones come first, and damaged ones are named") {
@@ -281,7 +281,7 @@ TEST_CASE("map files: own ones come first, and damaged ones are named") {
 
 TEST_CASE("a controller, the panel and the sound can work at the same time") {
     Rig r;
-    r.e->voices().setVoiceCount(4);
+    r.e->tracks().setTrackCount(4);
     std::atomic<bool> done{false};
     std::thread midi([&] {  // every control, over and over
         for (int i = 0; !done; ++i) {

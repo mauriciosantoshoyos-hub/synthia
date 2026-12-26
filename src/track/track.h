@@ -12,7 +12,7 @@
 #include "notes/held_notes.h"
 #include "notes/looper.h"
 #include "notes/sequencer.h"
-#include "voice/note_copy.h"
+#include "track/note_copy.h"
 
 #include <algorithm>
 #include <array>
@@ -26,7 +26,7 @@ namespace synth {
 constexpr int kMaxBlock = 1024;
 constexpr int kFxCount = 10;
 
-/// @brief How the voice turns held notes into sounding ones, and how many of them it plays at once.
+/// @brief How the track turns held notes into sounding ones, and how many of them it plays at once.
 class NoteSettings final : public ParamOwner {
 public:
     enum Param { PTrigger, PGlide, PBend, PNotes, PCount };
@@ -37,10 +37,10 @@ public:
 ///
 /// Amp gain also sets how hard the effects are driven. This one changes nothing but the loudness, so presets
 /// can be matched without changing how they sound.
-class VoiceOutput final : public ParamOwner {
+class TrackOutput final : public ParamOwner {
 public:
     enum Param { PLevel, PCount };
-    VoiceOutput();
+    TrackOutput();
 };
 
 /// @brief One complete synth with its own note sources, sound and stereo effects.
@@ -49,15 +49,15 @@ public:
 /// the amp; the LFOs and the effects are there once and work on all notes together.
 ///
 /// The accessors that return modules are for reading and changing parameters, from any thread.
-/// Everything else belongs to the thread that renders the voice.
-class Voice {
+/// Everything else belongs to the thread that renders the track.
+class Track {
 public:
-    Voice();
+    Track();
     void prepare(float sampleRate, int maxBlock);
     /// @brief Stop every sound at once. Parameters stay as they are.
     void reset();
     /// @brief Render a block of stereo.
-    /// @param events MIDI for this voice, in time order. Each one takes effect at its sampleOffset.
+    /// @param events MIDI for this track, in time order. Each one takes effect at its sampleOffset.
     void process(float* left, float* right, int frames, const Context& ctx, const MidiEvent* events = nullptr,
                  int eventCount = 0);
     /// @brief Act on one MIDI message now.
@@ -68,7 +68,7 @@ public:
     ///
     /// For when messages from that keyboard will no longer arrive here. A sequencer keeps playing.
     void letGoOfKeyboard();
-    /// @brief Choose where the random generators start, so that voices don't all throw the same dice.
+    /// @brief Choose where the random generators start, so that tracks don't all throw the same dice.
     void seed(uint32_t s);
 
     // These six are there once per note. The first copy has the knobs.
@@ -92,8 +92,8 @@ public:
     ReverbFx& reverb() { return reverb_; }
     Arpeggiator& arp() { return arp_; }
     Sequencer& seq() { return seq_; }
-    VoiceOutput& output() { return output_; }
-    /// What was recorded on this voice. It belongs to the setup, not to the preset.
+    TrackOutput& output() { return output_; }
+    /// What was recorded on this track. It belongs to the setup, not to the preset.
     Looper& looper() { return looper_; }
     NoteSettings& notes() { return notes_; }
     /// The effects in the order the sound passes through them.
@@ -133,7 +133,7 @@ public:
     bool active() const { return activeNotes() > 0; }
     /// True while a note is held, by a key, the pedal or the sequencer. Audio thread only.
     bool holding() const { return sounding_ >= 0; }
-    /// True while the voice still makes sound, tails included.
+    /// True while the track still makes sound, tails included.
     bool awake() const { return awake_; }
     /// Loudest output sample of the last block, for the panel's meter.
     float peak() const { return peak_; }
@@ -158,7 +158,7 @@ public:
 
 private:
     /// Where a step-based note source is on the beat grid.
-    struct StepTrack {
+    struct StepGrid {
         int64_t next = 0;         // grid step that fires next
         bool counting = false;    // whether `next` was kept up to date in the last block
         double length = 0.0;      // the grid that `next` counts on
@@ -232,13 +232,13 @@ private:
     ReverbFx reverb_;
     Arpeggiator arp_;
     Sequencer seq_;
-    VoiceOutput output_;
+    TrackOutput output_;
     Looper looper_;
     NoteSettings notes_;
 
     float sr_ = 48000.f;
     HeldNotes held_;
-    StepTrack seqTrack_, arpTrack_;
+    StepGrid seqGrid_, arpGrid_;
     double expectedBeat_ = kTied;  // where the next block starts if the song just goes on
     uint32_t seed_ = 1;
 

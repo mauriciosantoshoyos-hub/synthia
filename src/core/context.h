@@ -3,7 +3,7 @@
 
 namespace synth {
 
-/// @brief What every voice needs to know about the block being rendered.
+/// @brief What every track needs to know about the block being rendered.
 struct Context {
     float sampleRate = 48000.f;
     int blockSize = 256;

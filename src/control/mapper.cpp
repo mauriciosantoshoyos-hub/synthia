@@ -101,7 +101,7 @@ bool ControlMapper::handle(const MidiEvent& e, const std::string& port) {
     if (b == device->controls.end()) return !device->playsNotes;
 
     const Target& t = *b->target;
-    if (t.light() == Light::Dark) return true;  // such as the button of a voice that isn't there
+    if (t.light() == Light::Dark) return true;  // such as the button of a track that isn't there
     const bool isButton = input->kind == ControlInput::Kind::Note;
     const float x = static_cast<float>(e.data2) / 127.f;
     if (!isButton && (t.kind == Target::Kind::Value || t.kind == Target::Kind::Choice)) {

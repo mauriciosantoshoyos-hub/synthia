@@ -86,7 +86,7 @@ inline const std::array<ParamInfo, 8> kArpParams{{
     {"chord", "Chord", 0, kArpChordCount - 1, 0, "", ParamCurve::Linear, false, 1, kArpChordNames, kArpChordCount},
 }};
 
-/// @brief Arpeggiator settings. The voice does the playing.
+/// @brief Arpeggiator settings. The track does the playing.
 class Arpeggiator final : public ParamOwner {
 public:
     enum Param { POn, PPattern, PRate, POctaves, PGate, PSwing, PHold, PChord, PCount };

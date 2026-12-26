@@ -79,9 +79,9 @@ inline const std::array<ParamInfo, 5> kSeqParams{{
     {"swing", "Swing", 0, 0.75f, 0, "%", ParamCurve::Linear, false},
 }};
 
-/// @brief Sequencer settings and steps. The voice does the playing.
+/// @brief Sequencer settings and steps. The track does the playing.
 ///
-/// The voice plays as many rows as it plays notes at once. Rows beyond that keep their notes and are silent.
+/// The track plays as many rows as it plays notes at once. Rows beyond that keep their notes and are silent.
 class Sequencer final : public ParamOwner {
 public:
     enum Param { POn, PLength, PRate, PDirection, PSwing, PCount };

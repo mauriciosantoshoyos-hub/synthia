@@ -98,7 +98,7 @@ int main(int argc, char** argv) {
         }
     }
     if (options->wave)
-        engine->voices().voice(0).osc().setParam(synth::Oscillator::PWave, static_cast<float>(*options->wave));
+        engine->tracks().track(0).osc().setParam(synth::Oscillator::PWave, static_cast<float>(*options->wave));
 
     const int frames = std::max<int>(1, static_cast<int>(static_cast<long long>(options->ms) * options->rate / 1000));
     std::vector<float> stereo(static_cast<std::size_t>(frames) * 2);

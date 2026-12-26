@@ -16,7 +16,7 @@ public:
     void process(AudioBlock& io, const Context& ctx) override;
 
     /// @brief Set the note's velocity (0..1).
-    /// @param atOnce True when the voice is silent, so the new level needs no fade.
+    /// @param atOnce True when the track is silent, so the new level needs no fade.
     void setVelocity(float v01, bool atOnce);
     void setEnv(const float* env, int n) {
         env_ = env;

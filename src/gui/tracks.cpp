@@ -11,38 +11,38 @@
 namespace synth::ui {
 namespace {
 
-std::string idOf(int voice, const char* what) { return "voice" + std::to_string(voice + 1) + "." + what; }
+std::string idOf(int track, const char* what) { return "voice" + std::to_string(track + 1) + "." + what; }
 
 float meterOf(float peak) { return clampf((linToDb(peak) + 60.f) / 66.f, 0.f, 1.f); }
 
 /// Mute and solo, in the colors that mixing desks use.
-void muteAndSolo(const Style& s, FinalMixer& mix, int voice, ImVec2 size, bool upright) {
-    if (litButton(s, "M", mix.muted(voice), s.theme.record, s.theme.onRecord, size)) mix.setMuted(voice, !mix.muted(voice));
-    hint(mix.muted(voice) ? "Muted. Click to hear this track again." : "Mute this track.");
-    mappable(s, idOf(voice, "mixer.mute"));
+void muteAndSolo(const Style& s, FinalMixer& mix, int track, ImVec2 size, bool upright) {
+    if (litButton(s, "M", mix.muted(track), s.theme.record, s.theme.onRecord, size)) mix.setMuted(track, !mix.muted(track));
+    hint(mix.muted(track) ? "Muted. Click to hear this track again." : "Mute this track.");
+    mappable(s, idOf(track, "mixer.mute"));
     if (!upright) ImGui::SameLine(0, 0.2f * s.px);
-    if (litButton(s, "S", mix.soloed(voice), s.theme.modulation, s.theme.onModulation, size)) mix.setSoloed(voice, !mix.soloed(voice));
+    if (litButton(s, "S", mix.soloed(track), s.theme.modulation, s.theme.onModulation, size)) mix.setSoloed(track, !mix.soloed(track));
     hint("Solo: hear only the tracks with this on.");
-    mappable(s, idOf(voice, "mixer.solo"));
+    mappable(s, idOf(track, "mixer.solo"));
 }
 
-/// The number of a voice, which selects it. A strip at its foot shows how loud it is.
-void selectButton(const Style& s, AudioEngine& engine, int voice, ImVec2 size) {
-    VoiceManager& voices = engine.voices();
-    const bool selected = voices.selectedIndex() == voice;
-    if (button(s, std::to_string(voice + 1).c_str(), selected, size)) voices.setSelected(voice);
+/// The number of a track, which selects it. A strip at its foot shows how loud it is.
+void selectButton(const Style& s, AudioEngine& engine, int track, ImVec2 size) {
+    TrackManager& tracks = engine.tracks();
+    const bool selected = tracks.selectedIndex() == track;
+    if (button(s, std::to_string(track + 1).c_str(), selected, size)) tracks.setSelected(track);
     const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
-    const float level = meterOf(voices.voice(voice).peak()), h = 0.2f * s.px;
+    const float level = meterOf(tracks.track(track).peak()), h = 0.2f * s.px;
     if (level > 0.f)
         ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(a.x, b.y - h), ImVec2(a.x + (b.x - a.x) * level, b.y),
                                                   packColor(s.theme.modulation), h * 0.5f);
-    const std::string number = std::to_string(voice + 1);
+    const std::string number = std::to_string(track + 1);
     hint((selected ? "The panel below shows track " : "Show and play track ") + number + ".\n" +
-         (voices.routing() == Routing::Selected    ? "Your keyboard plays the selected track."
-          : voices.routing() == Routing::ByChannel ? "It plays MIDI channel " + number + "."
-          : voices.routing() == Routing::Layered   ? "It plays every note, along with the other tracks."
+         (tracks.routing() == Routing::Selected    ? "Your keyboard plays the selected track."
+          : tracks.routing() == Routing::ByChannel ? "It plays MIDI channel " + number + "."
+          : tracks.routing() == Routing::Layered   ? "It plays every note, along with the other tracks."
                                                    : "Notes are shared out among all tracks."));
-    mappable(s, idOf(voice, "select"));
+    mappable(s, idOf(track, "select"));
 }
 
 /// How many notes the track plays at once.
@@ -130,9 +130,9 @@ void loopPicture(const Style& s, const Looper& loop, ImVec2 size) {
     if (loop.recording()) dl->AddRect(p, q, packColor(t.record), 0.25f * s.px, 0, std::max(1.5f, 0.1f * s.px));
 }
 
-void drawTrack(const Style& s, PanelState& state, AudioEngine& engine, PresetStore& presets, int voice, bool& remove) {
-    VoiceManager& voices = engine.voices();
-    Looper& loop = voices.voice(voice).looper();
+void drawTrack(const Style& s, PanelState& state, AudioEngine& engine, PresetStore& presets, int track, bool& remove) {
+    TrackManager& tracks = engine.tracks();
+    Looper& loop = tracks.track(track).looper();
     const float row = em::kRow * s.px, gap = 0.2f * s.px, space = ImGui::GetStyle().ItemSpacing.x;
     const ImVec2 square(row, row);
     const float menuW = 11.f * s.px, lengthW = 5.4f * s.px;
@@ -147,34 +147,34 @@ void drawTrack(const Style& s, PanelState& state, AudioEngine& engine, PresetSto
     const bool pictureBelow = spare < least && line - loopRow < 3.f * s.px;
     const float pictureW = spare >= least ? spare : pictureBelow ? line : line - loopRow;
 
-    selectButton(s, engine, voice, square);
+    selectButton(s, engine, track, square);
     flow(presetW);
     ImGui::BeginGroup();
-    drawVoicePreset(s, state, engine, presets, voice, menuW);
+    drawTrackPreset(s, state, engine, presets, track, menuW);
     ImGui::EndGroup();
 
     flow(notesW);
-    notesMenu(s, voices.voice(voice).notes(), notesW);
+    notesMenu(s, tracks.track(track).notes(), notesW);
 
     flow(muteW);
     ImGui::BeginGroup();
-    muteAndSolo(s, voices.mixer(), voice, square, false);
+    muteAndSolo(s, tracks.mixer(), track, square, false);
     ImGui::EndGroup();
 
     flow(pictureBelow ? loopRow : loopRow + pictureW);
     ImGui::BeginGroup();
-    if (litButton(s, "● Rec", loop.recording(), s.theme.record, s.theme.onRecord)) engine.record(voice, !loop.recording());
+    if (litButton(s, "● Rec", loop.recording(), s.theme.record, s.theme.onRecord)) engine.record(track, !loop.recording());
     hint(!loop.recording() ? "Record this track into what is chosen on the right."
          : loop.filling()  ? "Recording. Every round adds to the loop. Click to stop recording; the loop goes on."
                            : "Recording to a file. Click to stop.");
-    mappable(s, idOf(voice, "loop.record"));
+    mappable(s, idOf(track, "loop.record"));
     ImGui::SameLine(0, gap);
-    drawRecordInto(s, state, engine, voice, intoW);
+    drawRecordInto(s, state, engine, track, intoW);
     explain(s, "record.into");
     ImGui::SameLine(0, gap);
-    if (button(s, "Loop", loop.on())) engine.loop(voice, !loop.on());
+    if (button(s, "Loop", loop.on())) engine.loop(track, !loop.on());
     hint(loop.on() ? "The loop plays along with the transport. Click to stop it." : "Play this track's loop.");
-    mappable(s, idOf(voice, "loop.on"));
+    mappable(s, idOf(track, "loop.on"));
     ImGui::SameLine(0, gap);
     loopLength(s, loop, lengthW);
     const auto picture = [&] {
@@ -192,41 +192,41 @@ void drawTrack(const Style& s, PanelState& state, AudioEngine& engine, PresetSto
     if (ImGui::Button("Clear")) loop.clear();
     ImGui::EndDisabled();
     hint("Erase the loop.");
-    mappable(s, idOf(voice, "loop.clear"));
+    mappable(s, idOf(track, "loop.clear"));
     ImGui::SameLine(0, gap);
-    ImGui::BeginDisabled(voices.voiceCount() <= 1);
+    ImGui::BeginDisabled(tracks.trackCount() <= 1);
     if (button(s, "×", false, square)) remove = true;
     ImGui::EndDisabled();
     hint("Take this track away. The others stay as they are, and “Add a track” brings it back with its sound.");
-    if (voices.selectedIndex() == voice || s.help) mappable(s, "voices.remove");
+    if (tracks.selectedIndex() == track || s.help) mappable(s, "voices.remove");
     ImGui::EndGroup();
     if (pictureBelow) picture();
 }
 
 }  // namespace
 
-void addVoice(AudioEngine& engine) {
-    VoiceManager& voices = engine.voices();
-    if (voices.voiceCount() >= kMaxVoices) return;
-    voices.setVoiceCount(voices.voiceCount() + 1);
-    voices.setSelected(voices.voiceCount() - 1);
+void addTrack(AudioEngine& engine) {
+    TrackManager& tracks = engine.tracks();
+    if (tracks.trackCount() >= kMaxTracks) return;
+    tracks.setTrackCount(tracks.trackCount() + 1);
+    tracks.setSelected(tracks.trackCount() - 1);
 }
 
-void removeVoice(PanelState& state, AudioEngine& engine, PresetStore& presets, int voice) {
-    if (engine.voices().voiceCount() <= 1) return;
+void removeTrack(PanelState& state, AudioEngine& engine, PresetStore& presets, int track) {
+    if (engine.tracks().trackCount() <= 1) return;
     // Each track keeps its own way of recording. Recordings of tracks that move up end here.
-    auto& formats = state.prefs.voiceRecording;
-    for (int v = voice; v < kMaxVoices; ++v) engine.voices().voice(v).looper().setParam(Looper::PRecord, 0.f);
-    std::rotate(formats.begin() + voice, formats.begin() + voice + 1, formats.begin() + engine.voices().voiceCount());
-    presets.removeVoice(engine, voice);
+    auto& formats = state.prefs.trackRecording;
+    for (int v = track; v < kMaxTracks; ++v) engine.tracks().track(v).looper().setParam(Looper::PRecord, 0.f);
+    std::rotate(formats.begin() + track, formats.begin() + track + 1, formats.begin() + engine.tracks().trackCount());
+    presets.removeTrack(engine, track);
     state.editedCheck = 0.0;
 }
 
 void drawTracks(const Style& s, PanelState& state, AudioEngine& engine, PresetStore& presets) {
-    VoiceManager& voices = engine.voices();
+    TrackManager& tracks = engine.tracks();
     int toRemove = -1;
-    for (int v = 0; v < voices.voiceCount(); ++v) {
-        const bool selected = voices.selectedIndex() == v;
+    for (int v = 0; v < tracks.trackCount(); ++v) {
+        const bool selected = tracks.selectedIndex() == v;
         ImGui::PushID(v);
         ImGui::PushStyleColor(ImGuiCol_ChildBg, s.theme.bar);
         ImGui::PushStyleColor(ImGuiCol_Border, selected ? s.theme.accent : s.theme.border);
@@ -243,12 +243,12 @@ void drawTracks(const Style& s, PanelState& state, AudioEngine& engine, PresetSt
         ImGui::EndChild();
         ImGui::PopID();
     }
-    if (voices.voiceCount() < kMaxVoices) {
-        if (button(s, "+ Add a track")) addVoice(engine);
+    if (tracks.trackCount() < kMaxTracks) {
+        if (button(s, "+ Add a track")) addTrack(engine);
         hint("Up to eight. The others stay as they are.");
         mappable(s, "voices.add");
     }
-    if (toRemove >= 0) removeVoice(state, engine, presets, toRemove);
+    if (toRemove >= 0) removeTrack(state, engine, presets, toRemove);
 }
 
 // --- Mixer -------------------------------------------------------------------------------------
@@ -264,11 +264,11 @@ const ParamInfo& panInfo() {
     return pan;
 }
 
-Value levelOf(FinalMixer& mix, int voice) {
-    return {levelInfo(), mix.voiceLevelDb(voice), [&mix, voice](float v) { mix.setVoiceLevelDb(voice, v); }, idOf(voice, "mixer.level")};
+Value levelOf(FinalMixer& mix, int track) {
+    return {levelInfo(), mix.trackLevelDb(track), [&mix, track](float v) { mix.setTrackLevelDb(track, v); }, idOf(track, "mixer.level")};
 }
-Value panOf(FinalMixer& mix, int voice) {
-    return {panInfo(), mix.voicePan(voice), [&mix, voice](float v) { mix.setVoicePan(voice, v); }, idOf(voice, "mixer.pan")};
+Value panOf(FinalMixer& mix, int track) {
+    return {panInfo(), mix.trackPan(track), [&mix, track](float v) { mix.setTrackPan(track, v); }, idOf(track, "mixer.pan")};
 }
 Value masterOf(FinalMixer& mix) {
     return {levelInfo(), mix.masterDb(), [&mix](float v) { mix.setMasterDb(v); }, "master.level"};
@@ -307,20 +307,20 @@ ImVec2 stripFrame(const Style& s, ImVec2 p, float width, bool selected, const st
 }
 
 void drawStrips(const Style& s, PanelState& state, AudioEngine& engine, const PresetStore& presets, float width) {
-    VoiceManager& voices = engine.voices();
-    FinalMixer& mix = voices.mixer();
+    TrackManager& tracks = engine.tracks();
+    FinalMixer& mix = tracks.mixer();
     const float gap = 0.35f * s.px;
     const ImVec2 o = ImGui::GetCursorScreenPos();
-    const int count = voices.voiceCount();
+    const int count = tracks.trackCount();
     for (int v = 0; v < count; ++v) {
         const ImVec2 p(o.x + static_cast<float>(v) * (width + gap), o.y);
         ImGui::PushID(v);
         ImGui::SetCursorScreenPos(p);
-        if (ImGui::InvisibleButton("name", ImVec2(width, kNameH * s.px))) voices.setSelected(v);
+        if (ImGui::InvisibleButton("name", ImVec2(width, kNameH * s.px))) tracks.setSelected(v);
         hint("Track " + std::to_string(v + 1) + ": “" + presets.current(v) + "”. Click to select it.");
         explain(s, "select");
-        const ImVec2 side = stripFrame(s, p, width, voices.selectedIndex() == v, std::to_string(v + 1), presets.current(v),
-                                       levelOf(mix, v), meterOf(voices.voice(v).peak()));
+        const ImVec2 side = stripFrame(s, p, width, tracks.selectedIndex() == v, std::to_string(v + 1), presets.current(v),
+                                       levelOf(mix, v), meterOf(tracks.track(v).peak()));
         explain(s, "mixer", p, ImVec2(p.x + width, p.y + (kNameH + kFaderH + 1.75f) * s.px));
         ImGui::SetCursorScreenPos(ImVec2(side.x + 0.1f * s.px, side.y));
         miniKnob(s, panOf(mix, v));
@@ -344,8 +344,8 @@ void drawStrips(const Style& s, PanelState& state, AudioEngine& engine, const Pr
 }
 
 void drawSliders(const Style& s, PanelState& state, AudioEngine& engine) {
-    FinalMixer& mix = engine.voices().mixer();
-    const int count = engine.voices().voiceCount();
+    FinalMixer& mix = engine.tracks().mixer();
+    const int count = engine.tracks().trackCount();
     const float gap = ImGui::GetStyle().ItemSpacing.x, knobW = 1.9f * s.px, masterW = 15.f * s.px;
     const float room = ImGui::GetContentRegionAvail().x - masterW - gap;
     const int columns = std::clamp(static_cast<int>(room / (9.f * s.px)), 1, count);
@@ -355,8 +355,8 @@ void drawSliders(const Style& s, PanelState& state, AudioEngine& engine) {
         if (i) flow(stripW);
         slider(s, levelOf(mix, i), stripW - knobW,
                (stripW > 10.5f * s.px ? "Track " : "") + std::to_string(i + 1) + ":  " +
-                   (mix.audible(i, count) ? decibelText(mix.voiceLevelDb(i)) : "muted"),
-               meterOf(engine.voices().voice(i).peak()));
+                   (mix.audible(i, count) ? decibelText(mix.trackLevelDb(i)) : "muted"),
+               meterOf(engine.tracks().track(i).peak()));
         ImGui::SameLine(0, 0.3f * s.px);
         miniKnob(s, panOf(mix, i));
         ImGui::PopID();
@@ -374,7 +374,7 @@ void drawSliders(const Style& s, PanelState& state, AudioEngine& engine) {
 void drawMixer(const Style& s, PanelState& state, AudioEngine& engine, const PresetStore& presets, bool tall) {
     state.outputLevel = std::max(engine.takeOutputPeak(), state.outputLevel * std::exp(-6.f * ImGui::GetIO().DeltaTime));
     const float gap = 0.35f * s.px, all = ImGui::GetContentRegionAvail().x, room = all - 7.8f * s.px;
-    const float count = static_cast<float>(engine.voices().voiceCount());
+    const float count = static_cast<float>(engine.tracks().trackCount());
     Recorder* tape = engine.recorder();
     // The recorder stands beside the faders if they leave it enough room, and else below them.
     const float tapeMin = 24.f * s.px;

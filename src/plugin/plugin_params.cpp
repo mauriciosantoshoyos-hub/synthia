@@ -23,10 +23,10 @@ bool exposed(const std::string& group, const ParamInfo& p) {
 }  // namespace
 
 PluginParams::PluginParams(AudioEngine& eng) : eng_(&eng) {
-    for (int v = 0; v < kMaxVoices; ++v) {
+    for (int v = 0; v < kMaxTracks; ++v) {
         const std::string prefix = "v" + std::to_string(v) + ".";
         const std::string label = "Track " + std::to_string(v + 1) + " ";
-        eng.voices().voice(v).forEachGroup([&](const char* key, ParamOwner& m) {
+        eng.tracks().track(v).forEachGroup([&](const char* key, ParamOwner& m) {
             for (int i = 0; i < m.paramCount(); ++i) {
                 const ParamInfo& p = m.paramInfo(i);
                 if (!exposed(key, p)) continue;
@@ -36,9 +36,9 @@ PluginParams::PluginParams(AudioEngine& eng) : eng_(&eng) {
             }
         });
         slots_.push_back({prefix + "mix.level", label + "level",
-                          {"mix.level", "Level", kSilentDb, kMaxMixDb, 0, "dB"}, Kind::VoiceLevel, nullptr, 0, v});
+                          {"mix.level", "Level", kSilentDb, kMaxMixDb, 0, "dB"}, Kind::TrackLevel, nullptr, 0, v});
         slots_.push_back(
-            {prefix + "mix.pan", label + "pan", {"mix.pan", "Pan", -1, 1, 0, ""}, Kind::VoicePan, nullptr, 0, v});
+            {prefix + "mix.pan", label + "pan", {"mix.pan", "Pan", -1, 1, 0, ""}, Kind::TrackPan, nullptr, 0, v});
     }
     slots_.push_back({"master.level", "Master level", {"master.level", "Master", kSilentDb, kMaxMixDb, 0, "dB"},
                       Kind::Master, nullptr, 0, 0});
@@ -52,11 +52,11 @@ uint32_t PluginParams::hash(int i) const {
 
 float PluginParams::get(int i) const {
     const Slot& s = slot(i);
-    const FinalMixer& mix = eng_->voices().mixer();
+    const FinalMixer& mix = eng_->tracks().mixer();
     switch (s.kind) {
         case Kind::Module: return s.owner->param(s.index);
-        case Kind::VoiceLevel: return mix.voiceLevelDb(s.voice);
-        case Kind::VoicePan: return mix.voicePan(s.voice);
+        case Kind::TrackLevel: return mix.trackLevelDb(s.track);
+        case Kind::TrackPan: return mix.trackPan(s.track);
         case Kind::Master: return mix.masterDb();
     }
     return 0.f;
@@ -65,11 +65,11 @@ float PluginParams::get(int i) const {
 void PluginParams::set(int i, float value) {
     const Slot& s = slot(i);
     const float v = sanitizeParam(s.info, value);
-    FinalMixer& mix = eng_->voices().mixer();
+    FinalMixer& mix = eng_->tracks().mixer();
     switch (s.kind) {
         case Kind::Module: s.owner->setParam(s.index, v); break;
-        case Kind::VoiceLevel: mix.setVoiceLevelDb(s.voice, v); break;
-        case Kind::VoicePan: mix.setVoicePan(s.voice, v); break;
+        case Kind::TrackLevel: mix.setTrackLevelDb(s.track, v); break;
+        case Kind::TrackPan: mix.setTrackPan(s.track, v); break;
         case Kind::Master: mix.setMasterDb(v); break;
     }
 }

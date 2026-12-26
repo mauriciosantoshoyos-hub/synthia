@@ -17,7 +17,7 @@ public:
     void reset() override;
     void process(AudioBlock& io, const Context& ctx) override;
 
-    /// @brief Give this instance its own random sequence, so that voices don't play identical noise.
+    /// @brief Give this instance its own random sequence, so that tracks don't play identical noise.
     void seed(uint32_t s) { rng_ = s; }
 
 private:

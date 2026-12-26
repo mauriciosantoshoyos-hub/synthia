@@ -35,17 +35,17 @@ bool report(PanelState& state, PresetResult r, const std::string& success = {}) 
     return r == PresetResult::Ok;
 }
 
-/// Load a preset into a voice through `load`. Nothing is lost if the old sound had unsaved changes.
+/// Load a preset into a track through `load`. Nothing is lost if the old sound had unsaved changes.
 template <typename Fn>
-void changePreset(PanelState& state, AudioEngine& engine, PresetStore& presets, int voice, Fn load) {
-    const std::string before = presets.current(voice);
-    const bool edited = presets.edited(engine, voice), sound = presets.soundEdited(engine, voice);
+void changePreset(PanelState& state, AudioEngine& engine, PresetStore& presets, int track, Fn load) {
+    const std::string before = presets.current(track);
+    const bool edited = presets.edited(engine, track), sound = presets.soundEdited(engine, track);
     const bool ok = report(state, load());
-    const bool kept = presets.keptNotes(voice);
+    const bool kept = presets.keptNotes(track);
     if (ok && (kept ? sound : edited)) say(state, "Your changes to “" + before + "” weren't saved. “More…” brings them back.", 10.0);
-    else if (ok && presets.hasOtherNotes(voice))
+    else if (ok && presets.hasOtherNotes(track))
         say(state, "Your pattern stayed. This preset has one of its own: “More…” can load it.");
-    else if (ok && !kept && engine.voices().voice(voice).seq().on() && !engine.clock().playing())
+    else if (ok && !kept && engine.tracks().track(track).seq().on() && !engine.clock().playing())
         say(state, "This preset plays a sequence. Press Play or the space bar to hear it.");
     state.editedCheck = 0.0;
 }
@@ -71,16 +71,16 @@ bool shownIn(const PresetEntry& e, int browse) {
 
 /// The list of presets: categories on the left, their presets on the right. It stays open after a click, so
 /// that sounds can be tried one after the other. Returns the picked name, or an empty one.
-std::string presetBrowser(const Style& s, PanelState& state, const PresetStore& presets, int voice, float width) {
+std::string presetBrowser(const Style& s, PanelState& state, const PresetStore& presets, int track, float width) {
     const std::vector<PresetEntry>& all = presets.sounds();
-    const PresetEntry& current = all[static_cast<std::size_t>(presets.index(voice))];
+    const PresetEntry& current = all[static_cast<std::size_t>(presets.index(track))];
     std::string picked;
     ImGui::SetNextItemWidth(width);
     const float listW = 14.5f * s.px, sideW = 9.5f * s.px;
     const float room = ImGui::GetMainViewport()->Size.y * 0.7f;
     ImGui::SetNextWindowSizeConstraints(ImVec2(0, 0), ImVec2(FLT_MAX, FLT_MAX));  // the lists inside set the size
-    if (!ImGui::BeginCombo("##preset", presets.current(voice).c_str())) {
-        hint("The sound of track " + std::to_string(voice + 1) + ". Choosing another one keeps your sequencer pattern and leaves the other tracks alone.");
+    if (!ImGui::BeginCombo("##preset", presets.current(track).c_str())) {
+        hint("The sound of track " + std::to_string(track + 1) + ". Choosing another one keeps your sequencer pattern and leaves the other tracks alone.");
         return picked;
     }
     int& browse = state.browseCategory;
@@ -116,7 +116,7 @@ std::string presetBrowser(const Style& s, PanelState& state, const PresetStore& 
             ImGui::TextDisabled("%s", kPresetCategories[static_cast<std::size_t>(heading)]);
             ImGui::PopFont();
         }
-        const bool isCurrent = e.name == presets.current(voice);
+        const bool isCurrent = e.name == presets.current(track);
         if (listRow(s, e.name, isCurrent, e.own && browse != kBrowseOwn ? "yours" : "")) picked = e.name;
         if (isCurrent && opening) ImGui::SetScrollHereY(0.4f);
     }
@@ -135,9 +135,9 @@ bool categoryMenu(const Style& s, int& category) {
     return true;
 }
 
-void savePopup(const Style& s, PanelState& state, AudioEngine& engine, PresetStore& presets, int voice) {
+void savePopup(const Style& s, PanelState& state, AudioEngine& engine, PresetStore& presets, int track) {
     if (!ImGui::BeginPopup("Save as")) return;
-    ImGui::Text("Save the sound of track %d as", voice + 1);
+    ImGui::Text("Save the sound of track %d as", track + 1);
     if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
     const bool enter = nameField(s, "##name", state.nameBuffer);
     const bool taken = presets.isOwn(PresetKind::Sound, state.nameBuffer);
@@ -147,7 +147,7 @@ void savePopup(const Style& s, PanelState& state, AudioEngine& engine, PresetSto
     categoryMenu(s, state.saveCategory);
     ImGui::BeginDisabled(!valid);
     if (button(s, taken ? "Replace it" : "Save", true) || (enter && valid && !taken)) {
-        if (report(state, presets.save(engine, voice, state.nameBuffer, taken, state.saveCategory),
+        if (report(state, presets.save(engine, track, state.nameBuffer, taken, state.saveCategory),
                    "Saved “" + state.nameBuffer + "”."))
             ImGui::CloseCurrentPopup();
         state.editedCheck = 0.0;
@@ -172,29 +172,29 @@ void ownFileActions(const Style& s, PanelState& state, PresetStore& presets, Pre
     }
 }
 
-/// Everything else about a voice's preset. Returns true when the user wants to save it under a new name.
-bool managePopup(const Style& s, PanelState& state, AudioEngine& engine, PresetStore& presets, int voice) {
+/// Everything else about a track's preset. Returns true when the user wants to save it under a new name.
+bool managePopup(const Style& s, PanelState& state, AudioEngine& engine, PresetStore& presets, int track) {
     bool askSaveAs = false;
     if (!ImGui::BeginPopup("Manage")) return askSaveAs;
     if (ImGui::MenuItem("Save as…")) askSaveAs = true;
-    const std::string current = presets.current(voice);
+    const std::string current = presets.current(track);
     if (ImGui::MenuItem("Start this track from scratch (Init)"))
-        changePreset(state, engine, presets, voice, [&] { return presets.load(engine, voice, "Init", true); });
+        changePreset(state, engine, presets, track, [&] { return presets.load(engine, track, "Init", true); });
     hint("Resets the sound, the sequencer and the arpeggiator.");
     if (ImGui::MenuItem("Load this preset's own pattern and arpeggiator")) {
-        report(state, presets.loadNotes(engine, voice), "Loaded. “More…” brings your pattern back.");
+        report(state, presets.loadNotes(engine, track), "Loaded. “More…” brings your pattern back.");
         state.editedCheck = 0.0;
     }
     hint("Choosing a preset changes the sound and keeps your pattern. This takes the preset's pattern after all.");
-    if (!presets.recoverable(voice).empty() &&
-        ImGui::MenuItem(("Bring back your changes to “" + presets.recoverable(voice) + "”").c_str())) {
-        presets.recover(engine, voice);
+    if (!presets.recoverable(track).empty() &&
+        ImGui::MenuItem(("Bring back your changes to “" + presets.recoverable(track) + "”").c_str())) {
+        presets.recover(engine, track);
         state.editedCheck = 0.0;
     }
     ImGui::Separator();
     if (presets.isOwn(PresetKind::Sound, current)) {
         ImGui::TextUnformatted("Category");
-        int category = presets.sounds()[static_cast<std::size_t>(presets.index(voice))].category;
+        int category = presets.sounds()[static_cast<std::size_t>(presets.index(track))].category;
         if (categoryMenu(s, category))
             report(state, presets.setCategory(current, category),
                    "Moved to " + std::string(kPresetCategories[static_cast<std::size_t>(category)]) + ".");
@@ -208,34 +208,34 @@ bool managePopup(const Style& s, PanelState& state, AudioEngine& engine, PresetS
 
 }  // namespace
 
-void stepPreset(PanelState& state, AudioEngine& engine, PresetStore& presets, int voice, int direction) {
-    changePreset(state, engine, presets, voice, [&] { return presets.step(engine, voice, direction); });
+void stepPreset(PanelState& state, AudioEngine& engine, PresetStore& presets, int track, int direction) {
+    changePreset(state, engine, presets, track, [&] { return presets.step(engine, track, direction); });
 }
 
-void drawVoicePreset(const Style& s, PanelState& state, AudioEngine& engine, PresetStore& presets, int voice, float menuWidth) {
+void drawTrackPreset(const Style& s, PanelState& state, AudioEngine& engine, PresetStore& presets, int track, float menuWidth) {
     const ImVec2 square(em::kRow * s.px, em::kRow * s.px);
     const float gap = 0.2f * s.px;
-    const std::string target = "voice" + std::to_string(voice + 1) + ".preset.";
-    if (button(s, "‹", false, square)) stepPreset(state, engine, presets, voice, -1);
+    const std::string target = "voice" + std::to_string(track + 1) + ".preset.";
+    if (button(s, "‹", false, square)) stepPreset(state, engine, presets, track, -1);
     hint("Previous preset for this track");
     mappable(s, target + "previous");
     ImGui::SameLine(0, gap);
-    const std::string picked = presetBrowser(s, state, presets, voice, menuWidth);
-    if (!picked.empty()) changePreset(state, engine, presets, voice, [&] { return presets.load(engine, voice, picked); });
+    const std::string picked = presetBrowser(s, state, presets, track, menuWidth);
+    if (!picked.empty()) changePreset(state, engine, presets, track, [&] { return presets.load(engine, track, picked); });
     explain(s, "preset", ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
     ImGui::SameLine(0, gap);
-    if (button(s, "›", false, square)) stepPreset(state, engine, presets, voice, 1);
+    if (button(s, "›", false, square)) stepPreset(state, engine, presets, track, 1);
     hint("Next preset for this track");
     mappable(s, target + "next");
 
     ImGui::SameLine(0, gap);
-    const std::string current = presets.current(voice);
+    const std::string current = presets.current(track);
     const bool own = presets.isOwn(PresetKind::Sound, current);
-    const bool edited = state.edited[static_cast<std::size_t>(voice)];
+    const bool edited = state.edited[static_cast<std::size_t>(track)];
     bool askName = false;
     if (button(s, "Save", edited)) {
         state.editedCheck = 0.0;
-        if (own) report(state, presets.save(engine, voice, current, true), "Saved “" + current + "”.");
+        if (own) report(state, presets.save(engine, track, current, true), "Saved “" + current + "”.");
         else askName = true;
     }
     hint(std::string(edited ? "This track has changes that aren't saved. " : "") +
@@ -248,13 +248,13 @@ void drawVoicePreset(const Style& s, PanelState& state, AudioEngine& engine, Pre
     }
     hint("Save as, rename, delete, or start from scratch.");
     explain(s, "preset");
-    askName |= managePopup(s, state, engine, presets, voice);
+    askName |= managePopup(s, state, engine, presets, track);
     if (askName) {
         state.nameBuffer = current == "Init" ? "" : current;
-        state.saveCategory = presets.sounds()[static_cast<std::size_t>(presets.index(voice))].category;
+        state.saveCategory = presets.sounds()[static_cast<std::size_t>(presets.index(track))].category;
         ImGui::OpenPopup("Save as");
     }
-    savePopup(s, state, engine, presets, voice);
+    savePopup(s, state, engine, presets, track);
 }
 
 void drawSetups(const Style& s, PanelState& state, AudioEngine& engine, PresetStore& presets) {
@@ -282,8 +282,8 @@ void drawSetups(const Style& s, PanelState& state, AudioEngine& engine, PresetSt
         state.nameBuffer = picked;
         state.editedCheck = 0.0;
     }
-    if (presets.canRestoreVoices() && ImGui::MenuItem("Bring back the tracks you had before", nullptr, false, true)) {
-        presets.restoreVoices(engine);
+    if (presets.canRestoreTracks() && ImGui::MenuItem("Bring back the tracks you had before", nullptr, false, true)) {
+        presets.restoreTracks(engine);
         state.editedCheck = 0.0;
     }
     if (ImGui::MenuItem("Start over with one empty track")) {

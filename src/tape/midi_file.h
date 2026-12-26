@@ -35,7 +35,7 @@ struct MidiNotes {
 /// @brief Read a MIDI file. Returns nothing if it isn't one, or if it counts in film frames instead of beats.
 std::optional<MidiNotes> readMidiNotes(std::span<const uint8_t> file);
 
-/// @brief Notes made to fit a voice's loop.
+/// @brief Notes made to fit a track's loop.
 struct FittedLoop {
     int bars = 0;  // which of kLoopBars
     std::vector<LoopNote> notes;

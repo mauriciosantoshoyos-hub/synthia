@@ -12,7 +12,7 @@ using namespace synth;
 using namespace test;
 
 namespace {
-/// A preset folder with two one-voice presets and a setup.
+/// A preset folder with two one-track presets and a setup.
 void writeSome(const TempDir& dir) {
     REQUIRE(writeTextFile(dir.path() / "Bass.json", R"({"name":"Bass","category":"Bass","voice":[{"filters":{"lp.cutoff":300}}]})"));
     REQUIRE(writeTextFile(dir.path() / "Lead.json", R"({"name":"Lead","category":"Leads","voice":[{"filters":{"lp.cutoff":5000}}]})"));
@@ -20,68 +20,68 @@ void writeSome(const TempDir& dir) {
                           R"({"name":"Duo","setup":true,"voices":2,"routing":2,"bpm":90,"mixer":{"master":-3},
                               "voice":[{"name":"Low","osc":{"osc.octave":-1}},{"name":"High","osc":{"osc.octave":1}}]})"));
 }
-float cutoff(AudioEngine& e, int voice) { return e.voices().voice(voice).filters().param(FilterBank::PLpCut); }
+float cutoff(AudioEngine& e, int track) { return e.tracks().track(track).filters().param(FilterBank::PLpCut); }
 }  // namespace
 
-TEST_CASE("a setup restores every parameter of every voice") {
+TEST_CASE("a setup restores every parameter of every track") {
     auto a = makeEngine();
     int k = 0;
-    for (int i = 0; i < kMaxVoices; ++i) {
-        a->voices().voice(i).forEachGroup([&](const char*, ParamOwner& m) {
+    for (int i = 0; i < kMaxTracks; ++i) {
+        a->tracks().track(i).forEachGroup([&](const char*, ParamOwner& m) {
             for (int p = 0; p < m.paramCount(); ++p, ++k) {
                 const ParamInfo& info = m.paramInfo(p);
                 m.setParam(p, info.min + (info.max - info.min) * static_cast<float>(k * 37 % 100) / 100.f);
             }
         });
-        a->voices().voice(i).seq().setStep(i, {true, static_cast<uint8_t>(40 + i), 77, 0.3f});
-        a->voices().mixer().setVoicePan(i, 0.1f * static_cast<float>(i));
+        a->tracks().track(i).seq().setStep(i, {true, static_cast<uint8_t>(40 + i), 77, 0.3f});
+        a->tracks().mixer().setTrackPan(i, 0.1f * static_cast<float>(i));
     }
-    a->voices().setVoiceCount(3);
-    a->voices().setRouting(Routing::Layered);
+    a->tracks().setTrackCount(3);
+    a->tracks().setRouting(Routing::Layered);
     a->clock().setBpm(93.f);
     const std::string saved = dumpSetup(*a, "x");
     auto b = makeEngine();
     REQUIRE(applySetup(*b, saved));
     CHECK(dumpSetup(*b, "x") == saved);
 
-    // One voice on its own, into another place.
-    const std::string sound = dumpPreset(a->voices().voice(2), "y", 3);
-    REQUIRE(applyPreset(b->voices().voice(5), sound));
-    CHECK(dumpPreset(b->voices().voice(5), "y", 3) == sound);
+    // One track on its own, into another place.
+    const std::string sound = dumpPreset(a->tracks().track(2), "y", 3);
+    REQUIRE(applyPreset(b->tracks().track(5), sound));
+    CHECK(dumpPreset(b->tracks().track(5), "y", 3) == sound);
 }
 
-TEST_CASE("a preset belongs to one voice and leaves everything else alone") {
-    const TempDir dir("one-voice");
+TEST_CASE("a preset belongs to one track and leaves everything else alone") {
+    const TempDir dir("one-track");
     writeSome(dir);
     PresetStore s(dir.path(), "/nonexistent");
     auto e = makeEngine();
     s.clear(*e);
-    CHECK(e->voices().voiceCount() == 1);
-    e->voices().setVoiceCount(3);
-    e->voices().setRouting(Routing::RoundRobin);
+    CHECK(e->tracks().trackCount() == 1);
+    e->tracks().setTrackCount(3);
+    e->tracks().setRouting(Routing::RoundRobin);
     e->clock().setBpm(101.f);
-    e->voices().mixer().setVoiceLevelDb(1, -7.f);
+    e->tracks().mixer().setTrackLevelDb(1, -7.f);
     REQUIRE(s.load(*e, 0, "Bass") == PresetResult::Ok);
     REQUIRE(s.load(*e, 1, "Lead") == PresetResult::Ok);
     REQUIRE(s.load(*e, 2, "Bass") == PresetResult::Ok);
-    const std::string first = dumpPreset(e->voices().voice(0)), third = dumpPreset(e->voices().voice(2));
+    const std::string first = dumpPreset(e->tracks().track(0)), third = dumpPreset(e->tracks().track(2));
 
     REQUIRE(s.step(*e, 1, 1) == PresetResult::Ok);
     REQUIRE(s.load(*e, 1, "Bass") == PresetResult::Ok);
     CHECK(s.current(0) == "Bass");
-    CHECK(dumpPreset(e->voices().voice(0)) == first);
-    CHECK(dumpPreset(e->voices().voice(2)) == third);
-    CHECK(e->voices().voiceCount() == 3);
-    CHECK(e->voices().routing() == Routing::RoundRobin);
+    CHECK(dumpPreset(e->tracks().track(0)) == first);
+    CHECK(dumpPreset(e->tracks().track(2)) == third);
+    CHECK(e->tracks().trackCount() == 3);
+    CHECK(e->tracks().routing() == Routing::RoundRobin);
     CHECK(e->clock().bpm() == 101.f);
-    CHECK(e->voices().mixer().voiceLevelDb(1) == -7.f);
+    CHECK(e->tracks().mixer().trackLevelDb(1) == -7.f);
 
-    // Taking voices away and adding them again changes no sound either.
+    // Taking tracks away and adding them again changes no sound either.
     REQUIRE(s.load(*e, 1, "Lead") == PresetResult::Ok);
-    e->voices().setVoiceCount(1);
+    e->tracks().setTrackCount(1);
     render(*e, 9600);
     REQUIRE(s.load(*e, 0, "Lead") == PresetResult::Ok);
-    e->voices().setVoiceCount(3);
+    e->tracks().setTrackCount(3);
     render(*e, 256);
     CHECK(cutoff(*e, 1) == 5000.f);
     CHECK(cutoff(*e, 2) == 300.f);
@@ -89,26 +89,26 @@ TEST_CASE("a preset belongs to one voice and leaves everything else alone") {
     CHECK(s.current(2) == "Bass");
 }
 
-TEST_CASE("a setup fills all voices, and the old ones can come back") {
+TEST_CASE("a setup fills all tracks, and the old ones can come back") {
     const TempDir dir("setup"), user("setup-user");
     writeSome(dir);
     PresetStore s(dir.path(), user.path());
     auto e = makeEngine();
     s.clear(*e);
-    CHECK_FALSE(s.canRestoreVoices());
-    e->voices().setVoiceCount(3);
+    CHECK_FALSE(s.canRestoreTracks());
+    e->tracks().setTrackCount(3);
     REQUIRE(s.load(*e, 2, "Lead") == PresetResult::Ok);
-    e->voices().voice(2).filters().setParam(FilterBank::PLpCut, 777.f);
+    e->tracks().track(2).filters().setParam(FilterBank::PLpCut, 777.f);
     REQUIRE(s.loadSetup(*e, "Duo") == PresetResult::Ok);
-    CHECK(e->voices().voiceCount() == 2);
+    CHECK(e->tracks().trackCount() == 2);
     CHECK(e->clock().bpm() == 90.f);
     CHECK(s.current(0) == "Low");
     CHECK(s.current(1) == "High");
     CHECK(s.current(2) == "Init");
     CHECK_FALSE(s.edited(*e, 0));
     REQUIRE(s.loadSetup(*e, "Duo") == PresetResult::Ok);  // looking further doesn't replace what can come back
-    s.restoreVoices(*e);
-    CHECK(e->voices().voiceCount() == 3);
+    s.restoreTracks(*e);
+    CHECK(e->tracks().trackCount() == 3);
     CHECK(s.current(2) == "Lead");
     CHECK(s.edited(*e, 2));
     CHECK(cutoff(*e, 2) == 777.f);
@@ -127,15 +127,15 @@ TEST_CASE("a setup fills all voices, and the old ones can come back") {
     CHECK(s.setups().size() == 1);
 }
 
-TEST_CASE("layered voices all play every note") {
+TEST_CASE("layered tracks all play every note") {
     auto e = makeEngine();
-    e->voices().setVoiceCount(3);
-    e->voices().setRouting(Routing::Layered);
+    e->tracks().setTrackCount(3);
+    e->tracks().setRouting(Routing::Layered);
     render(*e, 256, {noteOnEvent(4, 60, 100)});
-    for (int v = 0; v < 3; ++v) CHECK(e->voices().voice(v).soundingNote() == 60);
-    CHECK(e->voices().voice(3).soundingNote() == -1);
+    for (int v = 0; v < 3; ++v) CHECK(e->tracks().track(v).soundingNote() == 60);
+    CHECK(e->tracks().track(3).soundingNote() == -1);
     render(*e, 256, {noteOffEvent(4, 60)});
-    for (int v = 0; v < 3; ++v) CHECK(e->voices().voice(v).soundingNote() == -1);
+    for (int v = 0; v < 3; ++v) CHECK(e->tracks().track(v).soundingNote() == -1);
 }
 
 TEST_CASE("a preset never inherits from the one before it") {
@@ -143,7 +143,7 @@ TEST_CASE("a preset never inherits from the one before it") {
     auto fresh = makeEngine(), used = makeEngine();
     for (const PresetEntry& p : store.sounds()) REQUIRE(store.load(*used, 0, p.name) == PresetResult::Ok);
     REQUIRE(store.load(*used, 0, "Init", true) == PresetResult::Ok);
-    CHECK(dumpPreset(used->voices().voice(0)) == dumpPreset(fresh->voices().voice(0)));
+    CHECK(dumpPreset(used->tracks().track(0)) == dumpPreset(fresh->tracks().track(0)));
     for (const PresetEntry& p : store.setups()) REQUIRE(store.loadSetup(*used, p.name) == PresetResult::Ok);
     store.clear(*used);
     store.clear(*fresh);
@@ -156,7 +156,7 @@ TEST_CASE("every factory preset and setup loads, makes sound, behaves and can be
     CHECK(store.setups().size() == 22);
     std::set<int> used;
     const auto listen = [](AudioEngine& e) {
-        const bool plays = e.voices().voice(0).seq().on();
+        const bool plays = e.tracks().track(0).seq().on();
         const auto x = render(e, 72000, plays ? std::vector<MidiEvent>{} : std::vector{noteOnEvent(0, 48, 100)});
         CHECK(peak(x) > 0.02f);
         CHECK(peak(x) <= 1.f);
@@ -175,7 +175,7 @@ TEST_CASE("every factory preset and setup loads, makes sound, behaves and can be
         CAPTURE(p.name);
         auto e = makeEngine();
         REQUIRE(store.loadSetup(*e, p.name) == PresetResult::Ok);
-        CHECK(e->voices().voiceCount() > 1);
+        CHECK(e->tracks().trackCount() > 1);
         listen(*e);
     }
 }
@@ -212,9 +212,9 @@ TEST_CASE("factory presets and setups are equally loud") {
     // They were matched over three notes. One note is quicker, and may be off by what a resonance adds.
     const auto check = [&](AudioEngine& e, int note) {
         std::vector<MidiEvent> keys;
-        if (!e.voices().voice(0).seq().on()) {
+        if (!e.tracks().track(0).seq().on()) {
             keys = {noteOnEvent(0, note, 100)};
-            if (e.voices().routing() == Routing::RoundRobin)
+            if (e.tracks().routing() == Routing::RoundRobin)
                 for (const int above : {7, 12, 16}) keys.push_back(noteOnEvent(0, note + above, 100));
         }
         CHECK(loudness(render(e, 48000 * 3, keys)) == doctest::Approx(-15).scale(1).epsilon(4.5 / 16));
@@ -244,7 +244,7 @@ TEST_CASE("the output level changes the loudness and nothing else") {
         auto e = makeEngine();
         store.clear(*e);
         REQUIRE(store.load(*e, 0, "Gravel Bass") == PresetResult::Ok);
-        e->voices().voice(0).output().setParam(VoiceOutput::PLevel, db);
+        e->tracks().track(0).output().setParam(TrackOutput::PLevel, db);
         return render(*e, 24000, {noteOnEvent(0, 40, 100)});
     };
     const auto a = play(-20.f), b = play(-8.f);
@@ -257,7 +257,7 @@ TEST_CASE("factory presets only name settings that exist") {
     // A misspelled setting would be ignored without a word, and the preset would just sound wrong.
     auto e = makeEngine();
     std::set<std::string> known{"name", "steps", "on", "note", "vel", "gate"};
-    e->voices().voice(0).forEachGroup([&](const char* group, ParamOwner& m) {
+    e->tracks().track(0).forEachGroup([&](const char* group, ParamOwner& m) {
         known.insert(group);
         for (int i = 0; i < m.paramCount(); ++i) known.insert(m.paramInfo(i).id);
     });
@@ -265,10 +265,10 @@ TEST_CASE("factory presets only name settings that exist") {
         if (file.path().extension() != ".json") continue;
         CAPTURE(file.path().string());
         const std::string text = readTextFile(file.path()).value_or("");
-        const std::size_t voices = text.find("\"voice\":");
-        if (voices == std::string::npos) continue;
+        const std::size_t tracks = text.find("\"voice\":");
+        if (tracks == std::string::npos) continue;
         // Every quoted word that a colon follows is the name of a setting.
-        for (std::size_t open = text.find('"', voices + 8); open != std::string::npos;) {
+        for (std::size_t open = text.find('"', tracks + 8); open != std::string::npos;) {
             const std::size_t close = text.find('"', open + 1);
             const std::string word = text.substr(open + 1, close - open - 1);
             if (text[close + 1] == ':') CHECK_MESSAGE(known.count(word) == 1, word);
@@ -280,7 +280,7 @@ TEST_CASE("factory presets only name settings that exist") {
 TEST_CASE("presets from older versions still load") {
     auto e = makeEngine();
     REQUIRE(applySetup(*e, R"({"name":"old","voices":1,"voice":[{"legato":true,"glide":0.5,"arp":{"on":true,"pattern":1,"hold":true}}]})"));
-    Voice& v = e->voices().voice(0);
+    Track& v = e->tracks().track(0);
     CHECK(v.notes().flag(NoteSettings::PTrigger));
     CHECK(v.notes().param(NoteSettings::PGlide) == doctest::Approx(0.5f));
     CHECK(v.arp().on());
@@ -293,13 +293,13 @@ TEST_CASE("bad preset files are refused or read safely") {
     e->clock().setBpm(77.f);
     for (const char* bad : {"", "{", "[]", "42", "null", "{\"hello\":1}"}) {
         CHECK_FALSE(applySetup(*e, bad));
-        CHECK_FALSE(applyPreset(e->voices().voice(0), bad));
+        CHECK_FALSE(applyPreset(e->tracks().track(0), bad));
     }
     CHECK(e->clock().bpm() == 77.f);  // untouched
-    for (const char* odd : {R"({"voice":7})", R"({"voice":[]})", R"({"voice":[[1]]})"}) CHECK(applyPreset(e->voices().voice(0), odd));
+    for (const char* odd : {R"({"voice":7})", R"({"voice":[]})", R"({"voice":[[1]]})"}) CHECK(applyPreset(e->tracks().track(0), odd));
     CHECK(applySetup(*e, R"({"voices":"many","routing":99,"bpm":null,"mixer":[1],"voice":[7,{"osc":3,"seq":{"steps":[1,{"note":"x","vel":-5,"gate":1e99}]}}]})"));
-    CHECK(e->voices().voiceCount() == 2);
-    CHECK(e->voices().voice(1).seq().step(1).vel == 1);
+    CHECK(e->tracks().trackCount() == 2);
+    CHECK(e->tracks().track(1).seq().step(1).vel == 1);
 }
 
 TEST_CASE("preset names can't leave the folder") {
@@ -324,9 +324,9 @@ TEST_CASE("the preset store protects factory presets and the user's own") {
     CHECK(s.remove(PresetKind::Sound, "Nope") == PresetResult::NotFound);
     CHECK(s.save(*e, 0, "a/b", true) == PresetResult::BadName);
 
-    e->voices().voice(0).filters().setParam(FilterBank::PLpCut, 1500.f);
+    e->tracks().track(0).filters().setParam(FilterBank::PLpCut, 1500.f);
     REQUIRE(s.save(*e, 0, "Bass", false) == PresetResult::Ok);  // now covers the factory one
-    e->voices().voice(0).filters().setParam(FilterBank::PLpCut, 60.f);
+    e->tracks().track(0).filters().setParam(FilterBank::PLpCut, 60.f);
     REQUIRE(s.load(*e, 0, "Bass") == PresetResult::Ok);
     CHECK(cutoff(*e, 0) == 1500.f);
     CHECK(s.save(*e, 0, "Bass", false) == PresetResult::AlreadyExists);
@@ -355,7 +355,7 @@ TEST_CASE("unsaved changes survive loading another preset") {
     REQUIRE(s.load(*e, 0, "Pluck") == PresetResult::Ok);
     REQUIRE(s.load(*e, 1, "Pluck") == PresetResult::Ok);
     CHECK_FALSE(s.edited(*e, 0));
-    e->voices().voice(0).filters().setParam(FilterBank::PLpCut, 777.f);
+    e->tracks().track(0).filters().setParam(FilterBank::PLpCut, 777.f);
     CHECK(s.edited(*e, 0));
     CHECK_FALSE(s.edited(*e, 1));
     REQUIRE(s.step(*e, 0, 1) == PresetResult::Ok);
@@ -384,7 +384,7 @@ TEST_CASE("presets are sorted without regard to case, and unusable files are lef
 }
 
 TEST_CASE("what older versions saved keeps working") {
-    // They saved all voices in one file, next to the presets, and knew no categories.
+    // They saved all tracks in one file, next to the presets, and knew no categories.
     const TempDir user("older");
     REQUIRE(writeTextFile(user.path() / "Pluck.json", R"({"name":"Pluck","voices":1,"voice":[{"filters":{"lp.cutoff":444}}]})"));
     REQUIRE(writeTextFile(user.path() / "My band.json", R"({"name":"My band","voices":3,"bpm":99,"voice":[{},{},{"filters":{"lp.cutoff":555}}]})"));
@@ -394,7 +394,7 @@ TEST_CASE("what older versions saved keeps working") {
     CHECK(cutoff(*e, 1) == 444.f);
     CHECK(std::string(kPresetCategories[static_cast<std::size_t>(s.sounds()[static_cast<std::size_t>(s.index(1))].category)]) == "Plucks");
     REQUIRE(s.loadSetup(*e, "My band") == PresetResult::Ok);
-    CHECK(e->voices().voiceCount() == 3);
+    CHECK(e->tracks().trackCount() == 3);
     CHECK(cutoff(*e, 2) == 555.f);
     CHECK(s.isOwn(PresetKind::Setup, "My band"));
     REQUIRE(s.saveSetup(*e, "My band", true) == PresetResult::Ok);
@@ -403,7 +403,7 @@ TEST_CASE("what older versions saved keeps working") {
 
 TEST_CASE("plugin parameters are fixed, unique and have real ranges") {
     auto e = makeEngine();
-    e->voices().setVoiceCount(1);
+    e->tracks().setTrackCount(1);
     PluginParams p(*e);
     CHECK(p.count() > 400);
     std::set<std::string> ids;
@@ -430,7 +430,7 @@ TEST_CASE("another preset changes the sound and leaves the pattern alone") {
     PresetStore s(SYNTH_PRESET_DIR, user.path());
     auto e = makeEngine();
     s.clear(*e);
-    Voice& v = e->voices().voice(0);
+    Track& v = e->tracks().track(0);
     const auto notes = [&] {
         std::string out = v.arp().on() ? "arp " : "";
         for (int i = 0; i < kSeqSteps; ++i) out += v.seq().step(i).on ? std::to_string(v.seq().step(i).note) + " " : "- ";
@@ -479,7 +479,7 @@ TEST_CASE("another preset changes the sound and leaves the pattern alone") {
     v.filters().setParam(FilterBank::PLpCut, 777.f);
     load("Marimba");
     CHECK(s.recoverable(0) == "Pluck");
-    // Voices of a setup keep their parts when their sound changes.
+    // Tracks of a setup keep their parts when their sound changes.
     REQUIRE(s.loadSetup(*e, "House Groove") == PresetResult::Ok);
     const std::string bass = notes();
     CHECK(bass != nothing);

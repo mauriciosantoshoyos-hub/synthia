@@ -16,25 +16,25 @@ inline constexpr std::array<const char*, 9> kPresetCategories{"Bass",      "Lead
                                                               "Sequences", "Drums", "Effects", "Other"};
 constexpr int kOtherCategory = static_cast<int>(kPresetCategories.size()) - 1;
 
-using VoiceNames = std::array<std::string, kMaxVoices>;
+using TrackNames = std::array<std::string, kMaxTracks>;
 
-// A preset is the sound of one voice. A setup is all eight voices with the mixer, routing and tempo.
+// A preset is the sound of one track. A setup is all eight tracks with the mixer, routing and tempo.
 
-/// @brief Return one voice as a preset file: its sound, effects, arpeggiator and sequencer.
+/// @brief Return one track as a preset file: its sound, effects, arpeggiator and sequencer.
 /// @param category A position in kPresetCategories.
-std::string dumpPreset(Voice& voice, const std::string& name = {}, int category = kOtherCategory);
+std::string dumpPreset(Track& track, const std::string& name = {}, int category = kOtherCategory);
 
-/// @brief Load a preset into one voice. Anything it leaves out gets its default, so no preset depends on the
+/// @brief Load a preset into one track. Anything it leaves out gets its default, so no preset depends on the
 /// one before.
-/// @return False, with the voice untouched, when `jsonText` isn't a preset.
-bool applyPreset(Voice& voice, const std::string& jsonText);
+/// @return False, with the track untouched, when `jsonText` isn't a preset.
+bool applyPreset(Track& track, const std::string& jsonText);
 
-/// @brief Set every sound setting of every voice, the mixer, routing and tempo to its default.
+/// @brief Set every sound setting of every track, the mixer, routing and tempo to its default.
 void applyDefaults(AudioEngine& eng);
 
-/// @brief Return all eight voices, the mixer, routing and tempo as a setup file.
-/// @param voices The name of the preset that each voice plays.
-std::string dumpSetup(AudioEngine& eng, const std::string& name = {}, const VoiceNames& voices = {});
+/// @brief Return all eight tracks, the mixer, routing and tempo as a setup file.
+/// @param tracks The name of the preset that each track plays.
+std::string dumpSetup(AudioEngine& eng, const std::string& name = {}, const TrackNames& tracks = {});
 
 /// @brief Load a setup. Anything it leaves out gets its default.
 /// @return False, with the engine untouched, when `jsonText` isn't a setup.
@@ -57,12 +57,12 @@ struct PresetEntry {
     std::filesystem::path path;     // empty for Init when there is no file for it
 };
 
-/// @brief The presets and setups on disk, and which preset each voice plays.
+/// @brief The presets and setups on disk, and which preset each track plays.
 ///
 /// There are read-only files that came with the program, and the user's own. An own file with the same name
 /// as a factory one takes its place; deleting it brings the factory one back.
 ///
-/// Files that older versions saved held all voices. Those with one voice count as presets, and those with
+/// Files that older versions saved held all tracks. Those with one track count as presets, and those with
 /// more as setups.
 class PresetStore {
 public:
@@ -76,55 +76,55 @@ public:
     /// True when `name` is one of the user's own files, which may be renamed and deleted.
     bool isOwn(PresetKind kind, const std::string& name) const;
 
-    // One voice. None of these touches another voice, the voice count, the mixer or the tempo.
+    // One track. None of these touches another track, the track count, the mixer or the tempo.
 
-    /// Name of the preset that a voice plays.
-    const std::string& current(int voice) const { return slot(voice).name; }
+    /// Name of the preset that a track plays.
+    const std::string& current(int track) const { return slot(track).name; }
     /// Its place in sounds(), or 0.
-    int index(int voice) const;
-    /// @brief Load a preset into a voice. What the voice plays stays: a pattern or arpeggio that the user made,
+    int index(int track) const;
+    /// @brief Load a preset into a track. What the track plays stays: a pattern or arpeggio that the user made,
     /// and any pattern when the preset has none. Otherwise the preset brings its own.
     /// @param fresh Replace that too.
-    PresetResult load(AudioEngine& eng, int voice, const std::string& name, bool fresh = false);
-    /// Whether the last load() left the voice's pattern and arpeggiator alone.
-    bool keptNotes(int voice) const { return slot(voice).kept; }
+    PresetResult load(AudioEngine& eng, int track, const std::string& name, bool fresh = false);
+    /// Whether the last load() left the track's pattern and arpeggiator alone.
+    bool keptNotes(int track) const { return slot(track).kept; }
     /// Whether the preset has a pattern of its own that wasn't loaded then.
-    bool hasOtherNotes(int voice) const { return slot(voice).otherNotes; }
-    /// @brief Load the pattern and arpeggiator of the voice's preset after all. The sound stays as it is.
-    PresetResult loadNotes(AudioEngine& eng, int voice);
+    bool hasOtherNotes(int track) const { return slot(track).otherNotes; }
+    /// @brief Load the pattern and arpeggiator of the track's preset after all. The sound stays as it is.
+    PresetResult loadNotes(AudioEngine& eng, int track);
     /// @brief Load the preset `offset` places further on in sounds(), wrapping around.
-    PresetResult step(AudioEngine& eng, int voice, int offset);
-    /// @brief Save a voice's sound to the user's folder.
+    PresetResult step(AudioEngine& eng, int track, int offset);
+    /// @brief Save a track's sound to the user's folder.
     /// @param replace  False refuses to overwrite one of the user's presets.
-    /// @param category Position in kPresetCategories, or -1 for that of the voice's current preset.
-    PresetResult save(AudioEngine& eng, int voice, const std::string& name, bool replace, int category = -1);
-    /// @brief Report whether the voice differs from its preset as it was loaded or saved.
-    bool edited(AudioEngine& eng, int voice) const;
+    /// @param category Position in kPresetCategories, or -1 for that of the track's current preset.
+    PresetResult save(AudioEngine& eng, int track, const std::string& name, bool replace, int category = -1);
+    /// @brief Report whether the track differs from its preset as it was loaded or saved.
+    bool edited(AudioEngine& eng, int track) const;
     /// @brief The same for the sound alone, without the pattern and arpeggiator.
-    bool soundEdited(AudioEngine& eng, int voice) const;
-    /// Name of the preset whose unsaved changes were replaced by loading another one into `voice`, or empty.
-    const std::string& recoverable(int voice) const { return slot(voice).replaced.name; }
+    bool soundEdited(AudioEngine& eng, int track) const;
+    /// Name of the preset whose unsaved changes were replaced by loading another one into `track`, or empty.
+    const std::string& recoverable(int track) const { return slot(track).replaced.name; }
     /// @brief Bring those changes back. Unsaved changes made since then trade places with them.
-    void recover(AudioEngine& eng, int voice);
+    void recover(AudioEngine& eng, int track);
 
-    // All voices at once.
+    // All tracks at once.
 
     /// Name of the setup that was loaded or saved last, or empty.
     const std::string& currentSetup() const { return setup_; }
     PresetResult loadSetup(AudioEngine& eng, const std::string& name);
     PresetResult saveSetup(AudioEngine& eng, const std::string& name, bool replace);
-    /// @brief Start over with one voice that plays Init.
+    /// @brief Start over with one track that plays Init.
     void clear(AudioEngine& eng);
-    /// @brief Take one voice away. The others keep their sound, loop and place in the mix.
-    void removeVoice(AudioEngine& eng, int voice);
-    /// Whether there are voices to bring back from before the last of these two.
-    bool canRestoreVoices() const { return !before_.text.empty(); }
-    /// @brief Bring them back. The voices as they are now trade places with them.
-    void restoreVoices(AudioEngine& eng);
+    /// @brief Take one track away. The others keep their sound, loop and place in the mix.
+    void removeTrack(AudioEngine& eng, int track);
+    /// Whether there are tracks to bring back from before the last of these two.
+    bool canRestoreTracks() const { return !before_.text.empty(); }
+    /// @brief Bring them back. The tracks as they are now trade places with them.
+    void restoreTracks(AudioEngine& eng);
 
     // Files.
 
-    /// @brief Load a preset into the first voice, or else the setup with that name.
+    /// @brief Load a preset into the first track, or else the setup with that name.
     PresetResult loadNamed(AudioEngine& eng, const std::string& name);
     PresetResult rename(PresetKind kind, const std::string& from, const std::string& to);
     PresetResult remove(PresetKind kind, const std::string& name);
@@ -136,7 +136,7 @@ private:
         std::string name;
         std::string text;
     };
-    /// What the store knows about one voice.
+    /// What the store knows about one track.
     struct Slot {
         std::string name = "Init";
         std::string clean;    // the sound as loaded or saved
@@ -145,26 +145,26 @@ private:
         bool kept = false;
         bool otherNotes = false;
     };
-    using Slots = std::array<Slot, kMaxVoices>;
-    /// All voices as they were, with their names and unsaved changes.
+    using Slots = std::array<Slot, kMaxTracks>;
+    /// All tracks as they were, with their names and unsaved changes.
     struct Everything {
         std::string setup;
         std::string text;
         Slots slots{};
     };
-    const Slot& slot(int voice) const { return slots_[static_cast<std::size_t>(voice)]; }
-    Slot& slot(int voice) { return slots_[static_cast<std::size_t>(voice)]; }
+    const Slot& slot(int track) const { return slots_[static_cast<std::size_t>(track)]; }
+    Slot& slot(int track) { return slots_[static_cast<std::size_t>(track)]; }
     const PresetEntry* find(PresetKind kind, const std::string& name) const;
     std::filesystem::path userPath(PresetKind kind, const std::string& name) const;
     Everything everything(AudioEngine& eng) const;
-    void keepVoices(AudioEngine& eng);
-    void voicesReplaced(AudioEngine& eng);
+    void keepTracks(AudioEngine& eng);
+    void tracksReplaced(AudioEngine& eng);
 
     std::filesystem::path factoryDir_, userDir_;
     std::vector<PresetEntry> sounds_, setups_;
     Slots slots_{};
     std::string setup_;
-    std::string cleanVoices_;  // all voices right after they were replaced together
+    std::string cleanTracks_;  // all tracks right after they were replaced together
     Everything before_{};
 };
 

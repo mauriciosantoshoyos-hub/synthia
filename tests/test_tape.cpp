@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Recording the mix and single voices to files, and playing the mix back.
+// Recording the mix and single tracks to files, and playing the mix back.
 #include "control/targets.h"
 #include "core/files.h"
 #include "doctest.h"
@@ -61,8 +61,8 @@ std::vector<uint8_t> bytesOf(const std::filesystem::path& path) {
 
 TEST_CASE("the mix is recorded exactly as it is heard, and plays back exactly") {
     Studio s;
-    s.engine->voices().setVoiceCount(2);
-    s.engine->voices().mixer().setVoicePan(1, 0.7f);
+    s.engine->tracks().setTrackCount(2);
+    s.engine->tracks().mixer().setTrackPan(1, 0.7f);
     s.engine->metronome().setOn(true);
     s.run(1000, {noteOnEvent(0, 57, 100)});
     s.tape.recordMix(true);
@@ -143,31 +143,31 @@ TEST_CASE("starting, stopping and jumping in a recording never clicks") {
     CHECK(rms(all) > 0.1f);
 }
 
-TEST_CASE("a voice is saved as MIDI, WAV or both, in its own quality and folder") {
+TEST_CASE("a track is saved as MIDI, WAV or both, in its own quality and folder") {
     Studio s;
-    s.engine->voices().setVoiceCount(3);
+    s.engine->tracks().setTrackCount(3);
     const TempDir other("tape-other");
-    s.tape.setVoiceFormat(0, {true, false, 16, s.folder.path().string()}, "voice 1 Pluck/It");
-    s.tape.setVoiceFormat(1, {true, true, 24, other.path().string()}, "voice 2 Bass");
-    s.tape.setVoiceFormat(2, {false, true, 24, s.folder.path().string()}, "voice 3 Keys");
-    s.engine->voices().mixer().setMuted(1, true);  // the mixer doesn't matter for a single voice
+    s.tape.setTrackFormat(0, {true, false, 16, s.folder.path().string()}, "track 1 Pluck/It");
+    s.tape.setTrackFormat(1, {true, true, 24, other.path().string()}, "track 2 Bass");
+    s.tape.setTrackFormat(2, {false, true, 24, s.folder.path().string()}, "track 3 Keys");
+    s.engine->tracks().mixer().setMuted(1, true);  // the mixer doesn't matter for a single track
     for (int v = 0; v < 3; ++v) {
-        s.engine->voices().voice(v).looper().setFilling(false);
+        s.engine->tracks().track(v).looper().setFilling(false);
         s.engine->record(v, true);
     }
     CHECK_FALSE(s.engine->clock().playing());
     s.run(24000, {noteOnEvent(0, 60, 100), noteOnEvent(1, 40, 80), noteOnEvent(2, 72, 60)});
-    CHECK(s.tape.recordingVoice(1));
+    CHECK(s.tape.recordingTrack(1));
     s.run(24000, {noteOffEvent(0, 60), noteOffEvent(1, 40), noteOffEvent(2, 72)});
     for (int v = 0; v < 3; ++v) s.engine->record(v, false);
     s.run(256);
-    CHECK_FALSE(s.tape.recordingVoice(1));
-    CHECK(s.engine->voices().voice(0).looper().size() == 0);
+    CHECK_FALSE(s.tape.recordingTrack(1));
+    CHECK(s.engine->tracks().track(0).looper().size() == 0);
 
     const auto wavs = s.files(".wav"), mids = s.files(".mid");
     REQUIRE(wavs.size() == 1);
     REQUIRE(mids.size() == 1);
-    CHECK(wavs[0].name.ends_with("-voice-1-Pluck-It"));
+    CHECK(wavs[0].name.ends_with("-track-1-Pluck-It"));
     CHECK(std::filesystem::file_size(wavs[0].path) == 44 + 48000 * 4);
     const auto inOther = listRecordings(other.path(), ".wav");
     REQUIRE(inOther.size() == 1);
@@ -185,8 +185,8 @@ TEST_CASE("a voice is saved as MIDI, WAV or both, in its own quality and folder"
 TEST_CASE("the MIDI file has the notes that were heard, from every source") {
     Studio s;
     AudioEngine& e = *s.engine;
-    Voice& v = e.voices().voice(0);
-    s.tape.setVoiceFormat(0, {false, true, 24, s.folder.path().string()}, "voice 1");
+    Track& v = e.tracks().track(0);
+    s.tape.setTrackFormat(0, {false, true, 24, s.folder.path().string()}, "track 1");
     const auto recorded = [&](int frames, std::vector<MidiEvent> events) {
         e.record(0, true);
         s.run(frames, std::move(events));
@@ -364,7 +364,7 @@ TEST_CASE("MIDI files survive a round trip, tempo changes and damage") {
     const std::vector<TimedMidi> events{{0, 0, 0, 0, 120.f}, {0, 0x90, 60, 100, 0.f}, {24000, 0x80, 60, 0, 0.f},
                                         {24000, 0, 0, 0, 60.f}, {48000, 0x90, 61, 5, 0.f}, {48000, 0xE0, 0, 70, 0.f},
                                         {60000, 0x90, 61, 0, 0.f}, {72000, 0x90, 62, 9, 0.f}};
-    const auto file = midiFile(events, 96000, 48000.0, "Voice 1");
+    const auto file = midiFile(events, 96000, 48000.0, "Track 1");
     const auto back = readMidiNotes(file);
     REQUIRE(back);
     REQUIRE(back->notes.size() == 3);
@@ -393,7 +393,7 @@ TEST_CASE("MIDI files survive a round trip, tempo changes and damage") {
 }
 
 TEST_CASE("names and folders of recordings") {
-    CHECK(recordingName(0, "voice 1 Lo-fi / Beat!").substr(17) == "-voice-1-Lo-fi-Beat");
+    CHECK(recordingName(0, "track 1 Lo-fi / Beat!").substr(17) == "-track-1-Lo-fi-Beat");
     CHECK(recordingName(0, "").ends_with("-recording"));
     CHECK(recordFolder({}) == userRecordingDir());
     CHECK(recordFolder({true, false, 24, "~/x"}) == homeDir() / "x");
@@ -404,7 +404,7 @@ TEST_CASE("names and folders of recordings") {
 
 TEST_CASE("the recorder allocates nothing on the audio thread") {
     Studio s;
-    s.tape.setVoiceFormat(0, {true, true, 24, s.folder.path().string()}, "voice 1");
+    s.tape.setTrackFormat(0, {true, true, 24, s.folder.path().string()}, "track 1");
     s.tape.recordMix(true);
     s.engine->record(0, true);
     std::vector<float> out(2048);

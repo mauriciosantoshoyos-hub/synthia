@@ -56,7 +56,7 @@ struct PanelState {
     std::string nameBuffer;
     int saveCategory = 0;         // chosen in Save as
     int browseCategory = -1;      // what the preset list shows: a category, or one of the kBrowse values
-    std::array<bool, kMaxVoices> edited{};  // sounds with changes that aren't saved; looked up twice a second
+    std::array<bool, kMaxTracks> edited{};  // sounds with changes that aren't saved; looked up twice a second
     double editedCheck = 0.0;     // when to look again
     bool help = false;            // in help mode, clicks explain things
     std::string helpTopic;        // what was clicked, see findHelp()
@@ -66,7 +66,7 @@ struct PanelState {
     std::string mapNote;          // what happened last in mapping mode
     std::optional<HeardControl> mapHeard;  // the control that mapNote is about
     std::string openFolder;       // set by the panel for the host to show in a file manager, then cleared
-    std::array<std::pair<RecordFormat, std::string>, kMaxVoices> sentFormats{};  // what the recorder knows already
+    std::array<std::pair<RecordFormat, std::string>, kMaxTracks> sentFormats{};  // what the recorder knows already
     std::vector<Recording> recordings;       // in the mix's folder
     bool tapeReady = false;                  // the newest recording was put in at the start
     std::string recordingsFrom;              // the folder they were read from
@@ -76,7 +76,7 @@ struct PanelState {
     int octave = 4;               // of the computer keyboard's lower row
     std::map<int, PlayingKey> typedKeys;    // by ImGuiKey
     std::optional<PlayingKey> mouseKey;
-    std::deque<float> scope;      // recent output of the selected voice
+    std::deque<float> scope;      // recent output of the selected track
     float outputLevel = 0.f;      // peak that falls slowly, for the master meter
     int scrollToEffect = -1;
 };

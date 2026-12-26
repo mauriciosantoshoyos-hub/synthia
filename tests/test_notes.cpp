@@ -16,14 +16,14 @@ std::vector<int> arpRun(ArpPattern p, const HeldNotes& h, int octaves, int steps
     for (int s = 0; s < steps; ++s) out.push_back(arpNote(h, p, octaves, static_cast<uint32_t>(s), 0).note);
     return out;
 }
-/// Sample positions where a new note starts, found in the voice's gate-like envelope.
+/// Sample positions where a new note starts, found in the track's gate-like envelope.
 std::vector<int> onsets(AudioEngine& e, int frames, std::vector<MidiEvent> first = {}) {
     std::vector<int> out;
     bool was = false;
     std::vector<float> buf(32);
     for (int at = 0; at < frames; at += 16) {
         e.process(buf.data(), 16, at == 0 ? first.data() : nullptr, at == 0 ? static_cast<int>(first.size()) : 0);
-        const bool now = e.voices().voice(0).soundingNote() >= 0;
+        const bool now = e.tracks().track(0).soundingNote() >= 0;
         if (now && !was) out.push_back(at);
         was = now;
     }
@@ -136,7 +136,7 @@ TEST_CASE("the step grid never skips or repeats, whatever the block size") {
 
 TEST_CASE("the sequencer plays by itself, on time, at any block size") {
     auto e = makeEngine();
-    Sequencer& seq = e->voices().voice(0).seq();
+    Sequencer& seq = e->tracks().track(0).seq();
     seq.setParam(Sequencer::POn, 1.f);
     seq.setParam(Sequencer::PLength, 4.f);
     seq.setStep(0, {true, 60, 100, 0.5f});
@@ -147,12 +147,12 @@ TEST_CASE("the sequencer plays by itself, on time, at any block size") {
     for (std::size_t i = 0; i < on.size(); ++i) CHECK(std::abs(on[i] - static_cast<int>(i) * 12000) <= 16);
     e->clock().setPlaying(false);
     render(*e, 192000);
-    CHECK_FALSE(e->voices().voice(0).active());
+    CHECK_FALSE(e->tracks().track(0).active());
 }
 
 TEST_CASE("swing moves every second step") {
     auto e = makeEngine();
-    Sequencer& seq = e->voices().voice(0).seq();
+    Sequencer& seq = e->tracks().track(0).seq();
     seq.setParam(Sequencer::POn, 1.f);
     seq.setParam(Sequencer::PSwing, 0.5f);
     for (int i = 0; i < 16; ++i) seq.setStep(i, {true, 60, 100, 0.2f});
@@ -165,7 +165,7 @@ TEST_CASE("swing moves every second step") {
 
 TEST_CASE("the arpeggiator plays held keys, stops with them, and holds when told") {
     auto e = makeEngine();
-    Voice& v = e->voices().voice(0);
+    Track& v = e->tracks().track(0);
     v.arp().setParam(Arpeggiator::POn, 1.f);
     CHECK(onsets(*e, 23000, {noteOnEvent(0, 60, 100), noteOnEvent(0, 64, 100)}).size() == 4);
     onsets(*e, 48000, {noteOffEvent(0, 60), noteOffEvent(0, 64)});
@@ -182,12 +182,12 @@ TEST_CASE("the arpeggiator plays held keys, stops with them, and holds when told
 TEST_CASE("the arpeggiator works while the transport is stopped") {
     auto e = makeEngine();
     e->clock().setPlaying(false);
-    e->voices().voice(0).arp().setParam(Arpeggiator::POn, 1.f);
+    e->tracks().track(0).arp().setParam(Arpeggiator::POn, 1.f);
     CHECK(onsets(*e, 23000, {noteOnEvent(0, 60, 100)}).size() == 4);
 }
 
 TEST_CASE("the last note wins, and releasing it goes back") {
-    Voice v;
+    Track v;
     v.prepare(kRate, 256);
     v.handleMidi(noteOnEvent(0, 60, 100));
     v.handleMidi(noteOnEvent(0, 64, 100));
@@ -200,7 +200,7 @@ TEST_CASE("the last note wins, and releasing it goes back") {
 
 TEST_CASE("legato slides without restarting the envelope; retrigger restarts it") {
     for (const bool legato : {false, true}) {
-        Voice v;
+        Track v;
         v.prepare(kRate, 256);
         v.notes().setParam(NoteSettings::PTrigger, legato ? 1.f : 0.f);
         v.handleMidi(noteOnEvent(0, 60, 100));
@@ -212,7 +212,7 @@ TEST_CASE("legato slides without restarting the envelope; retrigger restarts it"
 }
 
 TEST_CASE("lifting the pedal goes back to the key that is still down") {
-    Voice v;
+    Track v;
     v.prepare(kRate, 256);
     const auto pedal = [](int value) { return MidiEvent{0xB0, 64, static_cast<uint8_t>(value)}; };
     v.handleMidi(noteOnEvent(0, 60, 100));

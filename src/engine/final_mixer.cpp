@@ -10,7 +10,7 @@ constexpr float kCeiling = 0.98f;
 }
 
 void FinalMixer::prepare(float sampleRate) {
-    for (int v = 0; v < kMaxVoices; ++v) {
+    for (int v = 0; v < kMaxTracks; ++v) {
         gainL_[v].prepare(sampleRate);
         gainR_[v].prepare(sampleRate);
     }
@@ -21,22 +21,22 @@ void FinalMixer::prepare(float sampleRate) {
 void FinalMixer::reset() {
     limiter_ = 1.f;
     limiting_ = false;
-    for (int v = 0; v < kMaxVoices; ++v) {
+    for (int v = 0; v < kMaxTracks; ++v) {
         gainL_[v].reset();
         gainR_[v].reset();
     }
 }
 
-bool FinalMixer::audible(int v, int voiceCount) const {
+bool FinalMixer::audible(int v, int trackCount) const {
     bool anySolo = false;
-    for (int i = 0; i < voiceCount; ++i) anySolo = anySolo || soloed(i);
-    return !muted(v) && (!anySolo || soloed(v) || v >= voiceCount);
+    for (int i = 0; i < trackCount; ++i) anySolo = anySolo || soloed(i);
+    return !muted(v) && (!anySolo || soloed(v) || v >= trackCount);
 }
 
-void FinalMixer::mix(float* out, const float* const* left, const float* const* right, int frames, int voiceCount,
+void FinalMixer::mix(float* out, const float* const* left, const float* const* right, int frames, int trackCount,
                      int inUse, const float* tape) {
     const float master = mixGain(masterDb_);
-    for (int v = 0; v < voiceCount; ++v) {
+    for (int v = 0; v < trackCount; ++v) {
         const float g = audible(v, inUse) ? master * mixGain(levelDb_[v]) : 0.f;
         const float pan = pan_[v];
         gainL_[v].set(g * std::sqrt(0.5f * (1.f - pan)));  // equal power: -3 dB each side at the center
@@ -45,7 +45,7 @@ void FinalMixer::mix(float* out, const float* const* left, const float* const* r
     float lowest = 1.f;
     for (int i = 0; i < frames; ++i) {
         float l = tape ? tape[i * 2] : 0.f, r = tape ? tape[i * 2 + 1] : 0.f;
-        for (int v = 0; v < voiceCount; ++v) {
+        for (int v = 0; v < trackCount; ++v) {
             l += left[v][i] * gainL_[v].next();
             r += right[v][i] * gainR_[v].next();
         }

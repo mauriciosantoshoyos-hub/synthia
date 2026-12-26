@@ -17,9 +17,9 @@ namespace synth::ui {
 /// @brief What a click means while the panel is in mapping mode: "this one", instead of using the control.
 struct Mapping {
     const Controllers& controllers;
-    int selectedVoice = 0;
+    int selectedTrack = 0;
     std::string chosen;           // the target that waits for a button, pad or fader
-    bool followSelection = false; // a voice's controls stand for the selected voice, not for the one shown
+    bool followSelection = false; // a track's controls stand for the selected track, not for the one shown
     std::string clicked;          // set by mappable()
 };
 

@@ -148,9 +148,9 @@ void mappable(const Style& s, const std::string& exact, ImVec2 a, ImVec2 b) {
     const std::string id = m.followSelection ? following : exact;
     const Target* target = m.controllers.targets().find(id);
     if (!target) return;
-    // The control may be assigned as this voice's or as the selected voice's.
+    // The control may be assigned as this track's or as the selected track's.
     std::string assigned = m.controllers.controlsFor(exact);
-    if (following != exact && ControlTargets::forVoice(following, m.selectedVoice) == exact) {
+    if (following != exact && ControlTargets::forTrack(following, m.selectedTrack) == exact) {
         const std::string other = m.controllers.controlsFor(following);
         assigned += (assigned.empty() || other.empty() ? "" : ", ") + other;
     }

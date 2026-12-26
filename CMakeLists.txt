@@ -49,8 +49,8 @@ add_library(synth_core STATIC
   src/tape/midi_file.cpp
   src/tape/recorder.cpp
   src/tape/wav_file.cpp
-  src/voice/voice.cpp
-  src/voice/voice_manager.cpp
+  src/track/track.cpp
+  src/track/track_manager.cpp
 )
 set_target_properties(synth_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(synth_core PUBLIC ${CMAKE_SOURCE_DIR}/src)

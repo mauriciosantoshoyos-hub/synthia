@@ -102,7 +102,7 @@ void DelayFx::render(float* l, float* r, int n, const Context& ctx) {
         for (int c = 0; c < 2; ++c) lowpass_[c] += tone * (line_[c].read(time) - lowpass_[c]);
         const float inL = l[i] * gate, inR = r[i] * gate;
         // Ping-pong feeds both sides into the left and swaps on every repeat. Crossing the feedback
-        // alone does nothing here, because the voice arrives with both sides equal.
+        // alone does nothing here, because the track arrives with both sides equal.
         line_[0].push(lerp(inL, 0.5f * (inL + inR), cross) + fb * lerp(lowpass_[0], lowpass_[1], cross));
         line_[1].push(lerp(inR, 0.f, cross) + fb * lerp(lowpass_[1], lowpass_[0], cross));
         const float dry = 1.f - mix * gate;  // while only the tail rings, the dry sound is untouched
@@ -170,7 +170,7 @@ void ReverbFx::allocate(int /*maxBlock*/) {
 }
 
 void ReverbFx::clear() {
-    // Emptying the loops takes a while, and a voice clears its effects whenever it wakes up.
+    // Emptying the loops takes a while, and a track clears its effects whenever it wakes up.
     for (int c = 0; used_ && c < 2; ++c) {
         for (Loop& x : comb_[c]) x.clear();
         for (Loop& x : allpass_[c]) x.clear();
@@ -212,7 +212,7 @@ void ReverbFx::aim() {
     damping_.set(param(PDamp) * ch.damping);
     diffusion_.set(ch.diffusion);
     // A longer decay piles up more echoes. Making up for half of that (in dB) lets a longer reverb
-    // sound bigger without swamping the voice.
+    // sound bigger without swamping the track.
     level_.set(0.28f * std::sqrt(std::sqrt(1.f - energy)));
 }
 

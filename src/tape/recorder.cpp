@@ -104,9 +104,9 @@ void Recorder::setMixFormat(const RecordFormat& f) {
     s.format.midi = false;
 }
 
-void Recorder::setVoiceFormat(int voice, const RecordFormat& f, const std::string& name) {
-    if (voice < 0 || voice >= kMaxVoices) return;
-    const std::size_t v = static_cast<std::size_t>(voice);
+void Recorder::setTrackFormat(int track, const RecordFormat& f, const std::string& name) {
+    if (track < 0 || track >= kMaxTracks) return;
+    const std::size_t v = static_cast<std::size_t>(track);
     {
         const std::lock_guard lock(mutex_);
         sources_[v] = {sanitized(f), name};
@@ -115,8 +115,8 @@ void Recorder::setVoiceFormat(int voice, const RecordFormat& f, const std::strin
         owned_[v] = std::make_unique<Channel>();
         channels_[v] = owned_[v].get();
     }
-    voiceWav_[v] = f.wav;
-    voiceMidi_[v] = f.midi;
+    trackWav_[v] = f.wav;
+    trackMidi_[v] = f.midi;
 }
 
 void Recorder::recordMix(bool on) {
@@ -137,8 +137,8 @@ double Recorder::mixSeconds() const {
     return c ? static_cast<double>(c->shown.load()) / static_cast<double>(rate_.load()) : 0.0;
 }
 
-bool Recorder::recordingVoice(int voice) const {
-    const Channel* c = voice >= 0 && voice < kMaxVoices ? channels_[static_cast<std::size_t>(voice)].load() : nullptr;
+bool Recorder::recordingTrack(int track) const {
+    const Channel* c = track >= 0 && track < kMaxTracks ? channels_[static_cast<std::size_t>(track)].load() : nullptr;
     return c && c->shown.load() > 0;
 }
 
@@ -270,7 +270,7 @@ const float* Recorder::playBlock(int frames) {
 }
 
 void Recorder::capture(Channel& c, bool wanted, const float* left, const float* right, int stride, int frames, float bpm,
-                       Voice* voice) {
+                       Track* track) {
     if (c.capturing && !wanted) {
         Event stop;
         stop.kind = Event::Kind::Stop;
@@ -285,9 +285,9 @@ void Recorder::capture(Channel& c, bool wanted, const float* left, const float* 
         start.kind = Event::Kind::Start;
         start.rate = rate_;
         start.midi.bpm = bpm;
-        c.withSound = !voice || c.withSound;
+        c.withSound = !track || c.withSound;
         start.midi.data1 = c.withSound ? 1 : 0;
-        start.midi.data2 = voice ? 1 : 0;
+        start.midi.data2 = track ? 1 : 0;
         if (!c.events.push(start)) return;
         c.capturing = true;
         c.frames = 0;
@@ -303,11 +303,11 @@ void Recorder::capture(Channel& c, bool wanted, const float* left, const float* 
         e.midi = m;
         if (!c.events.push(e)) c.lost = true;
     };
-    if (voice) {
+    if (track) {
         if (bpm != c.bpm) put({c.frames, 0, 0, 0, bpm});
         c.bpm = bpm;
-        if (c.frames == 0) voice->eachPlayedBefore([&](const MidiEvent& e) { put({0, e.status, e.data1, e.data2, 0.f}); });
-        for (const MidiEvent& e : voice->played())
+        if (c.frames == 0) track->eachPlayedBefore([&](const MidiEvent& e) { put({0, e.status, e.data1, e.data2, 0.f}); });
+        for (const MidiEvent& e : track->played())
             put({c.frames + static_cast<uint64_t>(e.sampleOffset), e.status, e.data1, e.data2, 0.f});
     }
     if (c.withSound)
@@ -319,19 +319,19 @@ void Recorder::capture(Channel& c, bool wanted, const float* left, const float* 
     c.shown = c.frames;
 }
 
-void Recorder::recordBlock(const float* mix, int frames, float bpm, VoiceManager& voices) {
+void Recorder::recordBlock(const float* mix, int frames, float bpm, TrackManager& tracks) {
     if (Channel* c = channels_[kMix].load(std::memory_order_acquire))
         // A recording that was playing fades out first, or its last bit would be in the new one.
         capture(*c, mixWanted_ && playGain_ <= 0.f, mix, mix + 1, 2, frames, bpm, nullptr);
-    for (int v = 0; v < kMaxVoices; ++v) {
+    for (int v = 0; v < kMaxTracks; ++v) {
         const std::size_t k = static_cast<std::size_t>(v);
         Channel* c = channels_[k].load(std::memory_order_acquire);
         if (!c) continue;
-        const bool files = voiceWav_[k] || voiceMidi_[k];
+        const bool files = trackWav_[k] || trackMidi_[k];
         // What is saved is settled when the recording starts.
-        if (!c->capturing) c->withSound = voiceWav_[k];
-        const bool on = v < voices.voiceCount() && voices.voice(v).looper().recording() && (files || c->capturing);
-        capture(*c, on, voices.left(v), voices.right(v), 1, frames, bpm, &voices.voice(v));
+        if (!c->capturing) c->withSound = trackWav_[k];
+        const bool on = v < tracks.trackCount() && tracks.track(v).looper().recording() && (files || c->capturing);
+        capture(*c, on, tracks.left(v), tracks.right(v), 1, frames, bpm, &tracks.track(v));
     }
 }
 

@@ -52,7 +52,7 @@ UiPrefs sanitizePrefs(UiPrefs p) {
     p.mixRecording = sanitized(p.mixRecording);
     p.mixRecording.wav = true;
     p.mixRecording.midi = false;
-    for (VoiceRecording& v : p.voiceRecording) {
+    for (TrackRecording& v : p.trackRecording) {
         v.file = sanitized(v.file);
         v.loop = v.loop || (!v.file.wav && !v.file.midi);  // Rec always records into something
     }
@@ -75,7 +75,7 @@ UiPrefs parseUiPrefs(const std::string& jsonText) {
     p.windowHeight = readInt(j, "window_height", d.windowHeight);
     p.showKeyboard = readBool(j, "show_keyboard", d.showKeyboard);
     p.tallMixer = readBool(j, "tall_mixer", d.tallMixer);
-    p.showVoices = readBool(j, "show_voices", d.showVoices);
+    p.showTracks = readBool(j, "show_voices", d.showTracks);
     p.showNotes = readBool(j, "show_notes", d.showNotes);
     p.showSound = readBool(j, "show_sound", d.showSound);
     p.showEffects = readBool(j, "show_effects", d.showEffects);
@@ -85,9 +85,9 @@ UiPrefs parseUiPrefs(const std::string& jsonText) {
     p.midiDevice = readText(j, "midi_device");
     if (const auto it = j.find("record_mix"); it != j.end()) p.mixRecording = readFormat(*it);
     if (const auto it = j.find("record_voices"); it != j.end() && it->is_array())
-        for (std::size_t v = 0; v < std::min(p.voiceRecording.size(), it->size()); ++v) {
+        for (std::size_t v = 0; v < std::min(p.trackRecording.size(), it->size()); ++v) {
             const json& one = (*it)[v];
-            if (one.is_object()) p.voiceRecording[v] = {readBool(one, "loop", true), readFormat(one)};
+            if (one.is_object()) p.trackRecording[v] = {readBool(one, "loop", true), readFormat(one)};
         }
     if (const auto it = j.find("controller_maps"); it != j.end() && it->is_object())
         for (const auto& [device, map] : it->items())
@@ -97,10 +97,10 @@ UiPrefs parseUiPrefs(const std::string& jsonText) {
 
 std::string dumpUiPrefs(const UiPrefs& prefs) {
     const UiPrefs p = sanitizePrefs(prefs);
-    json voices = json::array();
-    for (const VoiceRecording& v : p.voiceRecording) {
-        voices.push_back(dumpFormat(v.file));
-        voices.back()["loop"] = v.loop;
+    json tracks = json::array();
+    for (const TrackRecording& v : p.trackRecording) {
+        tracks.push_back(dumpFormat(v.file));
+        tracks.back()["loop"] = v.loop;
     }
     const json j = {{"version", 2},
                     {"font_size", p.fontSize},
@@ -109,7 +109,7 @@ std::string dumpUiPrefs(const UiPrefs& prefs) {
                     {"window_height", p.windowHeight},
                     {"show_keyboard", p.showKeyboard},
                     {"tall_mixer", p.tallMixer},
-                    {"show_voices", p.showVoices},
+                    {"show_voices", p.showTracks},
                     {"show_notes", p.showNotes},
                     {"show_sound", p.showSound},
                     {"show_effects", p.showEffects},
@@ -119,7 +119,7 @@ std::string dumpUiPrefs(const UiPrefs& prefs) {
                     {"midi_device", p.midiDevice},
                     {"controller_maps", p.controllerMaps},
                     {"record_mix", dumpFormat(p.mixRecording)},
-                    {"record_voices", voices}};
+                    {"record_voices", tracks}};
     return j.dump(2, ' ', false, json::error_handler_t::replace);
 }
 

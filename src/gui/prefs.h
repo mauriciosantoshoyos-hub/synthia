@@ -22,7 +22,7 @@ struct UiPrefs {
     int windowHeight = 960;
     bool showKeyboard = true;
     bool tallMixer = true;    // upright faders, if the window has room for them
-    bool showVoices = true;   // the tracks
+    bool showTracks = true;   // the tracks
     bool showNotes = true;    // arpeggiator and sequencer section
     bool showSound = true;    // signal flow section
     bool showEffects = true;  // effect controls section
@@ -32,7 +32,7 @@ struct UiPrefs {
     std::string midiDevice;   // empty = all devices
     std::map<std::string, std::string> controllerMaps;  // see MapChoices
     RecordFormat mixRecording{true, false, 24, {}};
-    std::array<VoiceRecording, 8> voiceRecording{};  // by track
+    std::array<TrackRecording, 8> trackRecording{};  // by track
 
     bool operator==(const UiPrefs&) const = default;
 };

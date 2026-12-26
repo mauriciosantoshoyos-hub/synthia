@@ -129,7 +129,7 @@ std::string rangeText(const ParamInfo& p) {
 }
 
 /// Return the setting that an id stands for, or nullptr.
-const ParamInfo* settingOf(Voice& v, std::string_view id) {
+const ParamInfo* settingOf(Track& v, std::string_view id) {
     const ParamInfo* found = nullptr;
     v.forEachGroup([&](const char* group, ParamOwner& m) {
         for (int i = 0; i < m.paramCount(); ++i)
@@ -139,7 +139,7 @@ const ParamInfo* settingOf(Voice& v, std::string_view id) {
 }
 
 /// The text about what was clicked. Returns another topic to go to, or nothing.
-std::string explanation(const Style& s, const HelpTopic& topic, Voice& v) {
+std::string explanation(const Style& s, const HelpTopic& topic, Track& v) {
     std::string next;
     ImGui::PushFont(s.bold);
     ImGui::TextWrapped("%s", std::string(topic.title).c_str());
@@ -166,7 +166,7 @@ std::string explanation(const Style& s, const HelpTopic& topic, Voice& v) {
 /// Unfold the section that a topic is in, so that it can be scrolled to.
 void unfold(UiPrefs& prefs, std::string_view part) {
     constexpr std::array<std::string_view, 4> kInTracks{"track", "preset", "loop", "notes.count"};
-    if (std::find(kInTracks.begin(), kInTracks.end(), part) != kInTracks.end()) prefs.showVoices = true;
+    if (std::find(kInTracks.begin(), kInTracks.end(), part) != kInTracks.end()) prefs.showTracks = true;
     else if (part == "seq" || part == "arp") prefs.showNotes = true;
     else prefs.showSound = true;
 }
@@ -178,7 +178,7 @@ float helpWidth(float windowWidth, float px) { return std::clamp(windowWidth * 0
 void drawHelp(const Style& s, PanelState& state, AudioEngine& engine) {
     const HelpTopic* topic = findHelp(state.helpTopic);
     if (!topic) topic = &helpTopics().front();
-    Voice& v = engine.voices().selected();
+    Track& v = engine.tracks().selected();
     ImGui::PushFont(s.bold);
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted("Help");

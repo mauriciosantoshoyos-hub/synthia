@@ -26,7 +26,7 @@ float magnitudeAt(const std::vector<float>& x, float hz, std::size_t from) {
 TEST_CASE("every effect stays finite and bounded with every knob at either end") {
     for (const float extreme : {0.f, 1.f}) {
         auto eng = makeEngine();
-        for (Effect* fx : eng->voices().voice(0).effects()) {
+        for (Effect* fx : eng->tracks().track(0).effects()) {
             for (int i = 1; i < fx->paramCount(); ++i)
                 fx->setParam(i, extreme > 0.f ? fx->paramInfo(i).max : fx->paramInfo(i).min);
             fx->setOn(true);
@@ -42,7 +42,7 @@ TEST_CASE("every effect stays finite and bounded with every knob at either end")
 TEST_CASE("an effect that is off changes nothing, and switching it doesn't click") {
     auto eng = makeEngine();
     const auto x = sine(110.f, 24576, 0.5f);
-    for (Effect* fx : eng->voices().voice(0).effects()) {
+    for (Effect* fx : eng->tracks().track(0).effects()) {
         CAPTURE(std::string(fx->paramInfo(0).id));
         CHECK(run(*fx, x).first == x);
         if (std::string(fx->paramInfo(0).id) == "crush.on") continue;  // its whole point is steps

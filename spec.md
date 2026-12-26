@@ -308,7 +308,7 @@ synthia/
   src/
     core/       parameters and their text, shared values, smoothing, files
     engine/     audio engine, worker pool, final mixer, ring buffer, WAV files
-    voice/      voice, voice manager
+    track/      track, note copies, track manager
     modules/    oscillator, noise, mixer, filters, amp, envelope, LFO
     fx/         effect base, delay line, distortion + bitcrusher, compressor + EQ,
                 chorus + flanger + phaser + tremolo, delay + reverb
@@ -368,7 +368,7 @@ Each phase ends with something you can run and hear. Don't start the next one un
 ### Phase 3: Multiple tracks
 
 - Fixed array of 8 tracks with a track-count setting (1–8, default 2).
-- VoiceManager with MIDI-channel routing (channel N → track N) and round robin as an option.
+- TrackManager with MIDI-channel routing (channel N → track N) and round robin as an option.
 - Final mixer with per-track and master levels.
 - Mono last-note-wins priority inside each track.
 - **GUI:** track-count selector (1–8) in the top bar, one track tab per active track (the track panel shows the selected track's settings), routing choice in the MIDI bar, final mixer bar with level and pan for each track and the master limiter light, per-track output scope, Panic button.

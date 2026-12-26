@@ -6,15 +6,15 @@
 
 namespace synth::ui {
 
-/// @brief One track per voice: its preset, recording, loop, mute and solo, and a button to add a voice.
+/// @brief One track per track: its preset, recording, loop, mute and solo, and a button to add a track.
 void drawTracks(const Style& s, PanelState& state, AudioEngine& engine, PresetStore& presets);
 
-/// @brief Add a voice and select it, ready to pick its preset.
-void addVoice(AudioEngine& engine);
-/// @brief Take a voice away. The others keep their sounds, and adding a voice brings it back.
-void removeVoice(PanelState& state, AudioEngine& engine, PresetStore& presets, int voice);
+/// @brief Add a track and select it, ready to pick its preset.
+void addTrack(AudioEngine& engine);
+/// @brief Take a track away. The others keep their sounds, and adding a track brings it back.
+void removeTrack(PanelState& state, AudioEngine& engine, PresetStore& presets, int track);
 
-/// @brief The faders of all voices and the master level.
+/// @brief The faders of all tracks and the master level.
 /// @param tall Draw upright faders with pan, mute and solo, if the width allows it. Else a slim row of sliders.
 void drawMixer(const Style& s, PanelState& state, AudioEngine& engine, const PresetStore& presets, bool tall);
 

@@ -23,7 +23,7 @@ inline AudioBlock monoBlock(float* data, int frames) {
     return b;
 }
 
-/// @brief A mono stage of the voice's sound path.
+/// @brief A mono stage of the track's sound path.
 class Module : public ParamOwner {
 public:
     using ParamOwner::ParamOwner;

@@ -24,7 +24,7 @@ struct Theme {
     ImVec4 signal, modulation;   // arrows, and the curves of the same meaning
     ImVec4 onModulation;
     ImVec4 danger, onDanger;
-    ImVec4 record, onRecord;     // recording, and voices that are muted
+    ImVec4 record, onRecord;     // recording, and tracks that are muted
     CardColors cards[static_cast<int>(CardKind::Count)];
 
     const CardColors& card(CardKind k) const { return cards[static_cast<int>(k)]; }

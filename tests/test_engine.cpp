@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "doctest.h"
-#include "engine/voice_pool.h"
+#include "engine/track_pool.h"
 #include "engine/wav_writer.h"
 #include "helpers.h"
 
@@ -13,9 +13,9 @@ using namespace test;
 
 namespace {
 void everythingOn(AudioEngine& e) {
-    e.voices().setVoiceCount(8);
+    e.tracks().setTrackCount(8);
     for (int i = 0; i < 8; ++i) {
-        Voice& v = e.voices().voice(i);
+        Track& v = e.tracks().track(i);
         for (Effect* fx : v.effects()) fx->setOn(true);
         for (int on : {FilterBank::PLpOn, FilterBank::PHpOn, FilterBank::PBpOn}) v.filters().setParam(on, 1.f);
         v.lfo1().setParam(Lfo::POn, 1.f);
@@ -46,11 +46,11 @@ TEST_CASE("rendering never allocates") {
     CHECK(trappedAllocations == 0);
 }
 
-TEST_CASE("eight channels make eight voices, and other channels are ignored") {
+TEST_CASE("eight channels make eight tracks, and other channels are ignored") {
     auto e = makeEngine();
-    e->voices().setVoiceCount(8);
+    e->tracks().setTrackCount(8);
     CHECK(peak(render(*e, 256, eightNotes())) > 0.01f);
-    for (int i = 0; i < 8; ++i) CHECK(e->voices().voice(i).active());
+    for (int i = 0; i < 8; ++i) CHECK(e->tracks().track(i).active());
     auto two = makeEngine();
     CHECK(peak(render(*two, 2560, {noteOnEvent(5, 60, 100)})) == 0.f);
 }
@@ -76,10 +76,10 @@ TEST_CASE("notes start on the exact sample") {
 
 TEST_CASE("round robin spreads a chord and steals the oldest note") {
     auto e = makeEngine();
-    e->voices().setVoiceCount(3);
-    e->voices().setRouting(Routing::RoundRobin);
+    e->tracks().setTrackCount(3);
+    e->tracks().setRouting(Routing::RoundRobin);
     render(*e, 256, {noteOnEvent(0, 60, 100), noteOnEvent(0, 64, 100), noteOnEvent(0, 67, 100)});
-    const auto note = [&](int v) { return e->voices().voice(v).soundingNote(); };
+    const auto note = [&](int v) { return e->tracks().track(v).soundingNote(); };
     CHECK(note(0) == 60);
     CHECK(note(1) == 64);
     CHECK(note(2) == 67);
@@ -88,27 +88,27 @@ TEST_CASE("round robin spreads a chord and steals the oldest note") {
     render(*e, 256, {noteOffEvent(0, 64)});
     CHECK(note(1) == -1);
     render(*e, 256, {noteOnEvent(0, 48, 100)});
-    CHECK(note(1) == 48);  // the free voice, not the oldest
+    CHECK(note(1) == 48);  // the free track, not the oldest
 }
 
 TEST_CASE("the output never passes full scale, and quiet sound passes untouched") {
     auto e = makeEngine();
     everythingOn(*e);
     for (int i = 0; i < 8; ++i) {
-        Voice& v = e->voices().voice(i);
+        Track& v = e->tracks().track(i);
         v.osc().setParam(Oscillator::PWave, 1.f);
         v.amp().setParam(Amp::PGain, 12.f);
         for (int res : {FilterBank::PLpRes, FilterBank::PHpRes, FilterBank::PBpRes}) v.filters().setParam(res, 1.f);
         for (Effect* fx : v.effects())
             for (int p = 1; p < fx->paramCount(); ++p)
                 if (std::string(fx->paramInfo(p).name) == "Mix") fx->setParam(p, 1.f);
-        e->voices().mixer().setVoiceLevelDb(i, 6.f);
+        e->tracks().mixer().setTrackLevelDb(i, 6.f);
     }
-    e->voices().mixer().setMasterDb(6.f);
+    e->tracks().mixer().setMasterDb(6.f);
     const auto x = render(*e, 96000, eightNotes(127));
     CHECK(peak(x) <= 1.f);
     CHECK(peak(x) > 0.5f);
-    CHECK(e->voices().mixer().limiting());
+    CHECK(e->tracks().mixer().limiting());
 
     FinalMixer m;
     m.prepare(kRate);
@@ -122,7 +122,7 @@ TEST_CASE("the output never passes full scale, and quiet sound passes untouched"
 
 TEST_CASE("the bottom of a level slider is silence") {
     auto e = makeEngine();
-    e->voices().mixer().setMasterDb(-90.f);
+    e->tracks().mixer().setMasterDb(-90.f);
     CHECK(peak(render(*e, 2560, {noteOnEvent(0, 60, 100)})) == 0.f);
 }
 
@@ -130,14 +130,14 @@ TEST_CASE("parallel and serial rendering match sample for sample") {
     const auto run = [](bool parallel) {
         auto e = makeEngine();
         everythingOn(*e);
-        e->voices().setParallel(parallel);
+        e->tracks().setParallel(parallel);
         return render(*e, 48000, eightNotes());
     };
     CHECK(run(false) == run(true));
 }
 
 TEST_CASE("the worker pool runs every item exactly once") {
-    VoicePool pool;
+    TrackPool pool;
     pool.start(3);
     std::array<std::atomic<int>, 8> hits{};
     auto job = [&](int i) { ++hits[static_cast<std::size_t>(i)]; };
@@ -147,7 +147,7 @@ TEST_CASE("the worker pool runs every item exactly once") {
 
 TEST_CASE("the worker pool finishes while its threads are often interrupted") {
     // The caller must sleep, not spin, while it waits: on a busy machine it would keep the workers from finishing.
-    VoicePool pool;
+    TrackPool pool;
     pool.start(3);
     std::atomic<int> done{0};
     auto job = [&](int i) {
@@ -170,21 +170,21 @@ TEST_CASE("panic silences notes, echoes and sequencers without a click") {
     CHECK(peak(x, 1000) == 0.f);
 }
 
-TEST_CASE("changing the voice count fades the extra voices out") {
+TEST_CASE("changing the track count fades the extra tracks out") {
     auto e = makeEngine();
-    e->voices().setVoiceCount(8);
+    e->tracks().setTrackCount(8);
     render(*e, 24000, eightNotes());
-    e->voices().setVoiceCount(1);
+    e->tracks().setTrackCount(1);
     render(*e, 2560);
-    e->voices().setVoiceCount(8);
+    e->tracks().setTrackCount(8);
     render(*e, 256);
-    CHECK(e->voices().voice(0).awake());
-    for (int i = 1; i < 8; ++i) CHECK_FALSE(e->voices().voice(i).awake());  // no stuck notes
+    CHECK(e->tracks().track(0).awake());
+    for (int i = 1; i < 8; ++i) CHECK_FALSE(e->tracks().track(i).awake());  // no stuck notes
 }
 
-TEST_CASE("a silent voice goes to sleep, and LFO 2 leaves the volume alone while off") {
+TEST_CASE("a silent track goes to sleep, and LFO 2 leaves the volume alone while off") {
     auto e = makeEngine();
-    Voice& v = e->voices().voice(0);
+    Track& v = e->tracks().track(0);
     v.env().setParam(Envelope::PRelease, 0.02f);
     const float plain = rms(render(*e, 24000, {noteOnEvent(0, 60, 100)}), 24000);
     render(*e, 48000, {noteOffEvent(0, 60)});
@@ -216,10 +216,10 @@ TEST_CASE("the panel may change anything while audio runs") {
         while (!stop) e->process(out.data(), 256, nullptr, 0);
     });
     for (int round = 0; round < 60; ++round) {
-        e->voices().setVoiceCount(1 + round % 8);
-        e->voices().setSelected(round % 8);
+        e->tracks().setTrackCount(1 + round % 8);
+        e->tracks().setSelected(round % 8);
         for (int i = 0; i < 8; ++i) {
-            Voice& v = e->voices().voice(i);
+            Track& v = e->tracks().track(i);
             v.forEachGroup([&](const char*, ParamOwner& m) {
                 for (int p = 0; p < m.paramCount(); ++p) m.setParam(p, round % 2 ? m.paramInfo(p).max : m.paramInfo(p).min);
             });
