@@ -5,8 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
-#include <string_view>
-#include <vector>
+#include <utility>
 
 namespace synth {
 namespace {
@@ -15,6 +14,7 @@ const std::array<ParamInfo, NoteSettings::PCount> kNoteParams{{
     {"trigger", "Trigger", 0, 1, 0, "", ParamCurve::Linear, false, 1, kTriggers, 2},
     {"glide", "Glide", 0, 2, 0, "s", ParamCurve::Linear, false},
     {"bend", "Bend range", 0, 12, 2, "st", ParamCurve::Linear, false, 1},
+    {"count", "Notes", 1, kMaxNotes, 1, "", ParamCurve::Linear, false, 1},
 }};
 const std::array<ParamInfo, VoiceOutput::PCount> kOutputParams{{
     {"out.level", "Level", -24, 18, 0, "dB", ParamCurve::Linear, false},
@@ -38,8 +38,8 @@ Voice::Voice() = default;
 void Voice::prepare(float sampleRate, int maxBlock) {
     sr_ = sampleRate;
     fadeLength_ = std::max(1, static_cast<int>(0.005f * sampleRate));
-    for (Module* m : std::initializer_list<Module*>{&osc_, &noise_, &mix_, &filters_, &env_, &amp_, &lfo1_, &lfo2_})
-        m->prepare(sampleRate, maxBlock);
+    for (NoteCopy& c : copies_) c.prepare(sampleRate, maxBlock);
+    for (Lfo* l : {&lfo1_, &lfo2_}) l->prepare(sampleRate, maxBlock);
     for (Effect* fx : effects()) fx->prepare(sampleRate, maxBlock);
     for (Smoother* s : {&pitchDepth_, &cutoffDepth_, &volumeDepth_}) s->prepare(sampleRate);
     volumeMod_.prepare(sampleRate, 1.5f);
@@ -50,7 +50,7 @@ void Voice::prepare(float sampleRate, int maxBlock) {
 /// Clear oscillators, filters, envelopes and effects, but keep held notes, controller positions and the
 /// free-running LFOs.
 void Voice::resetSound() {
-    for (Module* m : std::initializer_list<Module*>{&osc_, &noise_, &mix_, &filters_, &env_, &amp_}) m->reset();
+    for (NoteCopy& c : copies_) c.reset();
     for (Effect* fx : effects()) fx->reset();
     for (Smoother* s : {&pitchDepth_, &cutoffDepth_, &volumeDepth_, &volumeMod_, &level_}) s->reset();
     awake_ = false;
@@ -65,6 +65,7 @@ void Voice::reset() {
     held_ = HeldNotes{};
     seqTrack_ = StepTrack{};
     arpTrack_ = StepTrack{};
+    seqHeld_.fill({});
     seqTrack_.random = seed_;
     arpTrack_.random = nextRandom(seed_);
     expectedBeat_ = kTied;
@@ -80,6 +81,9 @@ void Voice::reset() {
     modWheel_ = 1.f;
     peak_ = 0.f;
     shownNote_ = -1;
+    for (auto& bits : shownNotes_) bits = 0;
+    for (NoteCopy& c : copies_) c.held = false;
+    liveNotes_ = noteCount();
 }
 
 void Voice::silence() {
@@ -87,16 +91,17 @@ void Voice::silence() {
     loopHeldCount_ = 0;
     held_ = HeldNotes{};
     pedalDown_ = false;
-    seqTrack_.note = arpTrack_.note = -1;
+    seqHeld_.fill({});
+    arpTrack_.note = -1;
     arpTrack_.count = 0;
     sounding_ = -1;
-    env_.noteOff();
+    for (NoteCopy& c : copies_) c.letGo();
     if (awake_ && fadeLeft_ == 0) fadeLeft_ = fadeLength_;
 }
 
 void Voice::seed(uint32_t s) {
     seed_ = s;
-    noise_.seed(s);
+    for (std::size_t i = 0; i < copies_.size(); ++i) copies_[i].noise.seed(s + 104729u * static_cast<uint32_t>(i));
     seqTrack_.random = s;
     arpTrack_.random = nextRandom(s);
 }
@@ -159,19 +164,56 @@ void Voice::startNote(int note, int velocity, bool overlapping) {
     // A panic fade must not swallow a new note. And a voice that slept takes over settings that changed
     // meanwhile at once: gliding there from the old sound would color the start of the note.
     if (fadeLeft_ > 0 || !awake_) resetSound();
-    const bool slide = overlapping && notes_.flag(NoteSettings::PTrigger) && env_.active();
-    osc_.setNote(static_cast<float>(note), slide ? notes_.param(NoteSettings::PGlide) : 0.f);
-    amp_.setVelocity(static_cast<float>(velocity) / 127.f, !env_.active());
-    filters_.setVelocity(static_cast<float>(velocity) / 127.f);
-    if (!slide) env_.noteOn();
+    const bool poly = liveNotes_ > 1;
+    NoteCopy& c = copies_[static_cast<std::size_t>(poly ? copyFor(note, copies_, liveNotes_) : 0)];
+    const bool slide = overlapping && notes_.flag(NoteSettings::PTrigger) && (poly || c.env.active());
+    const float glide = slide ? notes_.param(NoteSettings::PGlide) : 0.f;
+    if (poly && !c.env.active()) {
+        // This copy was silent, perhaps for long. It starts afresh, with the settings as they are now.
+        c.reset();
+        c.followSettingsOf(copies_[0]);
+    }
+    // With several notes, a glide starts from the note before, and that one goes on by itself.
+    if (poly && glide > 0.f && sounding_ >= 0 && c.note != note) c.osc.setNote(static_cast<float>(sounding_));
+    c.osc.setNote(static_cast<float>(note), glide);
+    c.amp.setVelocity(static_cast<float>(velocity) / 127.f, !c.env.active());
+    c.filters.setVelocity(static_cast<float>(velocity) / 127.f);
+    if (poly || !slide) c.env.noteOn();
+    c.note = note;
+    c.held = true;
+    c.age = ++noteClock_;
     sounding_ = note;
     awake_ = true;
     quietFrames_ = 0;
 }
 
+/// Let go of the note that was started last. With the arpeggiator on, there is no other.
 void Voice::stopNote() {
-    env_.noteOff();
+    for (NoteCopy& c : copies_)
+        if (c.held && (liveNotes_ == 1 || c.note == sounding_)) c.letGo();
     sounding_ = -1;
+}
+
+/// With several notes at once: end those that nothing holds any more, and leave the others alone.
+void Voice::letGoOf(const HeldNotes& now) {
+    const auto stillHeld = [&](int note) {
+        return std::any_of(now.notes.begin(), now.notes.begin() + now.count, [&](const HeldNote& n) { return n.note == note; });
+    };
+    for (NoteCopy& c : copies_)
+        if (c.held && !stillHeld(c.note)) c.letGo();
+    sounding_ = now.empty() ? -1 : now.newest().note;
+}
+
+/// Act on a changed number of notes.
+void Voice::followNoteCount() {
+    const int count = noteCount();
+    if (count == liveNotes_) return;
+    for (int i = count; i < kMaxNotes; ++i) copies_[static_cast<std::size_t>(i)].letGo();
+    liveNotes_ = count;
+    // With one note, the newest key counts. It may have been played by a copy that just went away.
+    const NoteCopy& first = copies_[0];
+    if (count > 1 || arp_.on() || held_.empty()) return;
+    if (!first.held || first.note != held_.newest().note) startNote(held_.newest().note, held_.newest().velocity, false);
 }
 
 void Voice::keyDown(uint8_t note, uint8_t velocity) {
@@ -191,16 +233,20 @@ void Voice::keyDown(uint8_t note, uint8_t velocity) {
 void Voice::setHeld(const HeldNotes& now) {
     held_ = now;
     if (held_.empty()) {
+        if (liveNotes_ > 1 && !arp_.on()) letGoOf(now);
         if (sounding_ >= 0) stopNote();
         arpTrack_.note = -1;
         arpTrack_.count = 0;
         return;
     }
+    if (liveNotes_ > 1 && !arp_.on()) return letGoOf(now);
     if (arp_.on() || held_.newest().note == sounding_) return;
     const HeldNote n = held_.newest();
-    osc_.setNote(n.note, notes_.flag(NoteSettings::PTrigger) ? notes_.param(NoteSettings::PGlide) : 0.f);
-    amp_.setVelocity(static_cast<float>(n.velocity) / 127.f, false);
-    filters_.setVelocity(static_cast<float>(n.velocity) / 127.f);
+    NoteCopy& c = copies_[0];
+    c.osc.setNote(n.note, notes_.flag(NoteSettings::PTrigger) ? notes_.param(NoteSettings::PGlide) : 0.f);
+    c.amp.setVelocity(static_cast<float>(n.velocity) / 127.f, false);
+    c.filters.setVelocity(static_cast<float>(n.velocity) / 127.f);
+    c.note = n.note;
     sounding_ = n.note;
 }
 
@@ -230,8 +276,9 @@ void Voice::handleMidi(const MidiEvent& ev) {
     }
 }
 
-/// React to arpeggiator switches that changed since the last block.
+/// React to a note count and arpeggiator switches that changed since the last block.
 void Voice::followSettings() {
+    followNoteCount();
     const bool on = arp_.on();
     if (!on || !arp_.flag(Arpeggiator::PHold)) {
         if (anyHeldBy(held_, kHeldByLatch)) setHeld(withoutReasons(held_, kHeldByLatch));
@@ -241,19 +288,32 @@ void Voice::followSettings() {
     arpTrack_.note = -1;
     arpTrack_.count = 0;
     if (sounding_ >= 0) stopNote();
-    if (!on && !held_.empty()) startNote(held_.newest().note, held_.newest().velocity, false);
+    for (NoteCopy& c : copies_) c.letGo();  // the keys of a chord feed the arpeggiator from now on
+    if (on || held_.empty()) return;
+    // Without the arpeggiator, as many keys sound as there are notes. The newest ones win.
+    const HeldNotes keys = held_;
+    for (int i = std::max(0, keys.count - liveNotes_); i < keys.count; ++i) {
+        const HeldNote& n = keys.notes[static_cast<std::size_t>(i)];
+        startNote(n.note, n.velocity, false);
+    }
 }
 
 void Voice::stopSequencer() {
     seqRunning_ = false;
     skippedStep_ = kNoStep;
-    stepKey_.note = -1;
+    stepBeingFilled_ = kNoStep;
+    enteredStep_ = -1;
+    stepKeys_.fill({});
     seq_.setPosition(-1);
-    if (seqTrack_.note >= 0) {
-        const int note = seqTrack_.note;
-        seqTrack_.note = -1;
+    for (int row = 0; row < kSeqRows; ++row) letGoOfRow(row);
+}
+
+/// End the note of one row, unless another row holds the same one.
+void Voice::letGoOfRow(int row) {
+    const int note = std::exchange(seqHeld_[static_cast<std::size_t>(row)].note, -1);
+    if (note < 0) return;
+    if (std::none_of(seqHeld_.begin(), seqHeld_.end(), [&](const SeqHeld& h) { return h.note == note; }))
         setHeld(withoutReasons(held_, kHeldBySequencer, note));
-    }
 }
 
 /// Keep the step tracks on the beat grid. While the song simply goes on, each track counts on by itself:
@@ -272,6 +332,8 @@ bool Voice::followBeat(const Context& ctx, int frames) {
         t.swing = swing;
         t.next = firstGridStep(ctx.beatStart, length, swing);
     };
+    if (jumped)
+        for (SeqHeld& h : seqHeld_) h.offBeat = ctx.beatStart;
     follow(seqTrack_, seqRunning_, kStepRateBeats[seq_.choice(Sequencer::PRate)], static_cast<double>(seq_.param(Sequencer::PSwing)));
     follow(arpTrack_, arpWasOn_, kStepRateBeats[arp_.choice(Arpeggiator::PRate)], static_cast<double>(arp_.param(Arpeggiator::PSwing)));
     return jumped;
@@ -284,46 +346,79 @@ void Voice::stepSequencer() {
     const int64_t gridStep = seqTrack_.next++;
     const int position = seqPosition(seq_.direction(), gridStep, seq_.length(), seqTrack_.random);
     seq_.setPosition(position);
-    SeqStep s = seq_.step(position);
-    if (gridStep == skippedStep_) s.on = false;
-    const int previous = seqTrack_.note;
-    seqTrack_.note = -1;
-    // A tied step (gate 100%) lets go of the old note only after the new one starts, which makes legato work.
-    if (s.on) {
-        if (previous == s.note) held_ = withoutReasons(held_, kHeldBySequencer, previous);
+    const auto previous = std::exchange(seqHeld_, {});
+    bool any = false;
+    for (int row = 0; row < liveNotes_ && gridStep != skippedStep_; ++row) {
+        const SeqStep s = seq_.step(position, row);
+        if (!s.on) continue;
+        any = true;
+        // A key that is pressed again counts as the newest one.
+        if (std::any_of(previous.begin(), previous.end(), [&](const SeqHeld& h) { return h.note == s.note; }))
+            held_ = withoutReasons(held_, kHeldBySequencer, s.note);
         held_ = withNote(held_, s.note, s.vel, kHeldBySequencer);
-        seqTrack_.note = s.note;
         // The arpeggiator has a gate of its own, so it gets the whole step to play in.
         const bool whole = s.gate >= 0.999f || arp_.on();
-        seqTrack_.offBeat = whole ? kTied : beat + static_cast<double>(s.gate) * seqTrack_.length;
+        seqHeld_[static_cast<std::size_t>(row)] = {s.note, whole ? kTied : beat + static_cast<double>(s.gate) * seqTrack_.length};
         if (!arp_.on()) startNote(s.note, s.vel, sounding_ >= 0);
-        // Each long step starts its arpeggio anew. When a step has room for one note only, the arpeggio runs on
-        // across the steps, or nothing but its first note would ever be heard.
-        else if (seqTrack_.length > 1.001 * arpTrack_.length) arpTrack_.count = 0;
     }
-    if (previous >= 0 && !(s.on && previous == s.note)) setHeld(withoutReasons(held_, kHeldBySequencer, previous));
+    // Each long step starts its arpeggio anew. When a step has room for one note only, the arpeggio runs on
+    // across the steps, or nothing but its first note would ever be heard.
+    if (any && arp_.on() && seqTrack_.length > 1.001 * arpTrack_.length) arpTrack_.count = 0;
+    // A tied step (gate 100%) lets go of the old notes only after the new ones start, which makes legato work.
+    for (const SeqHeld& old : previous) {
+        const auto same = [&](const SeqHeld& h) { return h.note == old.note; };
+        if (old.note >= 0 && std::none_of(seqHeld_.begin(), seqHeld_.end(), same))
+            setHeld(withoutReasons(held_, kHeldBySequencer, old.note));
+    }
+}
+
+/// Return the row for the next key of a chord. A key that is in the chord already keeps its row, and when all
+/// rows are full, the first one gives way.
+int Voice::rowFor(int note) const {
+    for (int row = 0; row < std::min(stepRow_, liveNotes_); ++row)
+        if (stepKeys_[static_cast<std::size_t>(row)].filled == note) return row;
+    return stepRow_ % liveNotes_;
 }
 
 /// Take a key into the pattern. While the sequencer plays, the key goes to the nearest step. While it stands
-/// still, each key fills the step at the cursor and the cursor moves on.
+/// still, the keys that are down together fill the step at the cursor, and then the cursor moves on. The first
+/// key replaces what was on the step, and the others join it in the next rows.
 void Voice::recordStep(const MidiEvent& ev) {
-    if (ev.isNoteOff() && ev.data1 == stepKey_.note) {
-        SeqStep s = seq_.step(stepKey_.position);
-        const double held = nowBeat_ - stepKey_.beat;
-        if (s.on && s.note == ev.data1 && held >= 0.0 && seqTrack_.length > 0.0) {
+    if (ev.isNoteOff())
+        for (int row = 0; row < kSeqRows; ++row) {
+            StepKey& key = stepKeys_[static_cast<std::size_t>(row)];
+            if (key.note != ev.data1) continue;
+            key.note = -1;
+            SeqStep s = seq_.step(key.position, row);
+            const double held = nowBeat_ - key.beat;
+            if (enteredStep_ >= 0 || !s.on || s.note != ev.data1 || held < 0.0 || seqTrack_.length <= 0.0) continue;
             s.gate = static_cast<float>(std::min(1.0, held / seqTrack_.length));
-            seq_.setStep(stepKey_.position, s);
+            seq_.setStep(key.position, s, row);
         }
-        stepKey_.note = -1;
+    const auto isDown = [](const StepKey& k) { return k.note >= 0; };
+    const bool chordGoesOn = std::any_of(stepKeys_.begin(), stepKeys_.end(), isDown);
+    // Rest, or a click on a step, may have moved the cursor already.
+    if (enteredStep_ >= 0 && !chordGoesOn) {
+        if (seq_.cursor() == enteredStep_) seq_.advanceCursor();
+        enteredStep_ = -1;
     }
     if (!ev.isNoteOn()) return;
     if (!seqRunning_) {
-        SeqStep s = seq_.step(seq_.cursor());
-        s.on = true;
-        s.note = ev.data1;
-        s.vel = ev.data2;
-        seq_.setStep(seq_.cursor(), s);
-        seq_.advanceCursor();
+        const int position = seq_.cursor();
+        const bool first = enteredStep_ != position;
+        const float gate = seq_.step(position).gate;
+        if (first) {
+            seq_.silenceStep(position);
+            stepKeys_.fill({});
+            stepRow_ = 0;
+        }
+        const int row = rowFor(ev.data1);
+        if (row == stepRow_ % liveNotes_) ++stepRow_;
+        seq_.setStep(position, {true, ev.data1, ev.data2, gate}, row);
+        // With one note there is no chord to wait for.
+        if (liveNotes_ == 1) return seq_.advanceCursor();
+        enteredStep_ = position;
+        stepKeys_[static_cast<std::size_t>(row)] = {ev.data1, ev.data1, position, nowBeat_};
         return;
     }
     const auto beatOf = [&](int64_t step) { return gridBeat(step, seqTrack_.length, seqTrack_.swing); };
@@ -333,8 +428,16 @@ void Voice::recordStep(const MidiEvent& ev) {
     const int64_t gridStep = early ? seqTrack_.next : seqTrack_.next - 1;
     if (early) skippedStep_ = gridStep;
     const int position = random ? std::max(0, seq_.position()) : seqPosition(seq_.direction(), gridStep, seq_.length(), 0);
-    seq_.setStep(position, {true, ev.data1, ev.data2, 0.5f});
-    stepKey_ = {ev.data1, position, nowBeat_};
+    if (stepBeingFilled_ != gridStep) {
+        seq_.silenceStep(position);
+        for (StepKey& k : stepKeys_) k.filled = -1;
+        stepBeingFilled_ = gridStep;
+        stepRow_ = 0;
+    }
+    const int row = rowFor(ev.data1);
+    if (row == stepRow_ % liveNotes_) ++stepRow_;
+    seq_.setStep(position, {true, ev.data1, ev.data2, 0.5f}, row);
+    stepKeys_[static_cast<std::size_t>(row)] = {ev.data1, ev.data1, position, nowBeat_};
 }
 
 // --- The loop ----------------------------------------------------------------------------------
@@ -458,11 +561,8 @@ void Voice::process(float* left, float* right, int frames, const Context& ctx, c
         // Everything due now, in the order a player would do it: let go, then press, then arpeggiate.
         const auto due = [&](double beat) { return offsetOf(beat, ctx, frames) <= pos; };
         playedAt_ = pos;
-        if (seqTrack_.note >= 0 && due(seqTrack_.offBeat)) {
-            const int note = seqTrack_.note;
-            seqTrack_.note = -1;
-            setHeld(withoutReasons(held_, kHeldBySequencer, note));
-        }
+        for (int row = 0; row < kSeqRows; ++row)
+            if (const SeqHeld& h = seqHeld_[static_cast<std::size_t>(row)]; h.note >= 0 && due(h.offBeat)) letGoOfRow(row);
         if (arpTrack_.note >= 0 && due(arpTrack_.offBeat)) {
             arpTrack_.note = -1;
             stopNote();
@@ -490,7 +590,8 @@ void Voice::process(float* left, float* right, int frames, const Context& ctx, c
             if (offset > pos) end = std::min(end, offset);
         };
         if (ev < eventCount) stopAt(events[ev].sampleOffset);
-        if (seqTrack_.note >= 0) stopAt(offsetOf(seqTrack_.offBeat, ctx, frames));
+        for (const SeqHeld& h : seqHeld_)
+            if (h.note >= 0) stopAt(offsetOf(h.offBeat, ctx, frames));
         if (arpTrack_.note >= 0) stopAt(offsetOf(arpTrack_.offBeat, ctx, frames));
         for (int i = 0; i < loopHeldCount_; ++i) stopAt(offsetOf(loopHeld_[static_cast<std::size_t>(i)].offBeat, ctx, frames));
         if (looping_) stopAt(offsetOf(nextLoopBeat(), ctx, frames));
@@ -517,7 +618,11 @@ void Voice::process(float* left, float* right, int frames, const Context& ctx, c
     }
     peak_ = peak;
     shownNote_ = sounding_;
-    quietFrames_ = (peak > 1.0e-5f || env_.active() || fxRinging()) ? 0 : quietFrames_ + frames;
+    std::array<uint64_t, 2> shown{};
+    for (const NoteCopy& c : copies_)
+        if (c.held && c.note >= 0) shown[c.note < 64 ? 0 : 1] |= uint64_t{1} << (c.note & 63);
+    for (std::size_t i = 0; i < shown.size(); ++i) shownNotes_[i] = shown[i];
+    quietFrames_ = (peak > 1.0e-5f || active() || fxRinging()) ? 0 : quietFrames_ + frames;
     if (quietFrames_ > static_cast<int>(0.05f * sr_)) awake_ = false;  // longer than chorus and flanger ring
 }
 
@@ -543,6 +648,26 @@ void Voice::renderModulation(int frames, const Context& ctx) {
     }
 }
 
+/// Render one note: oscillator and noise, through the filters and the amp. Its envelope stays in envBuf_.
+void Voice::renderCopy(NoteCopy& c, float* out, int frames, const Context& ctx) {
+    AudioBlock sound = monoBlock(out, frames);
+    AudioBlock noise = monoBlock(noiseBuf_.data(), frames);
+    AudioBlock env = monoBlock(envBuf_.data(), frames);
+
+    c.osc.setBend(pitchBend_ * notes_.param(NoteSettings::PBend));
+    c.osc.setPitchModCents(centsBuf_.data(), frames);
+    c.osc.process(sound, ctx);
+    c.noise.process(noise, ctx);
+    c.mix.setNoise(noiseBuf_.data(), frames);
+    c.mix.process(sound, ctx);
+    c.filters.setCutoffModOct(octBuf_.data(), frames);
+    c.filters.process(sound, ctx);
+    c.env.process(env, ctx);
+    c.amp.setEnv(envBuf_.data(), frames);
+    c.amp.setVolMod(volBuf_.data(), frames);
+    c.amp.process(sound, ctx);
+}
+
 void Voice::render(float* left, float* right, int frames, const Context& ctx) {
     renderModulation(frames, ctx);  // runs while silent too: the LFOs are free-running
     if (!awake_) {
@@ -550,22 +675,32 @@ void Voice::render(float* left, float* right, int frames, const Context& ctx) {
         std::fill(right, right + frames, 0.f);
         return;
     }
-    AudioBlock sound = monoBlock(buf_.data(), frames);
-    AudioBlock noise = monoBlock(noiseBuf_.data(), frames);
-    AudioBlock env = monoBlock(envBuf_.data(), frames);
-
-    osc_.setBend(pitchBend_ * notes_.param(NoteSettings::PBend));
-    osc_.setPitchModCents(centsBuf_.data(), frames);
-    osc_.process(sound, ctx);
-    noise_.process(noise, ctx);
-    mix_.setNoise(noiseBuf_.data(), frames);
-    mix_.process(sound, ctx);
-    filters_.setCutoffModOct(octBuf_.data(), frames);
-    filters_.process(sound, ctx);
-    env_.process(env, ctx);
-    amp_.setEnv(envBuf_.data(), frames);
-    amp_.setVolMod(volBuf_.data(), frames);
-    amp_.process(sound, ctx);
+    // One note alone goes straight through, exactly as if there were no other copies.
+    bool several = false;
+    if (liveNotes_ == 1 || copies_[0].env.active()) renderCopy(copies_[0], buf_.data(), frames, ctx);
+    else std::fill(buf_.begin(), buf_.begin() + frames, 0.f);
+    for (std::size_t k = 1; k < copies_.size(); ++k) {
+        NoteCopy& c = copies_[k];
+        if (!c.env.active()) continue;
+        if (!several) {
+            for (int i = 0; i < frames; ++i) powerBuf_[static_cast<std::size_t>(i)] = copies_[0].env.active() ? envBuf_[static_cast<std::size_t>(i)] * envBuf_[static_cast<std::size_t>(i)] : 0.f;
+            several = true;
+        }
+        c.followSettingsOf(copies_[0]);
+        renderCopy(c, copyBuf_.data(), frames, ctx);
+        for (int i = 0; i < frames; ++i) {
+            const std::size_t n = static_cast<std::size_t>(i);
+            buf_[n] += copyBuf_[n];
+            powerBuf_[n] += envBuf_[n] * envBuf_[n];
+        }
+    }
+    if (several)
+        // Four notes together carry twice the level of one. Half of that is taken back, so that a chord is
+        // fuller than a note, but doesn't drive the effects and the limiter as if somebody had turned it up.
+        for (int i = 0; i < frames; ++i) {
+            const std::size_t n = static_cast<std::size_t>(i);
+            if (powerBuf_[n] > 1.f) buf_[n] /= std::sqrt(std::sqrt(powerBuf_[n]));
+        }
 
     std::copy(buf_.begin(), buf_.begin() + frames, left);
     std::copy(buf_.begin(), buf_.begin() + frames, right);
@@ -587,18 +722,6 @@ void Voice::render(float* left, float* right, int frames, const Context& ctx) {
         }
         if (fadeLeft_ == 0) resetSound();
     }
-}
-
-void copySound(Voice& from, Voice& to) {
-    std::vector<const ParamOwner*> source;
-    from.forEachGroup([&](const char*, ParamOwner& m) { source.push_back(&m); });
-    std::size_t group = 0;
-    to.forEachGroup([&](const char* name, ParamOwner& m) {
-        const ParamOwner& same = *source[group++];
-        const std::string_view key = name;
-        if (key == "arp" || key == "seq") return;
-        for (int i = 0; i < m.paramCount(); ++i) m.setParam(i, same.param(i));
-    });
 }
 
 }  // namespace synth

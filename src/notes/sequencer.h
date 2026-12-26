@@ -12,6 +12,8 @@
 namespace synth {
 
 constexpr int kSeqSteps = 32;
+/// Rows of notes in a pattern. A step plays one note of each row, so together they are a chord.
+constexpr int kSeqRows = 8;
 
 struct SeqStep {
     bool on = false;
@@ -19,6 +21,8 @@ struct SeqStep {
     uint8_t vel = 100;
     /// How long the note lasts, as a fraction of a step. 1 ties it to the next step.
     float gate = 0.5f;
+
+    bool operator==(const SeqStep&) const = default;
 };
 
 /// @brief Return `s` with every field inside its allowed range.
@@ -76,6 +80,8 @@ inline const std::array<ParamInfo, 5> kSeqParams{{
 }};
 
 /// @brief Sequencer settings and steps. The voice does the playing.
+///
+/// The voice plays as many rows as it plays notes at once. Rows beyond that keep their notes and are silent.
 class Sequencer final : public ParamOwner {
 public:
     enum Param { POn, PLength, PRate, PDirection, PSwing, PCount };
@@ -85,10 +91,41 @@ public:
     int length() const { return choice(PLength); }
     SeqDirection direction() const { return static_cast<SeqDirection>(choice(PDirection)); }
 
-    SeqStep step(int i) const { return unpackStep(steps_[static_cast<std::size_t>(i & 31)]); }
-    void setStep(int i, const SeqStep& s) { steps_[static_cast<std::size_t>(i & 31)] = packStep(s); }
+    SeqStep step(int i, int row = 0) const { return unpackStep(steps_[place(i, row)]); }
+    void setStep(int i, const SeqStep& s, int row = 0) { steps_[place(i, row)] = packStep(s); }
     void clearSteps() {
-        for (int i = 0; i < kSeqSteps; ++i) setStep(i, SeqStep{});
+        for (int row = 0; row < kSeqRows; ++row)
+            for (int i = 0; i < kSeqSteps; ++i) setStep(i, SeqStep{}, row);
+    }
+    /// How many rows are in use: up to the last one with a note that is switched on. At least 1.
+    int usedRows() const {
+        for (int row = kSeqRows - 1; row > 0; --row)
+            for (int i = 0; i < kSeqSteps; ++i)
+                if (step(i, row).on) return row + 1;
+        return 1;
+    }
+    /// @brief Switch every note of a step off.
+    void silenceStep(int i) {
+        for (int row = 0; row < kSeqRows; ++row) {
+            SeqStep s = step(i, row);
+            s.on = false;
+            setStep(i, s, row);
+        }
+    }
+    /// @brief Switch one note on or off. A place that was never used gets a note that goes with the rest of the
+    /// step: the rows stack up a major chord on the lowest row that sounds.
+    void toggleStep(int i, int row) {
+        constexpr std::array<int, kSeqRows> kStack{0, 4, 7, 12, 16, 19, 24, 28};
+        SeqStep s = step(i, row);
+        if (!s.on && row > 0 && s == SeqStep{})
+            for (int below = 0; below < row; ++below)
+                if (const SeqStep root = step(i, below); root.on) {
+                    const int up = kStack[static_cast<std::size_t>(row)] - kStack[static_cast<std::size_t>(below)];
+                    s = {false, static_cast<uint8_t>(std::min(127, root.note + up)), root.vel, root.gate};
+                    break;
+                }
+        s.on = !s.on;
+        setStep(i, s, row);
     }
 
     /// The step being played, for the panel. -1 while the sequencer is idle.
@@ -109,23 +146,23 @@ public:
     void advanceCursor() { cursor_ = (cursor() + 1) % length(); }
     /// @brief Make the step at the cursor silent and go on to the next one.
     void enterRest() {
-        SeqStep s = step(cursor());
-        s.on = false;
-        setStep(cursor(), s);
+        silenceStep(cursor());
         advanceCursor();
     }
 
     /// @brief Put the note of one step on another one. A note that is there already takes the first one's place.
     /// @param copy Leave the first step as it is, and replace whatever is on the other.
-    void moveStep(int from, int to, bool copy) {
+    void moveStep(int from, int to, bool copy, int row = 0) {
         if (from == to) return;
-        const SeqStep moved = step(from), there = step(to);
-        setStep(to, moved);
-        if (!copy) setStep(from, there);
+        const SeqStep moved = step(from, row), there = step(to, row);
+        setStep(to, moved, row);
+        if (!copy) setStep(from, there, row);
     }
 
 private:
-    std::array<Shared<uint32_t>, kSeqSteps> steps_{};
+    static std::size_t place(int i, int row) { return static_cast<std::size_t>((row & 7) * kSeqSteps + (i & 31)); }
+
+    std::array<Shared<uint32_t>, static_cast<std::size_t>(kSeqSteps * kSeqRows)> steps_{};
     Shared<int> position_{-1};
     Shared<bool> recording_{false};
     Shared<int> cursor_{0};

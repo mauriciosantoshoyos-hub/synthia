@@ -119,8 +119,8 @@ TEST_CASE("everything on the panel can be assigned, and works") {
     targets.find("selected.filters.lp.cutoff")->move(0.f);
     CHECK(e->voices().voice(1).filters().param(FilterBank::PLpCut) == 20.f);
     CHECK(e->voices().voice(0).filters().param(FilterBank::PLpCut) != 20.f);
-    CHECK(targets.find("voice1.filters.lp.cutoff")->name == "Voice 1: Low-pass Cutoff");
-    CHECK(targets.find("voice1.filters.lp.on")->name == "Voice 1: Low-pass on/off");
+    CHECK(targets.find("voice1.filters.lp.cutoff")->name == "Track 1: Low-pass Cutoff");
+    CHECK(targets.find("voice1.filters.lp.on")->name == "Track 1: Low-pass on/off");
     CHECK(ControlTargets::followingSelection("voices.add") == "voices.add");
 }
 

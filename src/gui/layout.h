@@ -72,7 +72,18 @@ struct NotesLayout {
     int stepColumns = 16;
     float height = 0;
 };
+/// @brief Return the height of one step, in ems. Chords have a row for each note, and lower ones.
+constexpr float stepHeight(int rows) { return rows > 1 ? 1.65f : 2.25f; }
+/// Space between two steps, and between two lines of a long pattern of chords, in ems.
+constexpr float kStepGap = 0.25f, kStepLineGap = 0.6f;
+/// @brief Return the height of the step grid in ems.
+/// @param lines How many times the pattern wraps. Each line has all rows.
+constexpr float stepGridHeight(int lines, int rows) {
+    return static_cast<float>(lines * rows) * (stepHeight(rows) + kStepGap) - kStepGap +
+           (rows > 1 ? static_cast<float>(lines - 1) * kStepLineGap : 0.f);
+}
 /// @param steps Length of the pattern, 1-32.
-NotesLayout notesLayout(float width, float px, int steps);
+/// @param rows  Rows of notes that are shown, 1-8.
+NotesLayout notesLayout(float width, float px, int steps, int rows);
 
 }  // namespace synth

@@ -207,6 +207,7 @@ void moreButton(const Style& s, PanelState& state, Recorder& tape) {
     }
     ImGui::EndDisabled();
     hint("Other recordings, rename, delete, quality and folder.");
+    explain(s, "mix.files");
     morePopup(s, state, tape);
 }
 
@@ -225,7 +226,7 @@ void followRecorder(PanelState& state, AudioEngine& engine, const PresetStore& p
         const std::size_t k = static_cast<std::size_t>(v);
         const VoiceRecording& r = state.prefs.voiceRecording[k];
         engine.voices().voice(v).looper().setFilling(r.loop);
-        const std::pair<RecordFormat, std::string> now{r.file, "voice " + std::to_string(v + 1) + " " + presets.current(v)};
+        const std::pair<RecordFormat, std::string> now{r.file, "track " + std::to_string(v + 1) + " " + presets.current(v)};
         if (now == state.sentFormats[k]) continue;
         tape->setVoiceFormat(v, now.first, now.second);
         state.sentFormats[k] = now;
@@ -256,7 +257,7 @@ void drawRecordInto(const Style& s, PanelState& state, AudioEngine& engine, int 
     option("loop", "its loop", r.loop);
     if (engine.recorder()) {
         option("midi", "a MIDI file: the notes, to use again with any sound", r.file.midi);
-        option("wav", "a WAV file: this voice's finished sound, before the mixer", r.file.wav);
+        option("wav", "a WAV file: this track's finished sound, before the mixer", r.file.wav);
         if (r.file.wav || r.file.midi) {
             ImGui::Separator();
             formatFields(s, state, r.file, r.file.wav);
@@ -300,6 +301,7 @@ void drawTape(const Style& s, PanelState& state, AudioEngine& engine, float widt
     ImGui::BeginGroup();
     buttons(s, engine, tape);
     ImGui::EndGroup();
+    explain(s, "mix.tape", p, ImVec2(p.x + width, p.y + kTapeH * s.px));
     const float used = ImGui::GetItemRectSize().x, titleW = inside - used - s.px;
     if (titleW > 4.f * s.px)
         textAt(s.bold, ImVec2(p.x + pad + used + s.px, p.y + gap + (row - s.bold->FontSize) * 0.5f), titleW, 1.f, packColor(s.theme.text), "Full mix");

@@ -25,7 +25,7 @@ bool exposed(const std::string& group, const ParamInfo& p) {
 PluginParams::PluginParams(AudioEngine& eng) : eng_(&eng) {
     for (int v = 0; v < kMaxVoices; ++v) {
         const std::string prefix = "v" + std::to_string(v) + ".";
-        const std::string label = "Voice " + std::to_string(v + 1) + " ";
+        const std::string label = "Track " + std::to_string(v + 1) + " ";
         eng.voices().voice(v).forEachGroup([&](const char* key, ParamOwner& m) {
             for (int i = 0; i < m.paramCount(); ++i) {
                 const ParamInfo& p = m.paramInfo(i);

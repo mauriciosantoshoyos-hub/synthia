@@ -46,17 +46,21 @@ struct PanelState {
     UiPrefs prefs;
     bool refreshDevices = false;  // set by the panel, cleared by the host
 
-    int editStep = 0;
+    int editStep = 0;             // the step whose fields are shown, and its row
+    int editRow = 0;
     /// What dragging a step does. It is decided by the direction in which the drag begins.
     enum class StepDrag { None, Note, Move };
     StepDrag stepDrag = StepDrag::None;
     int dropStep = 0;             // where a step that is being moved would go
-    std::array<std::optional<SeqStep>, kSeqSteps> copiedSteps{};
+    std::optional<std::vector<SeqStep>> copiedSteps;  // row by row
     std::string nameBuffer;
     int saveCategory = 0;         // chosen in Save as
     int browseCategory = -1;      // what the preset list shows: a category, or one of the kBrowse values
     std::array<bool, kMaxVoices> edited{};  // sounds with changes that aren't saved; looked up twice a second
     double editedCheck = 0.0;     // when to look again
+    bool help = false;            // in help mode, clicks explain things
+    std::string helpTopic;        // what was clicked, see findHelp()
+    std::string helpReveal;       // what to scroll to
     bool mapping = false;         // in mapping mode, clicks choose what a controller should do
     std::string mapTarget;        // what was chosen, see ControlTargets
     std::string mapNote;          // what happened last in mapping mode

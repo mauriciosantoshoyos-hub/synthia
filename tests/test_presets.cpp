@@ -127,24 +127,6 @@ TEST_CASE("a setup fills all voices, and the old ones can come back") {
     CHECK(s.setups().size() == 1);
 }
 
-TEST_CASE("one sound can be spread over all voices to play chords") {
-    PresetStore s(SYNTH_PRESET_DIR, "/nonexistent");
-    auto e = makeEngine();
-    s.clear(*e);
-    REQUIRE(s.load(*e, 0, "House Piano") == PresetResult::Ok);
-    s.spreadForChords(*e, 0);
-    render(*e, 256, {noteOnEvent(0, 60, 100), noteOnEvent(0, 64, 100), noteOnEvent(0, 67, 100)});
-    std::set<int> notes;
-    for (int v = 0; v < 3; ++v) {
-        notes.insert(e->voices().voice(v).soundingNote());
-        CHECK(s.current(v) == "House Piano");
-        CHECK(dumpPreset(e->voices().voice(v)) == dumpPreset(e->voices().voice(7)));
-    }
-    CHECK(notes == std::set<int>{60, 64, 67});
-    s.restoreVoices(*e);
-    CHECK(e->voices().voiceCount() == 1);
-}
-
 TEST_CASE("layered voices all play every note") {
     auto e = makeEngine();
     e->voices().setVoiceCount(3);

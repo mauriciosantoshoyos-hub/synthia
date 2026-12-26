@@ -50,7 +50,7 @@ public:
 
 protected:
     const char* getLabel() const override { return "Synthia"; }
-    const char* getDescription() const override { return "Multitimbral synthesizer with one to eight voices"; }
+    const char* getDescription() const override { return "Multitimbral synthesizer with one to eight tracks, each of one to eight notes"; }
     const char* getMaker() const override { return DISTRHO_PLUGIN_BRAND; }
     const char* getLicense() const override { return "GPL-3.0-or-later"; }
     uint32_t getVersion() const override { return d_version(0, 9, 0); }

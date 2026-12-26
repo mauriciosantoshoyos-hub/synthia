@@ -36,6 +36,7 @@ ImVec2 graphSize(float height) { return ImVec2(ImGui::GetContentRegionAvail().x,
 
 void arpeggiatorCard(const Style& s, ImVec2 origin, const Box& box, Arpeggiator& arp) {
     beginCard(s, "arp", origin, box, CardKind::Note, "Arpeggiator", arp.on());
+    explainWindow(s, "arp");
     powerSwitch(s, arp);
     choices(s, arp, Arpeggiator::PPattern);
     knobs(s, arp, {Arpeggiator::PRate, Arpeggiator::POctaves, Arpeggiator::PGate, Arpeggiator::PSwing});
@@ -55,20 +56,43 @@ void arpeggiatorCard(const Style& s, ImVec2 origin, const Box& box, Arpeggiator&
 /// Report whether keys fill the steps one after the other now, because the sequencer stands still.
 bool enteringSteps(const Sequencer& seq) { return seq.recording() && seq.position() < 0; }
 
+/// Rows of the step grid: one for each note that the track plays, and those beyond that still have notes.
+int shownRows(Voice& v) { return std::max(v.noteCount(), v.seq().usedRows()); }
+
+std::string placeText(int step, int row, int rows) {
+    return "Step " + std::to_string(step + 1) + (rows > 1 ? ", row " + std::to_string(row + 1) : "");
+}
+
+/// A note in a row that the track has no note for: grey, silent and kept.
+void restingStep(const Style& s, const SeqStep& step, int i, int row, ImVec2 size) {
+    const ImVec2 p = ImGui::GetCursorScreenPos(), q(p.x + size.x, p.y + size.y);
+    ImGui::Dummy(size);
+    explain(s, "steps." + std::to_string(i + 1));
+    hint(placeText(i, row, kSeqRows) + (step.on ? ": " + noteName(step.note) : "") +
+         "\n\nSilent, because this track plays fewer notes at once. Set Notes to " + std::to_string(row + 1) +
+         " or more to hear this row again.");
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const float round = 0.25f * s.px;
+    if (!step.on) return dl->AddRect(p, q, packColor(s.theme.muted, 0.25f), round);
+    dl->AddRectFilled(p, q, packColor(s.theme.muted, 0.3f), round);
+    textAt(s.small, ImVec2(p.x, p.y + (size.y - s.small->FontSize) * 0.5f), size.x, 0.5f, packColor(s.theme.muted), noteName(step.note));
+}
+
 /// One step of the grid.
 /// @param under Tells which step is at a place on the screen.
-void stepButton(const Style& s, PanelState& state, Sequencer& seq, int voice, int i, ImVec2 size,
+void stepButton(const Style& s, PanelState& state, Sequencer& seq, int voice, int i, int row, int rows, ImVec2 size,
                 const std::function<int(ImVec2)>& under) {
     const Theme& t = s.theme;
     const bool entering = enteringSteps(seq);
-    SeqStep step = seq.step(i);
+    SeqStep step = seq.step(i, row);
     const ImVec2 p = ImGui::GetCursorScreenPos();
-    ImGui::PushID(i);
+    ImGui::PushID(row * kSeqSteps + i);
     ImGui::InvisibleButton("step", size);
     ImGuiStorage* store = ImGui::GetStateStorage();
     const ImGuiID id = ImGui::GetItemID();
     if (ImGui::IsItemActivated()) {
         state.editStep = i;
+        state.editRow = row;
         seq.setCursor(i);
         store->SetInt(id, step.note);
         state.stepDrag = PanelState::StepDrag::None;
@@ -79,30 +103,37 @@ void stepButton(const Style& s, PanelState& state, Sequencer& seq, int voice, in
     if (dragging && state.stepDrag == Drag::None) {
         const ImVec2 d = ImGui::GetMouseDragDelta(0);
         state.stepDrag = step.on && std::fabs(d.x) > std::fabs(d.y) ? Drag::Move : Drag::Note;
+        if (state.stepDrag == Drag::Note && !step.on) {
+            seq.toggleStep(i, row);
+            step = seq.step(i, row);
+            store->SetInt(id, step.note);
+        }
     }
     const bool moving = state.stepDrag == Drag::Move && (dragging || ImGui::IsItemDeactivated());
     if (moving) state.dropStep = under(ImGui::GetMousePos());
     if (moving && ImGui::IsItemDeactivated()) {
-        seq.moveStep(i, state.dropStep, ImGui::GetIO().KeyCtrl);
+        seq.moveStep(i, state.dropStep, ImGui::GetIO().KeyCtrl, row);
         state.editStep = state.dropStep;
         seq.setCursor(state.dropStep);
         state.stepDrag = Drag::None;
-        step = seq.step(i);
+        step = seq.step(i, row);
     }
     if (dragging && state.stepDrag == Drag::Note) {
         const int moved = static_cast<int>(-ImGui::GetMouseDragDelta(0).y / (0.5f * s.px));
-        step.on = true;
         step.note = static_cast<uint8_t>(std::clamp(store->GetInt(id) + moved, 0, 127));
-        seq.setStep(i, step);
-    } else if (ImGui::IsItemDeactivated() && ImGui::IsItemHovered() &&
+        seq.setStep(i, step, row);
+    } else if (ImGui::IsItemDeactivated() && ImGui::IsItemHovered() && !entering &&
                std::fabs(ImGui::GetIO().MouseDragMaxDistanceSqr[0]) < ImGui::GetIO().MouseDragThreshold *
                                                                           ImGui::GetIO().MouseDragThreshold) {
-        if (!entering) step.on = !step.on;
-        seq.setStep(i, step);
+        seq.toggleStep(i, row);
+        step = seq.step(i, row);
     }
-    if (ImGui::IsItemHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) state.editStep = i;
+    if (ImGui::IsItemHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
+        state.editStep = i;
+        state.editRow = row;
+    }
     const bool hot = ImGui::IsItemHovered() || ImGui::IsItemActive();
-    hint("Step " + std::to_string(i + 1) + (step.on ? ": " + noteName(step.note) : ": rest") +
+    hint(placeText(i, row, rows) + (step.on ? ": " + noteName(step.note) : ": rest") +
          (entering ? "\n\nClick: record from here on\nDrag up or down: change the note\nDrag sideways: move it to another step (Ctrl: copy)"
                    : "\n\nClick: on or off\nDrag up or down: change the note\nDrag sideways: move it to another step (Ctrl: copy)\nRight-click: select without changing it"));
 
@@ -114,43 +145,45 @@ void stepButton(const Style& s, PanelState& state, Sequencer& seq, int voice, in
     if (step.on) {
         // A step on its way somewhere else fades where it was.
         dl->AddRectFilled(p, q, packColor(t.accent, moving && state.dropStep != i && !ImGui::GetIO().KeyCtrl ? 0.4f : 1.f), round);
-        textAt(s.small, ImVec2(p.x, p.y + (size.y - s.small->FontSize) * 0.38f), size.x, 0.5f, packColor(t.onAccent),
-               noteName(step.note));
         // The strip at the bottom shows how long the note lasts, and fades with its velocity.
-        const float strip = 0.28f * s.px, inset = 0.2f * s.px;
-        dl->AddRectFilled(ImVec2(p.x + inset, q.y - inset - strip),
-                          ImVec2(p.x + inset + (size.x - 2 * inset) * step.gate, q.y - inset),
+        const float strip = (rows > 1 ? 0.2f : 0.28f) * s.px, inset = (rows > 1 ? 0.12f : 0.2f) * s.px;
+        textAt(s.small, ImVec2(p.x, p.y + (size.y - s.small->FontSize) * (rows > 1 ? 0.2f : 0.38f)), size.x, 0.5f, packColor(t.onAccent),
+               noteName(step.note));
+        dl->AddRectFilled(ImVec2(p.x + 0.2f * s.px, q.y - inset - strip),
+                          ImVec2(p.x + 0.2f * s.px + (size.x - 0.4f * s.px) * step.gate, q.y - inset),
                           packColor(t.onAccent, 0.25f + 0.6f * static_cast<float>(step.vel) / 127.f), strip * 0.5f);
-    } else {
+    } else if (row == 0) {
         textAt(s.small, ImVec2(p.x, p.y + (size.y - s.small->FontSize) * 0.5f), size.x, 0.5f, packColor(t.muted),
                std::to_string(i + 1));
     }
     if (seq.position() == i) dl->AddRect(p, q, packColor(t.text), round, 0, std::max(2.f, 0.16f * s.px));
-    else if (state.editStep == i) dl->AddRect(p, q, packColor(entering ? t.record : t.modulation), round, 0,
-                                                std::max(1.5f, (entering ? 0.18f : 0.12f) * s.px));
-    mappable(s, "voice" + std::to_string(voice + 1) + ".steps." + std::to_string(i + 1), p, q);
+    else if (state.editStep == i && (entering || state.editRow == row))
+        dl->AddRect(p, q, packColor(entering ? t.record : t.modulation), round, 0, std::max(1.5f, (entering ? 0.18f : 0.12f) * s.px));
+    if (row == 0) mappable(s, "voice" + std::to_string(voice + 1) + ".steps." + std::to_string(i + 1), p, q);
+    else explain(s, "steps." + std::to_string(i + 1), p, q);
     ImGui::PopID();
 }
 
-void stepEditor(const Style& s, PanelState& state, Sequencer& seq) {
+void stepEditor(const Style& s, PanelState& state, Sequencer& seq, int rows) {
     static const ParamInfo note{"note", "Note", 0, 127, 60, "", ParamCurve::Linear, false, 1};
     static const ParamInfo velocity{"velocity", "Velocity", 1, 127, 100, "", ParamCurve::Linear, false, 1};
     static const ParamInfo gate{"gate", "Gate", 0.1f, 1, 0.5f, "%", ParamCurve::Linear, false};
     state.editStep = std::clamp(state.editStep, 0, seq.length() - 1);
-    const int i = state.editStep;
-    const SeqStep step = seq.step(i);
+    state.editRow = std::clamp(state.editRow, 0, rows - 1);
+    const int i = state.editStep, line = state.editRow;
+    const SeqStep step = seq.step(i, line);
     const auto edit = [&](auto change) {
         SeqStep next = step;
         change(next);
-        seq.setStep(i, next);
+        seq.setStep(i, next, line);
     };
     ImGui::PushID("step editor");  // its On switch is not the sequencer's
     ImGui::AlignTextToFramePadding();
     ImGui::PushFont(s.bold);
-    ImGui::Text("Step %d", i + 1);
+    ImGui::TextUnformatted(placeText(i, line, rows).c_str());
     ImGui::PopFont();
     ImGui::SameLine();
-    if (toggle(s, "on", step.on)) edit([](SeqStep& n) { n.on = !n.on; });
+    if (toggle(s, "on", step.on)) seq.toggleStep(i, line);
     const float row = em::kRow * s.px;
     flow(9.f * s.px);
     if (button(s, "−##note", false, ImVec2(row, row))) edit([](SeqStep& n) { n.note = static_cast<uint8_t>(std::max(0, n.note - 1)); });
@@ -189,7 +222,8 @@ void playButton(const Style& s, AudioEngine& engine, Sequencer& seq, int voice) 
         if (!playing && others) clock.setPlaying(true);  // join the others where they are
         if (!playing && !others) clock.restart();        // or begin at step 1
     }
-    hint(playing ? "Stop this sequencer. Other voices play on." : "Play this sequencer.");
+    explain(s, "seq.play");
+    hint(playing ? "Stop this sequencer. Other tracks play on." : "Play this sequencer.");
 }
 
 /// Record keys into the steps: in rhythm while the sequencer plays, and else one step after the other.
@@ -197,8 +231,8 @@ void recordSteps(const Style& s, AudioEngine& engine, Sequencer& seq, int voice)
     const std::string id = "voice" + std::to_string(voice + 1) + ".steps.";
     if (litButton(s, "● Rec##steps", seq.recording(), s.theme.record, s.theme.onRecord)) engine.recordSteps(voice, !seq.recording());
     hint(!seq.recording()       ? "Record what you play into the steps.\n\nWhile it plays: each note goes to the nearest step.\n"
-                                  "While it is stopped: each key fills one step and moves on to the next."
-         : enteringSteps(seq) ? "Recording step by step. Press a key for the marked step, or Rest to leave it silent. "
+                                  "While it is stopped: each key, or each chord, fills one step and moves on to the next."
+         : enteringSteps(seq) ? "Recording step by step. Press a key or a chord for the marked step, or Rest to leave it silent. "
                                 "Press Play to record in rhythm. Click to stop recording."
                               : "Recording. Each note you play goes to the nearest step. Click to stop recording; the pattern plays on.");
     mappable(s, id + "record");
@@ -209,14 +243,19 @@ void recordSteps(const Style& s, AudioEngine& engine, Sequencer& seq, int voice)
     mappable(s, id + "rest");
 }
 
-void sequencerCard(const Style& s, PanelState& state, ImVec2 origin, const Box& box, int columns, Sequencer& seq,
+void sequencerCard(const Style& s, PanelState& state, ImVec2 origin, const Box& box, int columns, Voice& v,
                    AudioEngine& engine, int voice) {
+    Sequencer& seq = v.seq();
     beginCard(s, "seq", origin, box, CardKind::Note, "Sequencer", seq.on());
+    explainWindow(s, "seq");
     ImGui::SameLine(0, 0.8f * s.px);
     playButton(s, engine, seq, voice);
     ImGui::SameLine(0, 0.2f * s.px);
     recordSteps(s, engine, seq, voice);
-    if (enteringSteps(seq)) state.editStep = seq.cursor();
+    if (enteringSteps(seq)) {
+        state.editStep = seq.cursor();
+        state.editRow = 0;
+    }
     powerSwitch(s, seq);
 
     const ParamInfo& length = seq.paramInfo(Sequencer::PLength);
@@ -232,49 +271,60 @@ void sequencerCard(const Style& s, PanelState& state, ImVec2 origin, const Box& 
     if (button(s, "Pattern…")) ImGui::OpenPopup("pattern");
     if (ImGui::BeginPopup("pattern")) {
         if (ImGui::MenuItem("Copy")) {
-            for (int i = 0; i < kSeqSteps; ++i) state.copiedSteps[static_cast<std::size_t>(i)] = seq.step(i);
+            state.copiedSteps.emplace();
+            for (int i = 0; i < kSeqSteps * kSeqRows; ++i) state.copiedSteps->push_back(seq.step(i % kSeqSteps, i / kSeqSteps));
         }
-        if (ImGui::MenuItem("Paste", nullptr, false, state.copiedSteps[0].has_value())) {
-            for (int i = 0; i < kSeqSteps; ++i) seq.setStep(i, *state.copiedSteps[static_cast<std::size_t>(i)]);
+        if (ImGui::MenuItem("Paste", nullptr, false, state.copiedSteps.has_value())) {
+            for (int i = 0; i < kSeqSteps * kSeqRows; ++i)
+                seq.setStep(i % kSeqSteps, (*state.copiedSteps)[static_cast<std::size_t>(i)], i / kSeqSteps);
         }
         ImGui::Separator();
         if (ImGui::MenuItem("Clear all steps")) seq.clearSteps();
         ImGui::EndPopup();
     }
-    hint("Copy this pattern to another voice, or clear it.");
+    hint("Copy this pattern to another track, or clear it.");
+    explain(s, "seq.pattern");
 
-    const float gap = 0.25f * s.px;
+    // A long pattern wraps into several lines. Each line has a row for every note of the chord.
+    const int playing = v.noteCount(), rows = shownRows(v), lines = (seq.length() + columns - 1) / columns;
+    const float gap = kStepGap * s.px, h = stepHeight(rows) * s.px;
     const float w = (ImGui::GetContentRegionAvail().x - gap * static_cast<float>(columns - 1)) / static_cast<float>(columns);
+    const float lineH = static_cast<float>(rows) * (h + gap) + (rows > 1 ? kStepLineGap * s.px : 0.f);
     const ImVec2 grid = ImGui::GetCursorScreenPos();
-    const float h = 2.25f * s.px;
-    const int rows = (seq.length() + columns - 1) / columns;
-    const auto placeOf = [&](int i) {
-        return ImVec2(grid.x + static_cast<float>(i % columns) * (w + gap), grid.y + static_cast<float>(i / columns) * (h + gap));
+    const auto placeOf = [&](int i, int row) {
+        return ImVec2(grid.x + static_cast<float>(i % columns) * (w + gap),
+                      grid.y + static_cast<float>(i / columns) * lineH + static_cast<float>(row) * (h + gap));
     };
     const auto under = [&](ImVec2 at) {
         const int column = std::clamp(static_cast<int>((at.x - grid.x) / (w + gap)), 0, columns - 1);
-        const int row = std::clamp(static_cast<int>((at.y - grid.y) / (h + gap)), 0, rows - 1);
-        return std::min(row * columns + column, seq.length() - 1);
+        const int line = std::clamp(static_cast<int>((at.y - grid.y) / lineH), 0, lines - 1);
+        return std::min(line * columns + column, seq.length() - 1);
     };
-    for (int i = 0; i < seq.length(); ++i) {
-        ImGui::SetCursorScreenPos(placeOf(i));
-        stepButton(s, state, seq, voice, i, ImVec2(w, h), under);
-    }
+    for (int row = 0; row < rows; ++row)
+        for (int i = 0; i < seq.length(); ++i) {
+            ImGui::SetCursorScreenPos(placeOf(i, row));
+            if (row < playing) stepButton(s, state, seq, voice, i, row, playing, ImVec2(w, h), under);
+            else restingStep(s, seq.step(i, row), i, row, ImVec2(w, h));
+        }
     if (state.stepDrag == PanelState::StepDrag::Move) {
-        const ImVec2 p = placeOf(state.dropStep);
+        const ImVec2 p = placeOf(state.dropStep, state.editRow);
         ImGui::GetWindowDrawList()->AddRect(p, ImVec2(p.x + w, p.y + h), packColor(s.theme.accent), 0.25f * s.px, 0, std::max(2.f, 0.2f * s.px));
     }
     ImGui::SetCursorScreenPos(grid);
-    ImGui::Dummy(ImVec2(1, static_cast<float>(rows) * (h + gap) - gap));
-    stepEditor(s, state, seq);
+    ImGui::Dummy(ImVec2(1, stepGridHeight(lines, rows) * s.px));
+    ImGui::BeginGroup();
+    stepEditor(s, state, seq, playing);
+    ImGui::EndGroup();
+    explain(s, "step.editor");
     endCard();
 }
 
 // --- Signal flow -------------------------------------------------------------------------------
 
-void noiseCard(const Style& s, ImVec2 origin, const Box& box, Noise& noise) {
+void noiseCard(const Style& s, ImVec2 origin, const Box& box, Noise& noise, int copies) {
     const bool on = noise.flag(Noise::POn);
-    beginCard(s, "noise", origin, box, CardKind::Source, "Noise", on);
+    beginCard(s, "noise", origin, box, CardKind::Source, "Noise", on, copies);
+    explainWindow(s, "noise");
     powerSwitch(s, noise);
     choices(s, noise, Noise::PColor);
     // A fresh generator with a fixed seed, so the picture stands still.
@@ -289,8 +339,9 @@ void noiseCard(const Style& s, ImVec2 origin, const Box& box, Noise& noise) {
     endCard();
 }
 
-void oscillatorCard(const Style& s, ImVec2 origin, const Box& box, Oscillator& osc) {
-    beginCard(s, "osc", origin, box, CardKind::Source, "Oscillator");
+void oscillatorCard(const Style& s, ImVec2 origin, const Box& box, Oscillator& osc, int copies) {
+    beginCard(s, "osc", origin, box, CardKind::Source, "Oscillator", true, copies);
+    explainWindow(s, "osc");
     choices(s, osc, Oscillator::PWave);
     const int wave = osc.choice(Oscillator::PWave);
     const Points y = sampled([&](float t) { return oscillatorSample(wave, wrap01(2.f * t), 0.012f); });
@@ -305,6 +356,7 @@ void filterCard(const Style& s, ImVec2 origin, const Box& box, FilterBank& f, Fi
     const ParamInfo& cutoff = f.paramInfo(first + 1);
     ImGui::PushID(first);
     beginCard(s, "filter", origin, box, CardKind::Filter, f.paramInfo(first).name, on);
+    explainWindow(s, type == FilterType::LowPass ? "filters.lp" : type == FilterType::HighPass ? "filters.hp" : "filters.bp");
     const float knobsW = 2 * em::kKnobW * s.px;
     const ImVec2 top = ImGui::GetWindowPos();
     const float graphW = ImGui::GetWindowWidth() - 2 * em::kPad * s.px - knobsW - 0.4f * s.px;
@@ -328,14 +380,18 @@ void filterCard(const Style& s, ImVec2 origin, const Box& box, FilterBank& f, Fi
     ImGui::PopID();
 }
 
-void filterGroup(const Style& s, ImVec2 origin, const SoundLayout& l, FilterBank& f) {
+void filterGroup(const Style& s, ImVec2 origin, const SoundLayout& l, FilterBank& f, int copies) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const Box& b = l.filterFrame;
     const CardColors& c = s.theme.card(CardKind::Filter);
     const ImVec2 p(origin.x + b.x, origin.y + b.y);
     dl->AddRect(p, ImVec2(p.x + b.w, p.y + b.h), packColor(c.border), 0.5f * s.px);
-    textAt(s.bold, ImVec2(p.x + 0.8f * s.px, p.y + 0.6f * s.px), b.w - 9.5f * s.px, 0.f, packColor(c.title),
-           "Filters, in parallel");
+    explain(s, "filters", p, ImVec2(p.x + b.w, p.y + b.h));
+    const float titleRoom = b.w - 9.5f * s.px - badgeWidth(s, copies), titleW = s.bold->CalcTextSizeA(s.bold->FontSize, FLT_MAX, 0.f, "Filters, in parallel").x;
+    // The velocity's text needs its place too, so the title gets shorter beside a badge.
+    const char* title = copies > 1 && titleW > titleRoom - 1.5f * s.px ? "Filters" : "Filters, in parallel";
+    textAt(s.bold, ImVec2(p.x + 0.8f * s.px, p.y + 0.6f * s.px), titleRoom, 0.f, packColor(c.title), title);
+    badge(s, ImVec2(p.x + 1.25f * s.px + s.bold->CalcTextSizeA(s.bold->FontSize, FLT_MAX, 0.f, title).x, p.y + 0.55f * s.px), copies, c.title);
     const std::string label = "Velocity " + paramText(f.paramInfo(FilterBank::PVelOct), f.param(FilterBank::PVelOct));
     textAt(s.small, ImVec2(p.x + b.w - 11.f * s.px, p.y + 0.7f * s.px), 8.6f * s.px, 1.f, packColor(s.theme.muted), label);
     ImGui::SetCursorScreenPos(ImVec2(p.x + b.w - 2.2f * s.px, p.y + 0.4f * s.px));
@@ -347,6 +403,7 @@ void filterGroup(const Style& s, ImVec2 origin, const SoundLayout& l, FilterBank
 
 void lfoCard(const Style& s, const char* id, ImVec2 origin, const Box& box, Lfo& lfo, const char* title, bool volume) {
     beginCard(s, id, origin, box, CardKind::Modulator, title, lfo.on());
+    explainWindow(s, id);
     powerSwitch(s, lfo);
     choices(s, lfo, Lfo::PWave);
     const int wave = lfo.choice(Lfo::PWave);
@@ -359,7 +416,8 @@ void lfoCard(const Style& s, const char* id, ImVec2 origin, const Box& box, Lfo&
 }
 
 void envelopeCard(const Style& s, ImVec2 origin, const Box& box, Envelope& env, NoteSettings& notes) {
-    beginCard(s, "env", origin, box, CardKind::Modulator, "Envelope");
+    beginCard(s, "env", origin, box, CardKind::Modulator, "Envelope", true, notes.choice(NoteSettings::PNotes));
+    explainWindow(s, "env");
     choices(s, notes, NoteSettings::PTrigger);
     const float attack = env.param(Envelope::PAttack), decay = env.param(Envelope::PDecay);
     const float sustain = env.param(Envelope::PSustain), release = env.param(Envelope::PRelease);
@@ -376,22 +434,24 @@ void envelopeCard(const Style& s, ImVec2 origin, const Box& box, Envelope& env, 
 }
 
 struct EffectRow {
+    const char* topic;  // in the help
     const char* title;
     int shownParam;  // the setting that says most about the effect
 };
-constexpr std::array<EffectRow, kFxCount> kEffectRows{{{"Distortion", DistortionFx::PDrive},
-                                                       {"Bitcrusher", BitcrusherFx::PRate},
-                                                       {"Compressor", CompressorFx::PThresh},
-                                                       {"EQ", EqFx::PMidG},
-                                                       {"Chorus", ChorusFx::PRate},
-                                                       {"Flanger", FlangerFx::PRate},
-                                                       {"Phaser", PhaserFx::PRate},
-                                                       {"Tremolo", TremoloFx::PRate},
-                                                       {"Delay", DelayFx::PTime},
-                                                       {"Reverb", ReverbFx::PDecay}}};
+constexpr std::array<EffectRow, kFxCount> kEffectRows{{{"dist", "Distortion", DistortionFx::PDrive},
+                                                       {"crush", "Bitcrusher", BitcrusherFx::PRate},
+                                                       {"comp", "Compressor", CompressorFx::PThresh},
+                                                       {"eq", "EQ", EqFx::PMidG},
+                                                       {"chorus", "Chorus", ChorusFx::PRate},
+                                                       {"flanger", "Flanger", FlangerFx::PRate},
+                                                       {"phaser", "Phaser", PhaserFx::PRate},
+                                                       {"tremolo", "Tremolo", TremoloFx::PRate},
+                                                       {"delay", "Delay", DelayFx::PTime},
+                                                       {"reverb", "Reverb", ReverbFx::PDecay}}};
 
 void chainCard(const Style& s, PanelState& state, ImVec2 origin, const Box& box, Voice& v) {
     beginCard(s, "chain", origin, box, CardKind::Effect, "Effects, top to bottom");
+    explainWindow(s, "chain");
     const auto effects = v.effects();
     const float gap = 0.25f * s.px;
     const float h = (ImGui::GetContentRegionAvail().y - gap * (kFxCount - 1)) / kFxCount;
@@ -415,6 +475,7 @@ void chainCard(const Style& s, PanelState& state, ImVec2 origin, const Box& box,
                packColor(fx.on() ? s.theme.text : s.theme.muted), row.title);
         textAt(s.small, ImVec2(p.x + nameW - 4.6f * s.px, y), 4.4f * s.px, 1.f, packColor(s.theme.muted), value);
         hint("Show this effect's controls.");
+        explain(s, row.topic);
         ImGui::SetCursorScreenPos(ImVec2(p.x + w - 2.9f * s.px, p.y + (h - 1.45f * s.px) * 0.5f));
         toggle(s, fx, 0);
         ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + h + gap));
@@ -427,7 +488,8 @@ void chainCard(const Style& s, PanelState& state, ImVec2 origin, const Box& box,
 
 void outputCard(const Style& s, const PanelState& state, ImVec2 origin, const Box& box, float sampleRate, float peak,
                 VoiceOutput& output) {
-    beginCard(s, "out", origin, box, CardKind::Level, "Voice output");
+    beginCard(s, "out", origin, box, CardKind::Level, "Track output");
+    explainWindow(s, "out");
     const std::vector<float> recent(state.scope.begin(), state.scope.end());
     constexpr float kLevelRow = 1.6f;
     const float h = (remainingHeight(s, 1, kLevelRow) - em::kGap * s.px) * 0.5f;
@@ -659,10 +721,10 @@ constexpr std::array<EffectShape, kFxCount> kEffectShapes{{{18.5f, 3, true},
 }  // namespace
 
 void drawNotes(const Style& s, PanelState& state, AudioEngine& engine, Voice& v, int voice) {
-    const NotesLayout l = notesLayout(ImGui::GetContentRegionAvail().x, s.px, v.seq().length());
+    const NotesLayout l = notesLayout(ImGui::GetContentRegionAvail().x, s.px, v.seq().length(), shownRows(v));
     const ImVec2 origin = ImGui::GetCursorScreenPos();
     arpeggiatorCard(s, origin, l.arpeggiator, v.arp());
-    sequencerCard(s, state, origin, l.sequencer, l.stepColumns, v.seq(), engine, voice);
+    sequencerCard(s, state, origin, l.sequencer, l.stepColumns, v, engine, voice);
     ImGui::SetCursorScreenPos(origin);
     ImGui::Dummy(ImVec2(1, l.height));
 }
@@ -671,13 +733,16 @@ void drawSound(const Style& s, PanelState& state, AudioEngine& engine, Voice& v)
     const SoundLayout l = soundLayout(ImGui::GetContentRegionAvail().x, s.px);
     const ImVec2 o = ImGui::GetCursorScreenPos();
     if (l.diagram) drawArrows(s, o, l);
-    noiseCard(s, o, l.noise, v.noise());
-    oscillatorCard(s, o, l.oscillator, v.osc());
-    beginCard(s, "mixer", o, l.mixer, CardKind::Level, "Mixer");
+    const int copies = v.noteCount();
+    noiseCard(s, o, l.noise, v.noise(), copies);
+    oscillatorCard(s, o, l.oscillator, v.osc(), copies);
+    beginCard(s, "mixer", o, l.mixer, CardKind::Level, "Mixer", true, copies);
+    explainWindow(s, "mix");
     knobs(s, v.mix(), {Mixer::POsc, Mixer::PNoise});
     endCard();
-    filterGroup(s, o, l, v.filters());
-    beginCard(s, "amp", o, l.amp, CardKind::Level, "Amp");
+    filterGroup(s, o, l, v.filters(), copies);
+    beginCard(s, "amp", o, l.amp, CardKind::Level, "Amp", true, copies);
+    explainWindow(s, "amp");
     knobs(s, v.amp(), {Amp::PGain, Amp::PVelSens});
     endCard();
     chainCard(s, state, o, l.chain, v);
@@ -704,6 +769,7 @@ void drawEffects(const Style& s, PanelState& state, AudioEngine& engine, Voice& 
         Effect& fx = *effects[static_cast<std::size_t>(i)];
         ImGui::PushID(i);
         beginCard(s, "fx", o, b, CardKind::Effect, kEffectRows[static_cast<std::size_t>(i)].title, fx.on());
+        explainWindow(s, kEffectRows[static_cast<std::size_t>(i)].topic);
         powerSwitch(s, fx);
         effectModes(s, i, v);
         const int rows = knobRows(kEffectShapes[static_cast<std::size_t>(i)].knobs, b.w / s.px);

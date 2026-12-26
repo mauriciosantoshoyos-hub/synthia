@@ -2,6 +2,7 @@
 // The whole panel, drawn without a window and used with a pretend mouse.
 #include "doctest.h"
 #include "gui/app.h"
+#include "gui/help_text.h"
 #include "gui/theme.h"
 #include "helpers.h"
 #include "imgui_internal.h"
@@ -106,7 +107,8 @@ TEST_CASE("no two controls of the panel share an ID, not even in its menus") {
         p.presets.clear(*p.engine);
         p.engine->voices().setVoiceCount(3);
         p.engine->voices().setSelected(0);
-        p.state.mapping = false;
+        p.engine->voices().voice(0).notes().setParam(NoteSettings::PNotes, 3.f);
+        p.state.mapping = p.state.help = false;
         p.state.prefs = UiPrefs{};
         p.frame();
     };
@@ -179,6 +181,103 @@ TEST_CASE("the sequencer's Play button switches it on and starts at step 1, and 
     REQUIRE(press());
     REQUIRE(press());
     CHECK_FALSE(p.engine->clock().playing());
+}
+
+TEST_CASE("rows of notes: a click fills them, and rows that the track can't play don't react") {
+    Panel p(1300, 1200);
+    Voice& v = p.engine->voices().voice(0);
+    v.notes().setParam(NoteSettings::PNotes, 2.f);
+    for (int row = 0; row < 4; ++row) v.seq().setStep(0, {true, static_cast<uint8_t>(60 + row), 100, 0.5f}, row);
+    p.frame();
+    int changed = 0;
+    for (const Spot& c : sweep(p, ImRect(400, 60, 1300, 420), 1.f)) {
+        // A click on Rec or on the length would change what the next ones do.
+        v.seq().setRecording(false);
+        v.seq().setParam(Sequencer::PLength, 16.f);
+        p.frame();
+        p.point(c.x, c.y);
+        if (!GImGui->HoveredWindow || std::string(GImGui->HoveredWindow->Name).find("seq") == std::string::npos) continue;
+        const SeqStep second = v.seq().step(4, 1);
+        p.click();
+        if (GImGui->OpenPopupStack.Size > 0) p.closePopups();
+        changed += v.seq().step(4, 1) != second;
+        v.notes().setParam(NoteSettings::PNotes, 2.f);
+        CHECK(v.seq().step(0, 2) == SeqStep{true, 62, 100, 0.5f});
+        CHECK(v.seq().step(0, 3) == SeqStep{true, 63, 100, 0.5f});
+    }
+    CHECK(changed == 1);
+}
+
+TEST_CASE("the help knows everything that is on the panel") {
+    auto e = makeEngine();
+    const ControlTargets targets(*e);
+    for (const auto& [id, t] : targets.all()) {
+        CAPTURE(id);
+        CHECK(findHelp(id));
+    }
+    // A knob whose text is only that of its card would leave the user wondering.
+    e->voices().voice(0).forEachGroup([&](const char*, ParamOwner& m) {
+        for (int i = 0; i < m.paramCount(); ++i) {
+            const std::string full = targets.idOf(&m, i);
+            const std::string_view id = helpId(full);
+            CAPTURE(full);
+            const bool own = findHelp(id) && findHelp(id)->id == id;
+            CHECK((own || id.ends_with(".on") || id == "loop.record"));
+        }
+    });
+    std::set<std::string_view> ids;
+    for (const HelpTopic& t : helpTopics()) {
+        CAPTURE(std::string(t.id));
+        CHECK(ids.insert(t.id).second);
+        CHECK(findHelp(t.id) == &t);
+        int depth = 0;
+        for (const HelpTopic* at = helpParent(t); at && depth < 9; at = helpParent(*at)) ++depth;
+        CHECK(depth < 4);
+    }
+    CHECK_FALSE(findHelp("nonsense"));
+    CHECK_FALSE(findHelp(""));
+}
+
+TEST_CASE("in help mode, a click explains and changes nothing") {
+    Panel p(1500, 2000);
+    p.engine->voices().setVoiceCount(2);
+    p.engine->voices().voice(0).notes().setParam(NoteSettings::PNotes, 3.f);
+    p.state.prefs.showEffects = true;
+    p.frame();
+    p.state.help = true;
+    p.frame();
+    const std::string before = dumpSetup(*p.engine);
+    const bool playing = p.engine->clock().playing();
+    std::set<std::string> explained;
+    const float coarse = kSlowBuild ? 60.f : 24.f;
+    for (float y = 5; y < 2000; y += coarse)
+        for (float x = 5; x < 1000; x += coarse) {
+            p.point(x, y);
+            p.click();
+            if (!p.state.help) p.state.help = true;  // that was the Help button
+            CHECK(GImGui->OpenPopupStack.Size == 0);
+            if (!p.state.helpTopic.empty()) {
+                CAPTURE(p.state.helpTopic);
+                CHECK(findHelp(p.state.helpTopic));
+                explained.insert(std::string(helpId(p.state.helpTopic)));
+            }
+        }
+    CHECK(dumpSetup(*p.engine) == before);
+    CHECK(p.engine->clock().playing() == playing);
+    CHECK(explained.size() > (kSlowBuild ? 40 : 75));
+    // The picture in the help is clickable too. It scrolls the panel and lights up the part.
+    p.state.helpTopic.clear();
+    std::set<std::string> parts;
+    for (const Spot& c : sweep(p, ImRect(1025, 0, 1500, 900), 1.f)) {
+        p.state.helpTopic.clear();
+        p.frame();
+        if (p.point(c.x, c.y) != c.id) continue;
+        p.click();
+        if (!p.state.help) p.state.help = true;
+        parts.insert(p.state.helpTopic);
+    }
+    CHECK(parts.size() > (kSlowBuild ? 15 : 24));
+    CHECK(dumpSetup(*p.engine) == before);
 }
 
 TEST_CASE("mapping mode: a click on the panel and a move on the controller belong together") {

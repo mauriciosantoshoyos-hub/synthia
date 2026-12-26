@@ -2,6 +2,7 @@
 #include "gui/widgets.h"
 
 #include "core/param_text.h"
+#include "imgui_internal.h"
 
 #include <algorithm>
 #include <cmath>
@@ -67,9 +68,12 @@ void valueActions(const Style& s, const Value& v, const std::string& shown) {
 }
 
 /// Let a control that holds a value be assigned. Call it after valueActions(), whose tooltip it replaces.
+/// The names of things, which mapping mode and the help both need. Outside of them, nothing has to be looked up.
+const ControlTargets* targetsOf(const Style& s) { return s.mapping ? &s.mapping->controllers.targets() : s.help ? &s.help->targets : nullptr; }
+
 void mappable(const Style& s, const Value& v, ImVec2 min, ImVec2 max) {
-    if (!s.mapping) return;
-    ui::mappable(s, v.owner ? s.mapping->controllers.targets().idOf(v.owner, v.index) : v.target, min, max);
+    const ControlTargets* targets = targetsOf(s);
+    if (targets) ui::mappable(s, v.owner ? targets->idOf(v.owner, v.index) : v.target, min, max);
 }
 
 void drawKnob(const Style& s, ImVec2 c, float r, const Value& v, bool hot, bool enabled) {
@@ -99,14 +103,45 @@ void hint(const std::string& text) {
 }
 
 void mappable(const Style& s, const std::string& target) {
-    if (s.mapping) mappable(s, target, ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
+    if (targetsOf(s)) mappable(s, target, ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
 }
 
 void mappable(const Style& s, const ParamOwner& owner, int index) {
-    if (s.mapping) mappable(s, s.mapping->controllers.targets().idOf(&owner, index));
+    if (const ControlTargets* targets = targetsOf(s)) mappable(s, targets->idOf(&owner, index));
+}
+
+void explain(const Style& s, const std::string& topic) {
+    if (s.help) explain(s, topic, ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
+}
+
+void explain(const Style& s, const std::string& topic, ImVec2 a, ImVec2 b) {
+    if (!s.help || topic.empty()) return;
+    Help& h = *s.help;
+    if (topic == h.chosen) {
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        dl->AddRect(a, b, packColor(s.theme.modulation), 0.3f * s.px, 0, std::max(1.5f, 0.14f * s.px));
+    }
+    if (topic == h.reveal) {
+        ImGui::ScrollToRect(ImGui::GetCurrentWindow(), ImRect(a, b));
+        h.reveal.clear();
+    }
+    const float area = (b.x - a.x) * (b.y - a.y);
+    if (area >= h.area || !ImGui::IsWindowHovered() || !ImGui::IsMouseHoveringRect(a, b)) return;
+    h.hovered = topic;
+    h.area = area;
+    h.from = a;
+    h.to = b;
+    h.clipFrom = ImGui::GetWindowDrawList()->GetClipRectMin();
+    h.clipTo = ImGui::GetWindowDrawList()->GetClipRectMax();
+}
+
+void explainWindow(const Style& s, const std::string& topic) {
+    const ImVec2 a = ImGui::GetWindowPos(), size = ImGui::GetWindowSize();
+    explain(s, topic, a, ImVec2(a.x + size.x, a.y + size.y));
 }
 
 void mappable(const Style& s, const std::string& exact, ImVec2 a, ImVec2 b) {
+    explain(s, exact, a, b);
     if (!s.mapping || exact.empty()) return;
     Mapping& m = *s.mapping;
     const std::string following = ControlTargets::followingSelection(exact);
@@ -226,7 +261,7 @@ void choices(const Style& s, ParamOwner& owner, int index) {
         b = ImVec2(std::max(b.x, max.x), std::max(b.y, max.y));
     }
     ImGui::PopID();
-    if (s.mapping) mappable(s, s.mapping->controllers.targets().idOf(&owner, index), a, b);
+    if (const ControlTargets* targets = targetsOf(s)) mappable(s, targets->idOf(&owner, index), a, b);
 }
 
 void choiceMenu(const Style& s, const char* label, ParamOwner& owner, int index, float width) {
@@ -370,7 +405,7 @@ void fader(const Style& s, const Value& v, ImVec2 size, const std::string& text,
     ImGui::PopID();
 }
 
-void beginCard(const Style& s, const char* id, ImVec2 origin, const Box& b, CardKind kind, const char* title, bool on) {
+void beginCard(const Style& s, const char* id, ImVec2 origin, const Box& b, CardKind kind, const char* title, bool on, int copies) {
     const CardColors& c = s.theme.card(kind);
     ImGui::SetCursorScreenPos(ImVec2(origin.x + b.x, origin.y + b.y));
     ImGui::PushStyleColor(ImGuiCol_ChildBg, c.fill);
@@ -388,10 +423,29 @@ void beginCard(const Style& s, const char* id, ImVec2 origin, const Box& b, Card
     ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (em::kRow * s.px - s.bold->FontSize) * 0.5f);
     ImGui::TextUnformatted(title);
     ImGui::EndGroup();
+    const ImVec2 end = ImGui::GetItemRectMax();
     ImGui::PopStyleColor();
     ImGui::PopFont();
     ImGui::SameLine(0, 0);
-    ImGui::Dummy(ImVec2(0, em::kRow * s.px));  // every title row has the same height
+    const float badgeW = copies > 1 ? 0.45f * s.px + badgeWidth(s, copies) : 0.f;
+    const float rowY = ImGui::GetCursorScreenPos().y;
+    ImGui::Dummy(ImVec2(badgeW, em::kRow * s.px));  // every title row has the same height
+    badge(s, ImVec2(end.x + 0.45f * s.px, rowY + 0.3f * s.px), copies, on ? c.title : s.theme.muted);
+}
+
+float badgeWidth(const Style& s, int copies) {
+    return copies > 1 ? s.small->CalcTextSizeA(s.small->FontSize, FLT_MAX, 0.f, "×8").x + 0.6f * s.px : 0.f;
+}
+
+void badge(const Style& s, ImVec2 at, int copies, ImVec4 color) {
+    if (copies <= 1) return;
+    const ImVec2 to(at.x + badgeWidth(s, copies), at.y + 1.1f * s.px);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    dl->AddRectFilled(at, to, packColor(color), 0.55f * s.px);
+    textAt(s.small, ImVec2(at.x, at.y + (1.1f * s.px - s.small->FontSize) * 0.5f), to.x - at.x, 0.5f,
+           packColor(s.theme.graph), "×" + std::to_string(copies));
+    if (ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(at, to))
+        ImGui::SetTooltip("There are %d of these, one for each note.\nThe settings work on all of them.", copies);
 }
 
 void endCard() {

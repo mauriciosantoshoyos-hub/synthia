@@ -1,6 +1,6 @@
 # Synthia
 
-A software synthesizer with one to eight voices for Linux. Each voice is a track with its own sound, effects, arpeggiator, sequencer and loop. What it does and why is in [spec.md](spec.md).
+A software synthesizer with one to eight tracks for Linux. Each track has its own sound, effects, arpeggiator, sequencer and loop, and plays one to eight notes at once. What it does and why is in [spec.md](spec.md).
 
 ![The panel](docs/panel.png)
 
@@ -26,18 +26,20 @@ cmake --build build -j
 
 ## Play
 
-- **MIDI keyboard:** plug it in; it works at once. To play from another program, choose it in *Settings*. It plays the selected voice. *Settings* can also send notes to voices by channel, to the next free voice (for chords) or to all voices at once.
-- **Voices:** each one is a track with its preset, mute, solo and a loop. *Add a voice* makes another track, × takes one away, and neither changes the others. Click a track's number to see its sound below and to play it.
+- **MIDI keyboard:** plug it in; it works at once. To play from another program, choose it in *Settings*. It plays the selected track. *Settings* can also send notes to tracks by channel, to the next free track or to all tracks at once.
+- **Help:** press *Help* or `F1`, then click anything to read what it does. It also has a diagram of the whole synth.
+- **Tracks:** each one has a preset, mute, solo and a loop. *Add a track* makes another one, × takes one away, and neither changes the others. Click a track's number to see its sound below and to play it.
+- **Chords:** the *notes* menu on a track says how many notes it plays at once. Parts that then exist once per note are marked “×5”.
 - **Loops:** press *Rec* on a track and play. What you played comes back on every round, and you can add more on top. *Click* helps to keep time.
 - **Play** (or `Space`) starts all loops and sequencers together. The sequencer has a Play button of its own.
 - **Arpeggiator:** plays the notes of a chord one by one. It takes them from the keys, the loop and the sequencer. To arpeggiate a sequence, switch both on, pick a chord next to *Hold*, and give the sequencer a slower rate than the arpeggiator, such as 1/4 and 1/16.
-- **Sequencer:** click steps on, drag them up or down for the note or sideways to another step (`Ctrl` copies), or press *Rec* on its card and play. While it runs, each note goes to the nearest step. While it is stopped, each key fills one step and moves on to the next, and *Rest* leaves one silent.
-- **Presets:** choosing one changes only that voice, and only its sound: your sequencer pattern stays. **Setups…** loads or saves all voices together, and has complete grooves to start from.
+- **Sequencer:** click steps on, drag them up or down for the note or sideways to another step (`Ctrl` copies), or press *Rec* on its card and play. While it runs, each note goes to the nearest step. With several notes on the track, each step has a row for each note. While it is stopped, each key or chord fills one step and moves on to the next, and *Rest* leaves one silent.
+- **Presets:** choosing one changes only that track, and only its sound: your pattern and the number of notes stay. **Setups…** loads or saves all tracks together, and has complete grooves to start from.
 - **Computer keyboard:** `Z` to `M` and `Q` to `U` are two octaves of piano keys, with the black keys in the row above. `,` and `.` change the octave. `Esc` silences everything.
 - **Knobs:** drag, with `Shift` for fine steps. Double-click resets. Right-click types a value. "5" means the unit on display; "5 ms", "2.4k" and "-inf" work too.
-- **Mixer:** along the bottom, a fader, pan, mute and solo per voice.
+- **Mixer:** along the bottom, a fader, pan, mute and solo per track.
 - **Record the full mix:** *Record* beside the faders saves everything you hear as a WAV file, and *Play* plays it back.
-- **Record one voice:** the button next to a track's *Rec* says what Rec records into: its loop, a MIDI file, a WAV file, or several of them. To use the notes again with another sound, load the MIDI file into any track's loop from the same menu.
+- **Record one track:** the button next to a track's *Rec* says what Rec records into: its loop, a MIDI file, a WAV file, or several of them. To use the notes again with another sound, load the MIDI file into any track's loop from the same menu.
 - **Quality and folder:** set for the mix under *Files and quality…*, and for each track under the button next to *Rec*. Files go to `~/Music/Synthia` unless you choose another folder.
 - **Size:** `Ctrl` with `+`, `-` and `0`, or the A− and A+ buttons.
 
@@ -47,14 +49,14 @@ An **Akai APC mini mk2** works as soon as it is plugged in, lights included. If 
 
 | Control | What it does |
 |---|---|
-| Faders 1–8, last fader | Level of voices 1–8, master level |
-| Buttons under the pads | Mute voices 1–8 |
-| Pads, row 1 from the top | Select a voice (white) |
+| Faders 1–8, last fader | Level of tracks 1–8, master level |
+| Buttons under the pads | Mute tracks 1–8 |
+| Pads, row 1 from the top | Select a track (white) |
 | Pads, row 2 | Record (red) |
 | Pads, row 3 | Loop on or off (green) |
 | Pads, row 4 | Solo (blue) |
-| Pads, rows 5–8 | The 32 sequencer steps of the selected voice (orange; white where it plays) |
-| Buttons on the right, from the top | Play, click, record, clear the loop, previous preset, next preset, add a voice, panic |
+| Pads, rows 5–8 | The 32 sequencer steps of the selected track (orange; white where it plays) |
+| Buttons on the right, from the top | Play, click, record, clear the loop, previous preset, next preset, add a track, panic |
 
 A fader does nothing until it reaches the value on the screen, so the sound never jumps.
 

@@ -3,6 +3,7 @@
 
 #include "core/param_text.h"
 #include "gui/cards.h"
+#include "gui/help_panel.h"
 #include "gui/mapping_bar.h"
 #include "gui/preset_menus.h"
 #include "gui/tape_panel.h"
@@ -42,6 +43,13 @@ void changeOctave(PanelState& state, int by) { state.octave = std::clamp(state.o
 void press(AudioEngine& engine, PlayingKey k, int velocity) { engine.pushMidi(noteOnEvent(k.channel, k.note, velocity)); }
 void release(AudioEngine& engine, PlayingKey k) { engine.pushMidi(noteOffEvent(k.channel, k.note)); }
 
+/// Open or close the help. It and mapping mode both give clicks another meaning, so only one can be on.
+void showHelp(PanelState& state, bool on) {
+    state.help = on;
+    state.helpTopic.clear();
+    if (on) state.mapping = false;
+}
+
 void playFromKeyboard(PanelState& state, AudioEngine& engine) {
     const ImGuiIO& io = ImGui::GetIO();
     // Let go by looking at the key itself. A release that happens in a text field, with Ctrl down or
@@ -72,12 +80,14 @@ void playFromKeyboard(PanelState& state, AudioEngine& engine) {
     }
     if (ImGui::IsKeyPressed(ImGuiKey_Comma)) changeOctave(state, -1);
     if (ImGui::IsKeyPressed(ImGuiKey_Period)) changeOctave(state, 1);
+    if (ImGui::IsKeyPressed(ImGuiKey_F1, false)) showHelp(state, !state.help);
     if (ImGui::IsKeyPressed(ImGuiKey_Space, false)) engine.clock().setPlaying(!engine.clock().playing());
     if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
         // An open menu is what Escape is about; it takes another one to silence the synth.
         if (ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup)) ImGui::ClosePopupToLevel(0, false);
         else if (!state.mapTarget.empty()) state.mapTarget.clear();
         else if (state.mapping) state.mapping = false;
+        else if (state.help) state.help = false;
         else engine.panic();
     }
 }
@@ -100,6 +110,7 @@ void drawPiano(const Style& s, PanelState& state, AudioEngine& engine) {
     const float w = avail / static_cast<float>(octaves * 7), blackW = w * 0.62f, blackH = h * 0.6f;
     const ImVec2 p = ImGui::GetCursorScreenPos();
     ImGui::InvisibleButton("piano", ImVec2(avail, h));
+    ui::explain(s, "piano");
 
     const auto noteAt = [&](ImVec2 m) {
         const float x = m.x - p.x, y = m.y - p.y;
@@ -127,7 +138,7 @@ void drawPiano(const Style& s, PanelState& state, AudioEngine& engine) {
         press(engine, *state.mouseKey, 50 + static_cast<int>(77.f * depth));
     }
 
-    const int sounding = engine.voices().selected().soundingNote();
+    const Voice& played = engine.voices().selected();
     const auto labelOf = [&](int note) -> const char* {
         const int k = note - lowestNote(state);
         return k >= 0 && k < 24 ? kTypingKeys[static_cast<std::size_t>(k)].label : "";
@@ -138,10 +149,10 @@ void drawPiano(const Style& s, PanelState& state, AudioEngine& engine) {
     for (int k = 0; k < octaves * 7; ++k) {
         const int note = first + 12 * (k / 7) + whites[static_cast<std::size_t>(k % 7)];
         const ImVec2 a(p.x + w * static_cast<float>(k), p.y), b(a.x + w - 1.f, p.y + h);
-        dl->AddRectFilled(a, b, note == sounding ? packColor(s.theme.accent) : ivory, round, ImDrawFlags_RoundCornersBottom);
+        dl->AddRectFilled(a, b, played.showsNote(note) ? packColor(s.theme.accent) : ivory, round, ImDrawFlags_RoundCornersBottom);
         dl->AddRect(a, b, edge, round, ImDrawFlags_RoundCornersBottom);
         const std::string label = k % 7 == 0 ? noteName(note) : labelOf(note);
-        const ImU32 ink = note == sounding ? packColor(s.theme.onAccent) : IM_COL32(60, 62, 66, 255);
+        const ImU32 ink = played.showsNote(note) ? packColor(s.theme.onAccent) : IM_COL32(60, 62, 66, 255);
         ui::textAt(s.small, ImVec2(a.x, b.y - 1.2f * s.px), w, 0.5f, ink, label);
         if (k % 7 == 0 && labelOf(note)[0]) ui::textAt(s.small, ImVec2(a.x, b.y - 2.2f * s.px), w, 0.5f, ink, labelOf(note));
     }
@@ -150,9 +161,9 @@ void drawPiano(const Style& s, PanelState& state, AudioEngine& engine) {
         const int note = first + 12 * (k / 7) + whites[static_cast<std::size_t>(k % 7)] + 1;
         const float x = p.x + w * static_cast<float>(k + 1);
         const ImVec2 a(x - blackW * 0.5f, p.y), b(x + blackW * 0.5f, p.y + blackH);
-        dl->AddRectFilled(a, b, note == sounding ? packColor(s.theme.accent) : ebony, round, ImDrawFlags_RoundCornersBottom);
+        dl->AddRectFilled(a, b, played.showsNote(note) ? packColor(s.theme.accent) : ebony, round, ImDrawFlags_RoundCornersBottom);
         ui::textAt(s.small, ImVec2(a.x, b.y - 1.15f * s.px), blackW, 0.5f,
-                   note == sounding ? packColor(s.theme.onAccent) : IM_COL32(215, 215, 215, 255), labelOf(note));
+                   played.showsNote(note) ? packColor(s.theme.onAccent) : IM_COL32(215, 215, 215, 255), labelOf(note));
     }
 }
 
@@ -241,7 +252,7 @@ void settingsPopup(const Style& s, PanelState& state, AudioEngine& engine, const
     label("Processor");
     if (ui::toggle(s, "cores", engine.voices().parallel())) engine.voices().setParallel(!engine.voices().parallel());
     ImGui::SameLine();
-    ImGui::TextUnformatted("Spread voices over several cores");
+    ImGui::TextUnformatted("Spread tracks over several cores");
 
     heading("MIDI");
     label("Keyboard");
@@ -256,19 +267,19 @@ void settingsPopup(const Style& s, PanelState& state, AudioEngine& engine, const
         if (ui::button(s, name, engine.voices().routing() == r)) engine.voices().setRouting(r);
         ui::hint(what);
     };
-    routing("Selected voice", Routing::Selected, "Your keyboard plays the voice that is selected on the panel.");
-    ui::flow(ui::buttonWidth("Voice by channel"));
-    routing("Voice by channel", Routing::ByChannel, "MIDI channel 1 plays voice 1, channel 2 plays voice 2, and so on.");
-    ui::flow(ui::buttonWidth("Next free voice"));
-    routing("Next free voice", Routing::RoundRobin, "Each new note takes the next free voice, so one keyboard can play chords.");
-    ui::flow(ui::buttonWidth("All voices"));
-    routing("All voices", Routing::Layered, "Every voice plays every note, so different sounds stack up into one.");
+    routing("Selected track", Routing::Selected, "Your keyboard plays the track that is selected on the panel.");
+    ui::flow(ui::buttonWidth("Track by channel"));
+    routing("Track by channel", Routing::ByChannel, "MIDI channel 1 plays track 1, channel 2 plays track 2, and so on.");
+    ui::flow(ui::buttonWidth("Next free track"));
+    routing("Next free track", Routing::RoundRobin, "Each new note takes the next free track, so a chord is shared out among different sounds.");
+    ui::flow(ui::buttonWidth("All tracks"));
+    routing("All tracks", Routing::Layered, "Every track plays every note, so different sounds stack up into one.");
     label("Pitch bend");
     NoteSettings& notes = engine.voices().selected().notes();
     ui::slider(s, ui::valueOf(notes, NoteSettings::PBend), 8.f * s.px,
                "±" + paramText(notes.paramInfo(NoteSettings::PBend), notes.param(NoteSettings::PBend)));
     ImGui::SameLine();
-    ImGui::TextDisabled("for voice %d", engine.voices().selectedIndex() + 1);
+    ImGui::TextDisabled("for track %d", engine.voices().selectedIndex() + 1);
 
     ImGui::Spacing();
     if (ui::button(s, "Look for devices again")) state.refreshDevices = true;
@@ -295,6 +306,7 @@ void drawStatus(const Style& s, const PanelState& state, AudioEngine& engine, co
     ImGui::PushStyleColor(ImGuiCol_Text, color);
     ImGui::TextUnformatted(text.c_str());
     ImGui::PopStyleColor();
+    ui::explain(s, "status");
 }
 
 void drawTopBar(const Style& s, PanelState& state, AudioEngine& engine, PresetStore& presets,
@@ -306,6 +318,7 @@ void drawTopBar(const Style& s, PanelState& state, AudioEngine& engine, PresetSt
     ImGui::TextUnformatted("Synthia");
     ImGui::PopFont();
     ImGui::SameLine();
+    ImGui::BeginDisabled(state.help);
     ui::drawSetups(s, state, engine, presets);
     ImGui::BeginDisabled(state.mapping);
     drawTransport(s, engine);
@@ -313,14 +326,17 @@ void drawTopBar(const Style& s, PanelState& state, AudioEngine& engine, PresetSt
     ui::flow(ui::buttonWidth("A−"));
     if (ui::button(s, "A−")) state.prefs = withFontChange(state.prefs, -1);
     ui::hint("Make everything smaller (Ctrl and minus). Ctrl and 0 resets.");
+    ui::explain(s, "size");
     ui::flow(ui::buttonWidth("A+"));
     if (ui::button(s, "A+")) state.prefs = withFontChange(state.prefs, 1);
     ui::hint("Make everything larger (Ctrl and plus). Ctrl and 0 resets.");
+    ui::explain(s, "size");
     ui::flow(ui::buttonWidth("Settings"));
     if (ui::button(s, "Settings")) {
         state.refreshDevices = true;
         ImGui::OpenPopup("Settings");
     }
+    ui::explain(s, "settings");
     ImGui::SetNextWindowPos(ImVec2(ImGui::GetItemRectMin().x, ImGui::GetItemRectMax().y + 0.3f * s.px), ImGuiCond_Appearing);
     settingsPopup(plain, state, engine, host);
     ui::flow(ui::buttonWidth("Map controls"));
@@ -329,6 +345,7 @@ void drawTopBar(const Style& s, PanelState& state, AudioEngine& engine, PresetSt
         state.mapNote.clear();
     }
     ui::hint("Assign anything on the panel to the buttons, pads and faders of a MIDI controller.");
+    ui::explain(s, "map");
     ui::flow(ui::buttonWidth("Panic"));
     ImGui::PushStyleColor(ImGuiCol_Button, s.theme.danger);
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, s.theme.danger);
@@ -340,6 +357,10 @@ void drawTopBar(const Style& s, PanelState& state, AudioEngine& engine, PresetSt
     ImGui::PopStyleColor(4);
     ui::hint("Silence everything at once (Escape).");
     ui::mappable(s, "transport.panic");
+    ImGui::EndDisabled();
+    ui::flow(ui::buttonWidth("Help"));
+    if (ui::button(s, "Help", state.help)) showHelp(state, !state.help);
+    ui::hint("What is what: click anything to read about it (F1).");
     drawStatus(s, state, engine, host);
 }
 
@@ -379,7 +400,8 @@ void bar(const Style& s, const char* id, Fn content) {
 void drawPanel(PanelState& state, AudioEngine& engine, PresetStore& presets, Controllers& controllers, const HostInfo& host,
                const Theme& theme, const Fonts& fonts) {
     ui::Mapping mapping{controllers, engine.voices().selectedIndex(), state.mapTarget, false, {}};
-    const Style s{theme, fonts.px, fonts.bold, fonts.small, state.mapping ? &mapping : nullptr};
+    ui::Help help{controllers.targets(), state.helpTopic, state.helpReveal};
+    const Style s{theme, fonts.px, fonts.bold, fonts.small, state.mapping ? &mapping : nullptr, state.help ? &help : nullptr};
     if (!state.mapping) {
         controllers.mapper().listen(false);
         state.mapTarget.clear();
@@ -396,12 +418,15 @@ void drawPanel(PanelState& state, AudioEngine& engine, PresetStore& presets, Con
     playFromKeyboard(state, engine);
 
     ImGui::SetNextWindowPos(ImVec2(0, 0));
-    ImGui::SetNextWindowSize(ImGui::GetIO().DisplaySize);
+    const ImVec2 display = ImGui::GetIO().DisplaySize;
+    const bool helping = state.help;  // a click below may change it
+    const float helpW = helping ? ui::helpWidth(display.x, s.px) : 0.f;
+    ImGui::SetNextWindowSize(ImVec2(display.x - helpW, display.y));
     ImGui::Begin("Synthia", nullptr,
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
                      ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoScrollWithMouse);
     // Disabled widgets look the same as others. In mapping mode the outlines tell what can be clicked.
-    ImGui::PushStyleVar(ImGuiStyleVar_DisabledAlpha, s.mapping ? 1.f : ImGui::GetStyle().DisabledAlpha);
+    ImGui::PushStyleVar(ImGuiStyleVar_DisabledAlpha, s.mapping || s.help ? 1.f : ImGui::GetStyle().DisabledAlpha);
     bar(s, "top", [&] { drawTopBar(s, state, engine, presets, host); });
     if (s.mapping) bar(s, "mapping", [&] { ui::drawMappingBar(s, state, engine, controllers, host); });
 
@@ -415,14 +440,14 @@ void drawPanel(PanelState& state, AudioEngine& engine, PresetStore& presets, Con
     /// Draw a section's content. In mapping mode its widgets only show and take assignments.
     const auto content = [&](bool ofSelectedVoice, auto draw) {
         mapping.followSelection = ofSelectedVoice;
-        ImGui::BeginDisabled(s.mapping != nullptr);
+        ImGui::BeginDisabled(s.mapping || s.help);
         draw();
         ImGui::EndDisabled();
         mapping.followSelection = false;
     };
     const int count = engine.voices().voiceCount();
     const auto label = [&](int v) { return std::to_string(v + 1) + " (" + presets.current(v) + ")"; };
-    if (sectionHeader(s, "Voices", (count == 1 ? "1 voice" : std::to_string(count) + " voices") + ", showing " +
+    if (sectionHeader(s, "Tracks", (count == 1 ? "1 track" : std::to_string(count) + " tracks") + ", showing " +
                                        label(engine.voices().selectedIndex()), state.prefs.showVoices))
         content(false, [&] { ui::drawTracks(s, state, engine, presets); });
 
@@ -431,9 +456,9 @@ void drawPanel(PanelState& state, AudioEngine& engine, PresetStore& presets, Con
     Voice& voice = engine.voices().voice(number);
     ImGui::PushID(number);
     const bool both = voice.arp().on() && voice.seq().on();
-    const bool spreads = voice.arp().choice(Arpeggiator::PChord) > 0 || voice.arp().choice(Arpeggiator::POctaves) > 1;
+    const bool spreads = std::min(voice.noteCount(), voice.seq().usedRows()) > 1 || voice.arp().choice(Arpeggiator::PChord) > 0 || voice.arp().choice(Arpeggiator::POctaves) > 1;
     const std::string notesOn =
-        both && !spreads ? "Choose a chord or more octaves, or the arpeggiator only repeats the note of each step"
+        both && !spreads ? "Add a chord or more octaves, or the arpeggiator only repeats the note of each step"
         : both           ? "The sequencer plays through the arpeggiator"
                          : std::string(voice.arp().on() ? "Arpeggiator on" : "Arpeggiator off") +
                                (voice.seq().on() ? ", sequencer on" : ", sequencer off");
@@ -462,6 +487,15 @@ void drawPanel(PanelState& state, AudioEngine& engine, PresetStore& presets, Con
         state.mapNote.clear();
     }
     ImGui::End();
+    if (!helping) return;
+    ui::finishHelp(s, state, help);
+    ImGui::SetNextWindowPos(ImVec2(display.x - helpW, 0));
+    ImGui::SetNextWindowSize(ImVec2(helpW, display.y));
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, theme.bar);
+    ImGui::Begin("Help", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+    ui::drawHelp(Style{theme, fonts.px, fonts.bold, fonts.small}, state, engine);
+    ImGui::End();
+    ImGui::PopStyleColor();
 }
 
 }  // namespace synth

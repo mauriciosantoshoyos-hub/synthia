@@ -144,16 +144,16 @@ SoundLayout soundLayout(float width, float px) {
     return width / px >= kDiagramW ? diagram(width, px) : wrapped(width, px);
 }
 
-NotesLayout notesLayout(float width, float px, int steps) {
+NotesLayout notesLayout(float width, float px, int steps, int rows) {
     constexpr float arpW = 28.f, seqW = 42.f;
     const float gap = em::kCardGap * px;
     const bool side = width >= (arpW + seqW + em::kCardGap) * px;
     const float seqWidth = side ? width - arpW * px - gap : width;
     NotesLayout n;
     n.stepColumns = seqWidth >= 38.f * px ? 16 : 8;
-    const int rows = (std::clamp(steps, 1, 32) + n.stepColumns - 1) / n.stepColumns;
+    const int lines = (std::clamp(steps, 1, 32) + n.stepColumns - 1) / n.stepColumns;
     const int settingRows = seqWidth >= 38.f * px ? 1 : 2;
-    const float seqH = (cardHeight(settingRows + settingRows, 0, 0) + static_cast<float>(rows) * 2.5f + em::kGap) * px;
+    const float seqH = (cardHeight(settingRows + settingRows, 0, 0) + stepGridHeight(lines, rows) + kStepGap + em::kGap) * px;
     const float arpH = cardHeight(width < 25.f * px ? 2 : 1, 0, 1) * px;
     if (side) {
         const float h = std::max(arpH, seqH);

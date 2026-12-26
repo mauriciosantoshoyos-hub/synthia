@@ -23,6 +23,16 @@ struct Mapping {
     std::string clicked;          // set by mappable()
 };
 
+/// @brief What the mouse is on while the panel is in help mode. The smallest thing under it counts.
+struct Help {
+    const ControlTargets& targets;
+    std::string chosen;                   // what is explained now
+    std::string reveal;                   // what should be scrolled to
+    std::string hovered{};                // set by explain(), as is the rest
+    float area = 3e38f;
+    ImVec2 from{}, to{}, clipFrom{}, clipTo{};
+};
+
 /// @brief What every widget needs to draw itself. Made once per frame and passed down.
 struct Style {
     const Theme& theme;
@@ -30,6 +40,7 @@ struct Style {
     ImFont* bold;
     ImFont* small;
     Mapping* mapping = nullptr;  // only in mapping mode
+    Help* help = nullptr;        // only in help mode
 
     ImVec2 size(float w, float h) const { return ImVec2(w * px, h * px); }
 };
@@ -44,6 +55,15 @@ void hint(const std::string& text);
 void mappable(const Style& s, const std::string& target);
 void mappable(const Style& s, const std::string& target, ImVec2 min, ImVec2 max);
 void mappable(const Style& s, const ParamOwner& owner, int index);
+
+/// @brief Let the help explain the last widget, or a part of the panel. Does nothing outside help mode.
+///
+/// Everything that is mappable() can be explained already.
+/// @param topic See findHelp().
+void explain(const Style& s, const std::string& topic);
+void explain(const Style& s, const std::string& topic, ImVec2 min, ImVec2 max);
+/// @brief Let the help explain the card, or other child window, that is being drawn.
+void explainWindow(const Style& s, const std::string& topic);
 
 /// @brief Draw text at a screen position, cut with "…" when it is wider than `maxWidth`.
 /// @param align 0 left, 0.5 centered, 1 right.
@@ -106,9 +126,14 @@ void slider(const Style& s, const Value& v, float width, const std::string& text
 void fader(const Style& s, const Value& v, ImVec2 size, const std::string& text, float meter);
 
 /// @brief Start a card at `box`, relative to `origin` on the screen. End it with endCard().
-/// @param on Draws the title dimmed when false.
+/// @param on     Draws the title dimmed when false.
+/// @param copies How many of this part there are, one for each note that the track can play. See badge().
 void beginCard(const Style& s, const char* id, ImVec2 origin, const Box& box, CardKind kind, const char* title,
-               bool on = true);
+               bool on = true, int copies = 1);
+/// @brief Write "×5" next to the title of a part that exists once per note. Nothing for 1.
+/// @param at Upper left corner on the screen.
+void badge(const Style& s, ImVec2 at, int copies, ImVec4 color);
+float badgeWidth(const Style& s, int copies);
 void endCard();
 /// @brief Put the next widget on the title row, at the right edge.
 void titleRight(float widthPx);

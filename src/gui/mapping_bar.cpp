@@ -52,13 +52,13 @@ void drawChosen(const Style& s, PanelState& state, AudioEngine& engine, Controll
     const std::string exact = ControlTargets::forVoice(state.mapTarget, engine.voices().selectedIndex());
     if (following != exact && controllers.targets().find(following)) {
         const bool follows = state.mapTarget == following;
-        const std::string voice = "Voice " + exact.substr(5, 1) + " only";
-        flow(buttonWidth("Selected voice") + buttonWidth(voice.c_str()));
-        if (button(s, "Selected voice", follows)) state.mapTarget = following;
-        hint("The control always works the voice that is selected.");
+        const std::string voice = "Track " + exact.substr(5, 1) + " only";
+        flow(buttonWidth("Selected track") + buttonWidth(voice.c_str()));
+        if (button(s, "Selected track", follows)) state.mapTarget = following;
+        hint("The control always works the track that is selected.");
         ImGui::SameLine(0, 0.2f * s.px);
         if (button(s, voice.c_str(), !follows)) state.mapTarget = exact;
-        hint("The control always works this voice, whichever is selected.");
+        hint("The control always works this track, whichever is selected.");
     }
     const std::string controls = controllers.controlsFor(state.mapTarget);
     if (!controls.empty()) {

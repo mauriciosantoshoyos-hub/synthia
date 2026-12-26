@@ -80,7 +80,7 @@ std::string presetBrowser(const Style& s, PanelState& state, const PresetStore& 
     const float room = ImGui::GetMainViewport()->Size.y * 0.7f;
     ImGui::SetNextWindowSizeConstraints(ImVec2(0, 0), ImVec2(FLT_MAX, FLT_MAX));  // the lists inside set the size
     if (!ImGui::BeginCombo("##preset", presets.current(voice).c_str())) {
-        hint("The sound of voice " + std::to_string(voice + 1) + ". Choosing another one keeps your sequencer pattern and leaves the other voices alone.");
+        hint("The sound of track " + std::to_string(voice + 1) + ". Choosing another one keeps your sequencer pattern and leaves the other tracks alone.");
         return picked;
     }
     int& browse = state.browseCategory;
@@ -137,7 +137,7 @@ bool categoryMenu(const Style& s, int& category) {
 
 void savePopup(const Style& s, PanelState& state, AudioEngine& engine, PresetStore& presets, int voice) {
     if (!ImGui::BeginPopup("Save as")) return;
-    ImGui::Text("Save the sound of voice %d as", voice + 1);
+    ImGui::Text("Save the sound of track %d as", voice + 1);
     if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
     const bool enter = nameField(s, "##name", state.nameBuffer);
     const bool taken = presets.isOwn(PresetKind::Sound, state.nameBuffer);
@@ -178,7 +178,7 @@ bool managePopup(const Style& s, PanelState& state, AudioEngine& engine, PresetS
     if (!ImGui::BeginPopup("Manage")) return askSaveAs;
     if (ImGui::MenuItem("Save as…")) askSaveAs = true;
     const std::string current = presets.current(voice);
-    if (ImGui::MenuItem("Start this voice from scratch (Init)"))
+    if (ImGui::MenuItem("Start this track from scratch (Init)"))
         changePreset(state, engine, presets, voice, [&] { return presets.load(engine, voice, "Init", true); });
     hint("Resets the sound, the sequencer and the arpeggiator.");
     if (ImGui::MenuItem("Load this preset's own pattern and arpeggiator")) {
@@ -191,11 +191,6 @@ bool managePopup(const Style& s, PanelState& state, AudioEngine& engine, PresetS
         presets.recover(engine, voice);
         state.editedCheck = 0.0;
     }
-    if (ImGui::MenuItem("Play chords with this sound (uses all 8 voices)")) {
-        presets.spreadForChords(engine, voice);
-        say(state, "All voices share the keyboard now. “Setups…” brings your other voices back.", 10.0);
-    }
-    hint("A voice plays one note at a time. This gives every voice the same sound and shares a keyboard's notes among them.");
     ImGui::Separator();
     if (presets.isOwn(PresetKind::Sound, current)) {
         ImGui::TextUnformatted("Category");
@@ -222,14 +217,15 @@ void drawVoicePreset(const Style& s, PanelState& state, AudioEngine& engine, Pre
     const float gap = 0.2f * s.px;
     const std::string target = "voice" + std::to_string(voice + 1) + ".preset.";
     if (button(s, "‹", false, square)) stepPreset(state, engine, presets, voice, -1);
-    hint("Previous preset for this voice");
+    hint("Previous preset for this track");
     mappable(s, target + "previous");
     ImGui::SameLine(0, gap);
     const std::string picked = presetBrowser(s, state, presets, voice, menuWidth);
     if (!picked.empty()) changePreset(state, engine, presets, voice, [&] { return presets.load(engine, voice, picked); });
+    explain(s, "preset", ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
     ImGui::SameLine(0, gap);
     if (button(s, "›", false, square)) stepPreset(state, engine, presets, voice, 1);
-    hint("Next preset for this voice");
+    hint("Next preset for this track");
     mappable(s, target + "next");
 
     ImGui::SameLine(0, gap);
@@ -242,14 +238,16 @@ void drawVoicePreset(const Style& s, PanelState& state, AudioEngine& engine, Pre
         if (own) report(state, presets.save(engine, voice, current, true), "Saved “" + current + "”.");
         else askName = true;
     }
-    hint(std::string(edited ? "This voice has changes that aren't saved. " : "") +
+    hint(std::string(edited ? "This track has changes that aren't saved. " : "") +
          (own ? "Save over this preset." : "Save as a preset of your own."));
+    explain(s, "preset");
     ImGui::SameLine(0, gap);
     if (button(s, "More…")) {
         state.nameBuffer = current;
         ImGui::OpenPopup("Manage");
     }
-    hint("Save as, rename, delete, start from scratch, or play chords.");
+    hint("Save as, rename, delete, or start from scratch.");
+    explain(s, "preset");
     askName |= managePopup(s, state, engine, presets, voice);
     if (askName) {
         state.nameBuffer = current == "Init" ? "" : current;
@@ -264,13 +262,14 @@ void drawSetups(const Style& s, PanelState& state, AudioEngine& engine, PresetSt
         state.nameBuffer = presets.currentSetup();
         ImGui::OpenPopup("Setups");
     }
-    hint("Load or save all voices together, with the mixer and tempo.");
+    hint("Load or save all tracks together, with the mixer and tempo.");
+    explain(s, "setups");
     ImGui::SetNextWindowPos(ImVec2(ImGui::GetItemRectMin().x, ImGui::GetItemRectMax().y + 0.3f * s.px), ImGuiCond_Appearing);
     if (!ImGui::BeginPopup("Setups")) return;
     ImGui::PushFont(s.bold);
     ImGui::TextUnformatted("Load a setup");
     ImGui::PopFont();
-    ImGui::TextDisabled("This replaces all voices, the mixer and the tempo.");
+    ImGui::TextDisabled("This replaces all tracks, the mixer and the tempo.");
     const float rowH = 1.5f * s.px + ImGui::GetStyle().ItemSpacing.y;
     const float height = std::min(ImGui::GetMainViewport()->Size.y * 0.4f, 9.f * rowH);
     std::string picked;
@@ -283,16 +282,16 @@ void drawSetups(const Style& s, PanelState& state, AudioEngine& engine, PresetSt
         state.nameBuffer = picked;
         state.editedCheck = 0.0;
     }
-    if (presets.canRestoreVoices() && ImGui::MenuItem("Bring back the voices you had before", nullptr, false, true)) {
+    if (presets.canRestoreVoices() && ImGui::MenuItem("Bring back the tracks you had before", nullptr, false, true)) {
         presets.restoreVoices(engine);
         state.editedCheck = 0.0;
     }
-    if (ImGui::MenuItem("Start over with one empty voice")) {
+    if (ImGui::MenuItem("Start over with one empty track")) {
         presets.clear(engine);
         state.editedCheck = 0.0;
     }
     ImGui::Separator();
-    ImGui::TextUnformatted("Save all voices as a setup");
+    ImGui::TextUnformatted("Save all tracks as a setup");
     ImGui::PushID("save");
     nameField(s, "##setup", state.nameBuffer);
     const std::string name = state.nameBuffer;

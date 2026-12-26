@@ -71,6 +71,8 @@ add_library(synth_panel STATIC
   src/gui/cards.cpp
   src/gui/font_data.cpp
   src/gui/layout.cpp
+  src/gui/help_panel.cpp
+  src/gui/help_text.cpp
   src/gui/mapping_bar.cpp
   src/gui/preset_menus.cpp
   src/gui/prefs.cpp
@@ -100,6 +102,7 @@ enable_testing()
 add_executable(synth_tests
   tests/allocation_trap.cpp
   tests/test_audit.cpp
+  tests/test_chords.cpp
   tests/test_control.cpp
   tests/test_effects.cpp
   tests/test_engine.cpp

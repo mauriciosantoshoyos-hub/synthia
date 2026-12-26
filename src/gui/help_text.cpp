@@ -1,0 +1,252 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "gui/help_text.h"
+
+#include <algorithm>
+#include <array>
+
+namespace synth {
+namespace {
+
+constexpr auto kTopics = std::to_array<HelpTopic>({
+    {"overview", "How Synthia works",
+     "Click anything on the panel or in the picture to read about it. Nothing changes while the help is open.\n\n"
+     "The picture shows one track from top to bottom. Keys, the sequencer or a loop say which notes to play. Each note is made by "
+     "an oscillator, shaped by filters and an envelope, and then all notes go through the effects together. Parts marked with a number such as ×3 are there once for each note. The mixer puts the "
+     "tracks together, and what comes out can be recorded.\n\n"
+     "You can have up to eight tracks, each with its own sound."},
+
+    // --- Tracks ---
+    {"track", "Track",
+     "One instrument: a sound, a sequencer, an arpeggiator and a loop of its own. The panel below shows the track whose number is lit."},
+    {"select", "Track number", "Click it to show this track below and to play it from your keyboard. The strip at its foot shows how loud it is."},
+    {"preset", "Preset",
+     "The sound of this track. The arrows step through the list, and the name opens it. A preset changes only the sound: your pattern, "
+     "your loop and the number of notes stay.\n\nSave stores your changes. More… has Save as, rename, delete and a way back."},
+    {"notes.count", "Notes",
+     "How many notes this track can play at once.\n\nWith 1 it plays one note, like a bass or a lead, and overlapping notes can glide. "
+     "With 2 to 8 it plays chords. Each note then gets its own copy of everything marked “×”: noise, oscillator, mixer, filters, "
+     "envelope and amp. The copies share their settings.\n\nThe sequencer gets a row for each note. If you choose fewer, the "
+     "spare rows turn grey and silent but keep what is in them.\n\nWhen all notes are taken, a new one replaces one that is fading, or else the oldest."},
+    {"mixer.mute", "Mute (M)", "Silences the track. It plays on unheard, so it stays in time."},
+    {"mixer.solo", "Solo (S)", "While any track has this on, you hear only the tracks that do."},
+    {"loop.record", "Rec", "Records what you play on this track into whatever is chosen next to it: the loop, a MIDI file, a WAV file, or several of them."},
+    {"record.into", "What Rec records",
+     "The loop keeps your notes and repeats them. A MIDI file keeps the notes, so you can give them another sound later. A WAV file keeps the finished sound "
+     "of this track. You can choose several. Quality and folder are here too."},
+    {"loop", "Loop",
+     "Notes you played, repeated round after round. Press Rec and play; from the next round on you hear it, and every further round adds to it. "
+     "Since it keeps notes and not sound, you can change the preset afterwards."},
+    {"loop.on", "Loop on or off", "Plays this track's loop along with everything else, or stops it. The notes stay."},
+    {"loop.bars", "Loop length", "One, two, four or eight bars. Here you also choose whether recorded notes are moved to the nearest beat, or keep your timing."},
+    {"loop.picture", "Picture of the loop", "Each bar is a note: higher is a higher note, longer is a longer one. The line shows where the loop is now."},
+    {"loop.clear", "Clear", "Erases the notes in this loop."},
+    {"voices.remove", "Remove the track (×)", "Takes this track away. The others stay as they are. “Add a track” brings it back with its sound."},
+    {"voices.add", "Add a track", "Adds a track, up to eight. The others stay as they are."},
+
+    // --- Notes ---
+    {"arp", "Arpeggiator",
+     "Takes the notes that are held and plays them one after the other. They can come from your keys, from the loop or from the sequencer, so a "
+     "chord in one step becomes a run of notes. It has no rows of its own, because it stores no notes."},
+    {"arp.on", "Arpeggiator on or off", "Off: held notes sound as they are played."},
+    {"arp.pattern", "Order", "Up starts at the lowest note, Down at the highest, Up-down goes back and forth, Random picks any, and As played keeps the order in which you pressed the keys."},
+    {"arp.rate", "Rate", "How fast the notes follow each other, as a part of a bar. T is for triplets: three in the time of two."},
+    {"arp.octaves", "Octaves", "Repeats the notes higher up, over as many octaves."},
+    {"arp.gate", "Gate", "How long each note lasts. Low is short and plucked. At 100% each note runs into the next."},
+    {"arp.swing", "Swing", "Delays every second note, for a shuffling rhythm."},
+    {"arp.hold", "Hold", "Keeps the last chord going after you let go of the keys."},
+    {"arp.chord", "Chord", "Builds a chord on every note that comes in. With it, one key, or one note in a step, is enough for an arpeggio."},
+    {"seq", "Sequencer",
+     "A pattern that plays itself. Each column is a step, played from left to right. Each row is one note of the track, so a step with three rows lit is a chord of three notes.\n\n"
+     "Click a step to switch it on or off. Drag it up or down to change the note, and sideways to move it."},
+    {"seq.on", "Sequencer on or off", "Whether the pattern plays when everything is playing."},
+    {"seq.play", "Play", "Plays or stops this track's pattern only."},
+    {"steps.record", "Record steps",
+     "Fills the steps from your keyboard. While it plays, what you press goes to the nearest step. While it is stopped, each key or chord fills one step and moves on to the next."},
+    {"steps.rest", "Rest", "Leaves the marked step silent and goes on to the next, while you record step by step."},
+    {"steps", "Step",
+     "One place in the pattern. Click: on or off. Drag up or down: change the note. Drag sideways: move it, or copy it with Ctrl. Right-click: select it without changing it.\n\n"
+     "The first note you add in a further row goes with the chord below it. The strip shows how long the note lasts.\n\n"
+     "Grey rows are kept but silent, because the track plays fewer notes. Raise Notes to hear them."},
+    {"step.editor", "The selected step", "The exact values of the step you clicked last: its note, how hard it is played, and its gate, which is how long it lasts. A gate of 100% ties it to the next step."},
+    {"seq.length", "Length", "How many steps the pattern has before it starts over, up to 32."},
+    {"seq.rate", "Rate", "How long one step lasts, as a part of a bar. T is for triplets."},
+    {"seq.direction", "Order", "The order in which the steps play: forward, backward, back and forth, or at random."},
+    {"seq.swing", "Swing", "Delays every second step, for a shuffling rhythm."},
+    {"seq.pattern", "Pattern…", "Copies this pattern to another track, or clears it."},
+
+    // --- Sound ---
+    {"osc", "Oscillator", "Where the tone comes from: a wave that repeats at the pitch of the note. There is one for each note that the track plays."},
+    {"osc.osc.wave", "Wave", "Sine is pure and round. Saw is bright and full, good for strings, brass and basses. Square is hollow, like a clarinet or an old video game."},
+    {"osc.osc.octave", "Octave", "Moves the track up or down by whole octaves."},
+    {"osc.osc.fine", "Fine", "Moves the pitch by a little. 100 cents are one key. A few cents between two tracks make them sound thick together."},
+    {"noise", "Noise", "Hiss, without a pitch. Use it for wind, breath and drums, or a little of it to roughen a tone. Its amount is set in the Mixer."},
+    {"noise.noise.on", "Noise on or off", "Its level is set in the Mixer."},
+    {"noise.noise.color", "Color", "White is bright like a hiss, Pink is softer like rain, and Brown is deep like a waterfall."},
+    {"mix", "Mixer (oscillator and noise)", "How much of the oscillator and how much of the noise goes on to the filters."},
+    {"mix.mix.osc", "Osc", "Level of the oscillator."},
+    {"mix.mix.noise", "Noise", "Level of the noise. Switch the noise on first."},
+    {"filters", "Filters",
+     "They take parts of the sound away, which is most of what makes a synthesizer sound the way it does. The three work side by side, and what they let through is added up."},
+    {"filters.filt.vel", "Velocity", "Opens the filters further when you play harder, so that louder notes are brighter too."},
+    {"filters.lp", "Low-pass filter", "Lets the low part through and takes away what is above the cutoff. It makes a sound darker and softer."},
+    {"filters.hp", "High-pass filter", "Lets the high part through and takes away what is below the cutoff. It makes a sound thinner."},
+    {"filters.bp", "Band-pass filter", "Lets through only what is near the cutoff, like a voice on the phone."},
+    {"filters.lp.cutoff", "Cutoff", "Where the filter begins to take away. Turn it down for a darker sound. You can also drag the dot in the picture."},
+    {"filters.lp.res", "Resonance", "Brings out what is right at the cutoff. A little gives it an edge, and a lot makes it whistle."},
+    {"filters.hp.cutoff", "Cutoff", "Everything below this is taken away. Turn it up for a thinner sound."},
+    {"filters.hp.res", "Resonance", "Brings out what is right at the cutoff."},
+    {"filters.bp.cutoff", "Cutoff", "The middle of what is let through."},
+    {"filters.bp.res", "Resonance", "Higher lets through less around the middle, so it sounds narrower."},
+    {"env", "Envelope", "How a note rises and fades. It drives the Amp. Each note has its own, so one note of a chord can fade while the others go on."},
+    {"env.env.attack", "Attack", "How long a note takes to reach full level. Short for a pluck or a drum, long to swell like strings."},
+    {"env.env.decay", "Decay", "How long it takes to fall from full level to the sustain level."},
+    {"env.env.sustain", "Sustain", "The level it keeps while the key is held. At 0% the note dies away by itself."},
+    {"env.env.release", "Release", "How long it fades after you let go. Long releases overlap, which uses up notes faster."},
+    {"notes.trigger", "Retrigger or Legato",
+     "What happens when a note begins while another one sounds. Retrigger starts every note anew. Legato lets it slide over from the last one, and makes Glide work."},
+    {"notes.glide", "Glide", "How long the pitch takes to slide from one note to the next. It needs Legato, and notes that overlap."},
+    {"notes.bend", "Pitch bend", "How far the pitch wheel of your keyboard bends the notes, in keys."},
+    {"amp", "Amp", "Sets how loud each note is, following the envelope and how hard you play."},
+    {"amp.amp.gain", "Gain", "The level that goes into the effects. More of it drives the distortion and the compressor harder."},
+    {"amp.amp.velsens", "Velocity", "How much louder a note gets when you play harder. At 0% all notes are equally loud."},
+    {"lfo1", "LFO 1: pitch", "A slow wave that moves the pitch up and down: vibrato. All notes of the track share it, so they move together."},
+    {"lfo2", "LFO 2: cutoff and volume", "A slow wave that moves the filters, for a wah or a wobble, and the volume, for a pulse. All notes of the track share it."},
+    {"lfo1.lfo.on", "LFO 1 on or off", "Vibrato on or off."},
+    {"lfo1.lfo.wave", "Wave", "Sine and Tri move smoothly. Square jumps between two pitches, like a siren or a trill."},
+    {"lfo1.lfo.rate", "Rate", "How many times a second it goes up and down."},
+    {"lfo1.lfo.depth", "Depth", "How far it bends the pitch. 100 cents are one key. About 10 is a natural vibrato."},
+    {"lfo2.lfo.on", "LFO 2 on or off", "Switches the movement of the filters and the volume."},
+    {"lfo2.lfo.wave", "Wave", "Sine and Tri move smoothly. Square switches between two states."},
+    {"lfo2.lfo.rate", "Rate", "How many times a second it goes up and down."},
+    {"lfo2.lfo.depth", "Cutoff", "How far it moves the filters' cutoff, in octaves."},
+    {"lfo2.lfo.vol", "Volume", "How far it turns the volume down and up again."},
+    {"chain", "Effects, top to bottom",
+     "The ten effects of this track in the order in which the sound goes through them. Switch them here, or click a name for its controls. They are there once per track, so all notes share them."},
+    {"out", "Track output", "What the track sounds like after its effects. The upper picture shows the wave. The lower one shows how much there is of each pitch, low on the left and high on the right."},
+    {"out.out.level", "Level", "Evens out how loud this sound is. It is part of the preset. To balance tracks against each other, use the mixer at the bottom."},
+
+    // --- Effects ---
+    {"dist", "Distortion", "Overdrives the sound, from warm to harsh. A chord gets rough quickly, because all its notes are driven together."},
+    {"dist.dist.mode", "Mode", "Soft is warm like a tube amp, Hard clips sharply, and Fuzz is the wildest."},
+    {"dist.dist.drive", "Drive", "How hard it is driven."},
+    {"dist.dist.tone", "Tone", "Turns the harsh top down."},
+    {"dist.dist.mix", "Mix", "How much of the effect you hear. At 0% the sound stays as it was."},
+    {"crush", "Bitcrusher", "Makes the sound coarse, like an early sampler or game console."},
+    {"crush.crush.rate", "Rate", "Lower is grittier, with a metallic ring."},
+    {"crush.crush.bits", "Bits", "Fewer bits are rougher and noisier."},
+    {"crush.crush.mix", "Mix", "How much of the effect you hear."},
+    {"comp", "Compressor", "Turns loud parts down, so that the sound is more even. With Makeup it gets louder and denser."},
+    {"comp.comp.th", "Threshold", "It works on everything that is louder than this."},
+    {"comp.comp.ratio", "Ratio", "How strongly it turns down. At 4:1, what is 4 dB too loud comes out 1 dB too loud."},
+    {"comp.comp.atk", "Attack", "How quickly it reacts. Slower lets the start of each note punch through."},
+    {"comp.comp.rel", "Release", "How quickly it lets go again."},
+    {"comp.comp.knee", "Knee", "Higher makes it begin gently around the threshold instead of all at once."},
+    {"comp.comp.makeup", "Makeup", "Turns everything up again afterwards."},
+    {"eq", "EQ", "Turns the low, middle and high parts of the sound up or down. You can drag the dots in the picture."},
+    {"eq.eq.lof", "Low freq", "Everything below this follows Low gain."},
+    {"eq.eq.log", "Low gain", "Turns the low part up or down."},
+    {"eq.eq.midf", "Mid freq", "The middle of the part that Mid gain works on."},
+    {"eq.eq.midg", "Mid gain", "Turns the middle part up or down."},
+    {"eq.eq.midq", "Mid Q", "How narrow the middle part is. Higher is narrower."},
+    {"eq.eq.hif", "High freq", "Everything above this follows High gain."},
+    {"eq.eq.hig", "High gain", "Turns the high part up or down."},
+    {"chorus", "Chorus", "Adds copies that drift slightly in pitch, so one instrument sounds like several. It also makes the sound wide."},
+    {"chorus.ch.rate", "Rate", "How fast the copies drift."},
+    {"chorus.ch.depth", "Depth", "How far they drift."},
+    {"chorus.ch.mix", "Mix", "How much of the copies you hear."},
+    {"flanger", "Flanger", "A sweeping, hollow sound, like a jet passing by."},
+    {"flanger.fl.rate", "Rate", "How fast it sweeps."},
+    {"flanger.fl.depth", "Depth", "How far it sweeps."},
+    {"flanger.fl.fb", "Feedback", "How strong and metallic it is. Below zero it sounds hollow in another way."},
+    {"flanger.fl.mix", "Mix", "How much of the effect you hear. Around 50% is strongest."},
+    {"phaser", "Phaser", "A soft, swirling sweep. Well known from electric pianos and guitars."},
+    {"phaser.ph.st", "Stages", "More stages give a richer swirl."},
+    {"phaser.ph.rate", "Rate", "How fast it swirls."},
+    {"phaser.ph.depth", "Depth", "How far it sweeps."},
+    {"phaser.ph.fb", "Feedback", "How pronounced it is."},
+    {"phaser.ph.mix", "Mix", "How much of the effect you hear. Around 50% is strongest."},
+    {"tremolo", "Tremolo", "Turns the volume up and down in a steady pulse. With the Square shape it chops the sound."},
+    {"tremolo.tr.shape", "Shape", "Sine pulses gently. Square switches on and off."},
+    {"tremolo.tr.rate", "Rate", "How fast it pulses while Sync is Free."},
+    {"tremolo.tr.depth", "Depth", "How far the volume drops."},
+    {"tremolo.tr.sync", "Sync", "Lets it pulse in time with the tempo. T is for triplets, and a dot makes it half as long again."},
+    {"delay", "Delay", "Echoes that fade away."},
+    {"delay.dl.time", "Time", "The time between two echoes while Sync is Free."},
+    {"delay.dl.fb", "Feedback", "How many echoes there are. Near the top they go on for a very long time."},
+    {"delay.dl.tone", "Tone", "Lower makes each echo darker than the one before."},
+    {"delay.dl.ping", "Echoes", "Straight keeps them where the sound is. Ping-pong throws them from left to right."},
+    {"delay.dl.mix", "Mix", "How loud the echoes are."},
+    {"delay.dl.sync", "Sync", "Puts the echoes in time with the tempo. T is for triplets, and a dot makes it half as long again."},
+    {"reverb", "Reverb", "Puts the sound into a room."},
+    {"reverb.rv.type", "Type", "Room is small and near, Hall is large and smooth, and Plate is bright and dense."},
+    {"reverb.rv.size", "Size", "How large the room is."},
+    {"reverb.rv.decay", "Decay", "How long it rings on."},
+    {"reverb.rv.damp", "Damp", "Higher makes the ringing darker, as in a room with carpets and curtains."},
+    {"reverb.rv.pre", "Pre-delay", "The pause before the room answers. A little keeps the sound itself clear."},
+    {"reverb.rv.mix", "Mix", "How much of the room you hear."},
+
+    // --- All tracks ---
+    {"mixer", "Mixer (all tracks)", "One strip for each track. Here you balance the tracks against each other."},
+    {"mixer.level", "Fader", "How loud this track is in the mix. The bar beside it shows its level now. Double-click for 0 dB."},
+    {"mixer.pan", "Pan", "Where the track sits between left and right."},
+    {"master", "Master", "The level of everything together. After it, a limiter keeps the sum from clipping."},
+    {"master.level", "Master fader", "The level of everything together."},
+    {"limit", "Limit", "Lights up while the limiter turns the mix down so that it doesn't clip. If it is lit all the time, turn the tracks down a little."},
+    {"mix.tape", "Full mix recorder", "Records everything you hear into one WAV file, with all sounds and effects baked in, and plays it back. The click is left out."},
+    {"mix.record", "Record the mix", "Starts or stops a recording of everything you hear."},
+    {"mix.play", "Play the recording", "Plays the recording that is chosen below. Loops and sequencers stop while it plays."},
+    {"mix.files", "Files and quality", "Earlier recordings, rename and delete, and the quality and folder for new ones."},
+    {"piano", "Piano",
+     "Click a key to play the selected track. Further down the key is louder. The letters show which keys of your computer keyboard play it. Lit keys are the notes that sound now.\n\n+ and − move the letters by an octave."},
+
+    // --- Top bar ---
+    {"setups", "Setups", "A setup is everything at once: all tracks with their sounds, patterns, loops and number of notes, the mixer and the tempo. Load one, or save your own."},
+    {"transport", "Play, tempo and click", "They work for all tracks together."},
+    {"transport.play", "Play", "Starts or stops everything: the loops, the sequencers that are on, and the click. The space bar does the same."},
+    {"transport.tempo", "Tempo", "The speed in beats per minute. Sequencers, arpeggiators, loops and synced effects all follow it."},
+    {"transport.click", "Click", "A click on every beat while playing. It isn't recorded."},
+    {"transport.panic", "Panic", "Silences everything at once, for example a note that hangs. Escape does the same."},
+    {"size", "Text size", "Makes the whole panel smaller or larger. Ctrl with plus, minus or 0 does the same."},
+    {"settings", "Settings", "Sound card, MIDI keyboard, which tracks your keyboard plays, light or dark, and more."},
+    {"map", "Map controls", "Puts the panel into mapping mode: click a control here, then move a knob, fader or button on your MIDI controller, and they belong together. A map for the Akai APC mini mk2 comes with Synthia."},
+    {"status", "Status", "The sound card's settings, how busy the processor is, and the last note that came in. Short messages show up here too."},
+});
+
+}  // namespace
+
+std::span<const HelpTopic> helpTopics() { return kTopics; }
+
+std::string_view helpId(std::string_view id) {
+    const bool ofTrack = id.size() > 7 && id.starts_with("voice") && id[5] >= '1' && id[5] <= '8' && id[6] == '.';
+    if (ofTrack) return id.substr(7);
+    return id.starts_with("selected.") ? id.substr(9) : id;
+}
+
+const HelpTopic* findHelp(std::string_view id) {
+    for (std::string_view at = helpId(id); !at.empty();) {
+        const auto it = std::find_if(kTopics.begin(), kTopics.end(), [&](const HelpTopic& t) { return t.id == at; });
+        if (it != kTopics.end()) return &*it;
+        const std::size_t dot = at.rfind('.');
+        at = dot == std::string_view::npos ? std::string_view{} : at.substr(0, dot);
+    }
+    return nullptr;
+}
+
+const HelpTopic* helpParent(const HelpTopic& topic) {
+    struct Belongs {
+        std::string_view id, to;
+    };
+    // Where the id alone doesn't say it.
+    constexpr std::array<Belongs, 15> kBelongs{{{"notes.trigger", "env"}, {"notes.glide", "env"}, {"notes.count", "track"}, {"notes.bend", "settings"},
+                                                {"select", "track"}, {"preset", "track"}, {"loop", "track"}, {"record.into", "track"},
+                                                {"voices.add", "track"}, {"voices.remove", "track"}, {"limit", "master"}, {"steps", "seq"},
+                                                {"step.editor", "seq"}, {"mix.record", "mix.tape"}, {"mix.play", "mix.tape"}}};
+    for (const Belongs& b : kBelongs)
+        if (topic.id == b.id || (b.id == "steps" && topic.id.starts_with("steps."))) return findHelp(b.to);
+    if (topic.id == "mix.files") return findHelp("mix.tape");
+    if (topic.id == "mix.tape") return nullptr;
+    const std::size_t dot = topic.id.rfind('.');
+    return dot == std::string_view::npos ? nullptr : findHelp(topic.id.substr(0, dot));
+}
+
+}  // namespace synth

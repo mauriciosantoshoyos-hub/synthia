@@ -4,6 +4,7 @@
 #include "core/dsp.h"
 #include "core/shared.h"
 
+#include <algorithm>
 #include <array>
 #include <cassert>
 #include <cmath>
@@ -64,6 +65,12 @@ public:
     }
     void resetParams() {
         for (int i = 0; i < count_; ++i) setParam(i, table_[i].defaultValue);
+    }
+
+    /// @brief Take over every value of an owner with the same table.
+    void copyParams(const ParamOwner& from) {
+        for (int i = 0; i < std::min(count_, from.count_); ++i)
+            values_[static_cast<std::size_t>(i)] = from.values_[static_cast<std::size_t>(i)].get();
     }
 
 private:

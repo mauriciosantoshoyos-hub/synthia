@@ -42,7 +42,7 @@ ControlTargets::ControlTargets(AudioEngine& engine) : engine_(engine) {
     AudioEngine* const e = &engine_;
     for (int v = 0; v < kMaxVoices; ++v) {
         const std::string number = std::to_string(v + 1);
-        addVoice("voice" + number, "Voice " + number, [v] { return v; });
+        addVoice("voice" + number, "Track " + number, [v] { return v; });
         e->voices().voice(v).forEachGroup([&](const char* group, ParamOwner& m) {
             for (int i = 0; i < m.paramCount(); ++i)
                 ids_[{&m, i}] = "voice" + number + "." + group + "." + m.paramInfo(i).id;
@@ -51,7 +51,7 @@ ControlTargets::ControlTargets(AudioEngine& engine) : engine_(engine) {
         for (int i = 0; i < loop.paramCount(); ++i)
             ids_[{&loop, i}] = "voice" + number + ".loop." + loop.paramInfo(i).id;
     }
-    addVoice("selected", "Selected voice", [e] { return e->voices().selectedIndex(); });
+    addVoice("selected", "Selected track", [e] { return e->voices().selectedIndex(); });
 
     const auto lit = [](bool on) { return on ? Light::On : Light::Off; };
     static const ParamInfo level{"level", "Level", kSilentDb, kMaxMixDb, 0, "dB", ParamCurve::Linear, false};
@@ -95,9 +95,9 @@ ControlTargets::ControlTargets(AudioEngine& engine) : engine_(engine) {
                             [playMix](float x) { playMix(x >= 0.5f); }, [=] { playMix(!playing()); }, tape(&Recorder::playing)};
     targets_["transport.panic"] = {Target::Kind::Action, "Panic", "red", false, {}, {}, [e] { e->panic(); },
                                    [] { return Light::Off; }};
-    targets_["voices.add"] = {Target::Kind::Action, "Add a voice", "white", true, {}, {}, {},
+    targets_["voices.add"] = {Target::Kind::Action, "Add a track", "white", true, {}, {}, {},
                               [e] { return e->voices().voiceCount() < kMaxVoices ? Light::Off : Light::Dark; }};
-    targets_["voices.remove"] = {Target::Kind::Action, "Remove the selected voice", "white", true, {}, {}, {},
+    targets_["voices.remove"] = {Target::Kind::Action, "Remove the selected track", "white", true, {}, {}, {},
                                  [e] { return e->voices().voiceCount() > 1 ? Light::Off : Light::Dark; }};
 }
 
@@ -156,6 +156,7 @@ void ControlTargets::addVoice(const std::string& prefix, const std::string& labe
     }
     for (int k = 0; k < kSeqSteps; ++k) {
         const auto seq = [e, voice]() -> Sequencer& { return e->voices().voice(voice()).seq(); };
+        // A button stands for the first row, which every track has.
         const auto set = [seq, k](bool on) {
             SeqStep s = seq().step(k);
             s.on = on;

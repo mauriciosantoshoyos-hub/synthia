@@ -55,11 +55,23 @@ void loadGroup(ParamOwner& m, const json& o) {
     }
 }
 
+json dumpStep(const SeqStep& s) { return {{"on", s.on}, {"note", s.note}, {"vel", s.vel}, {"gate", s.gate}}; }
+
+SeqStep stepOf(const json& s) {
+    return {number(member(s, "on"), 0.f) >= 0.5f, static_cast<uint8_t>(integer(member(s, "note"), 60, 0, 127)),
+            static_cast<uint8_t>(integer(member(s, "vel"), 100, 1, 127)), number(member(s, "gate"), 0.5f)};
+}
+
+/// The first row is the step itself. The rows above it are its "chord", up to the last one that was ever used,
+/// so patterns of single notes look the same as before there were chords.
 json dumpSteps(const Sequencer& seq) {
     json steps = json::array();
     for (int i = 0; i < kSeqSteps; ++i) {
-        const SeqStep s = seq.step(i);
-        steps.push_back({{"on", s.on}, {"note", s.note}, {"vel", s.vel}, {"gate", s.gate}});
+        json step = dumpStep(seq.step(i));
+        int last = kSeqRows - 1;
+        while (last > 0 && seq.step(i, last) == SeqStep{}) --last;
+        for (int row = 1; row <= last; ++row) step["chord"].push_back(dumpStep(seq.step(i, row)));
+        steps.push_back(std::move(step));
     }
     return steps;
 }
@@ -69,10 +81,10 @@ void loadSteps(Sequencer& seq, const json& steps) {
     if (!steps.is_array()) return;
     for (int i = 0; i < std::min(kSeqSteps, static_cast<int>(steps.size())); ++i) {
         const json& s = steps[static_cast<std::size_t>(i)];
-        seq.setStep(i, SeqStep{number(member(s, "on"), 0.f) >= 0.5f,
-                               static_cast<uint8_t>(integer(member(s, "note"), 60, 0, 127)),
-                               static_cast<uint8_t>(integer(member(s, "vel"), 100, 1, 127)),
-                               number(member(s, "gate"), 0.5f)});
+        seq.setStep(i, stepOf(s));
+        const json& chord = member(s, "chord");
+        const int rows = chord.is_array() ? std::min(kSeqRows - 1, static_cast<int>(chord.size())) : 0;
+        for (int row = 0; row < rows; ++row) seq.setStep(i, stepOf(chord[static_cast<std::size_t>(row)]), row + 1);
     }
 }
 
@@ -119,16 +131,24 @@ void loadNotesOf(Voice& v, const json& j) {
 }
 bool hasPattern(const json& voice) {
     const json& steps = member(member(voice, "seq"), "steps");
-    return steps.is_array() && std::any_of(steps.begin(), steps.end(), [](const json& s) { return number(member(s, "on"), 0.f) >= 0.5f; });
+    return steps.is_array() && std::any_of(steps.begin(), steps.end(), [](const json& s) {
+        const json& chord = member(s, "chord");
+        return stepOf(s).on || (chord.is_array() && std::any_of(chord.begin(), chord.end(), [](const json& c) { return stepOf(c).on; }));
+    });
 }
 bool hasArpeggio(const json& voice) { return number(member(member(voice, "arp"), "on"), 0.f) >= 0.5f; }
 
+constexpr const char* kCountKey = "count";  // the id of NoteSettings::PNotes
+
 /// Load one voice. `j` may be null, which gives the default voice.
+/// How many notes the voice plays at once stays as it is when `j` doesn't say, and presets never do.
 /// @param withNotes False leaves the pattern and arpeggiator alone, so that they play on without a gap.
 void loadVoice(Voice& v, const json& j, bool withNotes = true) {
+    const float count = v.notes().param(NoteSettings::PNotes);
     v.forEachGroup([&](const char* key, ParamOwner& m) {
         if (&m != &v.arp() && &m != &v.seq()) loadGroup(m, member(j, key));
     });
+    v.notes().setParam(NoteSettings::PNotes, number(member(member(j, "notes"), kCountKey), count));
     if (withNotes) loadNotesOf(v, j);
     // Presets from before the "notes" group kept these two next to the modules.
     if (member(j, "notes").is_null()) {
@@ -154,6 +174,7 @@ void applyJson(AudioEngine& eng, const json& j) {
         voices.mixer().setVoicePan(i, number(item(member(mixer, "pans"), i), 0.f));
         voices.mixer().setMuted(i, number(item(member(mixer, "mutes"), i), 0.f) >= 0.5f);
         voices.mixer().setSoloed(i, number(item(member(mixer, "solos"), i), 0.f) >= 0.5f);
+        voices.voice(i).notes().setParam(NoteSettings::PNotes, 1.f);  // files from before there were chords don't say
         loadVoice(voices.voice(i), item(member(j, "voice"), i));
         loadLoop(voices.voice(i).looper(), member(item(member(j, "voice"), i), "loop"));
     }
@@ -220,9 +241,11 @@ bool before(const std::string& a, const std::string& b) {
 }  // namespace
 
 std::string dumpPreset(Voice& voice, const std::string& name, int category) {
+    json sound = dumpVoice(voice);
+    sound["notes"].erase(kCountKey);  // it belongs to the track, like the loop
     return textOf({{"name", name},
                    {"category", kPresetCategories[static_cast<std::size_t>(std::clamp(category, 0, kOtherCategory))]},
-                   {"voice", json::array({dumpVoice(voice)})}});
+                   {"voice", json::array({sound})}});
 }
 
 bool applyPreset(Voice& voice, const std::string& jsonText) {
@@ -363,6 +386,7 @@ PresetResult PresetStore::load(AudioEngine& eng, int voice, const std::string& n
     const bool loses = keep ? soundEdited(eng, voice) : edited(eng, voice);
     const Snapshot replaced = loses ? Snapshot{s.name, dumpPreset(v)} : s.replaced;
     const std::string notes = s.notes;
+    if (fresh) v.notes().setParam(NoteSettings::PNotes, 1.f);
     loadVoice(v, next, !keep);
     s = {name, dumpPreset(v), replaced, keep ? notes : textOf(dumpNotes(v)), keep, keep && (hasPattern(next) || hasArpeggio(next))};
     return PresetResult::Ok;
@@ -476,23 +500,6 @@ void PresetStore::clear(AudioEngine& eng) {
     slots_ = Slots{};
     setup_.clear();
     eng.voices().voice(0).seq().setRecording(false);
-    voicesReplaced(eng);
-}
-
-void PresetStore::spreadForChords(AudioEngine& eng, int voice) {
-    keepVoices(eng);
-    VoiceManager& voices = eng.voices();
-    const Slot source = slot(voice);
-    for (int i = 0; i < kMaxVoices; ++i) {
-        if (i != voice) copySound(voices.voice(voice), voices.voice(i));
-        // Eight sequencers or arpeggiators would play the same part eight times.
-        voices.voice(i).seq().setParam(Sequencer::POn, 0.f);
-        slot(i).name = source.name;
-        voices.mixer().setVoiceLevelDb(i, voices.mixer().voiceLevelDb(voice));
-        voices.mixer().setVoicePan(i, voices.mixer().voicePan(voice));
-    }
-    voices.setVoiceCount(kMaxVoices);
-    voices.setRouting(Routing::RoundRobin);
     voicesReplaced(eng);
 }
 

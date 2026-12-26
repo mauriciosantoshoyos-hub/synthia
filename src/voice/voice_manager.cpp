@@ -160,7 +160,8 @@ void VoiceManager::process(float* interleavedStereo, int frames, const Context& 
         const std::size_t k = static_cast<std::size_t>(v);
         if (v < count || voices_[k].awake()) {
             work[static_cast<std::size_t>(working++)] = v;
-            if (voices_[k].awake() || inbox_[k].count > 0) ++sounding;
+            // A track costs about as much for its effects as for each of its notes.
+            if (voices_[k].awake() || inbox_[k].count > 0) sounding += 1 + voices_[k].activeNotes() / 2;
         } else {
             left_[k].fill(0.f);
             right_[k].fill(0.f);
@@ -177,7 +178,7 @@ void VoiceManager::process(float* interleavedStereo, int frames, const Context& 
                            box.count);
     };
     // Waking threads costs more than it saves for one or two voices.
-    if (sounding > 2 && parallel_ && pool_.workers() > 0) pool_.run(working, render);
+    if (sounding > 2 && working > 1 && parallel_ && pool_.workers() > 0) pool_.run(working, render);
     else
         for (int i = 0; i < working; ++i) render(i);
 

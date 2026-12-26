@@ -44,7 +44,7 @@ TEST_CASE("cards never overlap or leave the window, at any width and font size")
                 CHECK(f.bottom() <= s.filterFrame.bottom() + 1);
             }
             CHECK(s.envelope.w >= (2 * em::kPad + 5 * em::kKnobW) * px - 1);  // five knobs in one row
-            const NotesLayout n = notesLayout(width, px, 32);
+            const NotesLayout n = notesLayout(width, px, 32, 5);
             checkBoxes({n.arpeggiator, n.sequencer}, width, n.height);
         }
     }

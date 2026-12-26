@@ -7,18 +7,14 @@
 #include "fx/delay.h"
 #include "fx/distortion.h"
 #include "fx/modulation.h"
-#include "modules/amp.h"
-#include "modules/envelope.h"
 #include "modules/lfo.h"
-#include "modules/mixer.h"
-#include "modules/noise.h"
-#include "modules/oscillator.h"
-#include "modules/svf_filter.h"
 #include "notes/arpeggiator.h"
 #include "notes/held_notes.h"
 #include "notes/looper.h"
 #include "notes/sequencer.h"
+#include "voice/note_copy.h"
 
+#include <algorithm>
 #include <array>
 #include <bitset>
 #include <cstdint>
@@ -30,10 +26,10 @@ namespace synth {
 constexpr int kMaxBlock = 1024;
 constexpr int kFxCount = 10;
 
-/// @brief How the voice turns held notes into one sounding note.
+/// @brief How the voice turns held notes into sounding ones, and how many of them it plays at once.
 class NoteSettings final : public ParamOwner {
 public:
-    enum Param { PTrigger, PGlide, PBend, PCount };
+    enum Param { PTrigger, PGlide, PBend, PNotes, PCount };
     NoteSettings();
 };
 
@@ -47,7 +43,10 @@ public:
     VoiceOutput();
 };
 
-/// @brief One complete mono synth with its own note sources, sound and stereo effects.
+/// @brief One complete synth with its own note sources, sound and stereo effects.
+///
+/// It plays one note at a time, or up to kMaxNotes. Each note has a copy of everything from the oscillator to
+/// the amp; the LFOs and the effects are there once and work on all notes together.
 ///
 /// The accessors that return modules are for reading and changing parameters, from any thread.
 /// Everything else belongs to the thread that renders the voice.
@@ -72,12 +71,13 @@ public:
     /// @brief Choose where the random generators start, so that voices don't all throw the same dice.
     void seed(uint32_t s);
 
-    Oscillator& osc() { return osc_; }
-    Noise& noise() { return noise_; }
-    Mixer& mix() { return mix_; }
-    FilterBank& filters() { return filters_; }
-    Envelope& env() { return env_; }
-    Amp& amp() { return amp_; }
+    // These six are there once per note. The first copy has the knobs.
+    Oscillator& osc() { return copies_[0].osc; }
+    Noise& noise() { return copies_[0].noise; }
+    Mixer& mix() { return copies_[0].mix; }
+    FilterBank& filters() { return copies_[0].filters; }
+    Envelope& env() { return copies_[0].env; }
+    Amp& amp() { return copies_[0].amp; }
     Lfo& lfo1() { return lfo1_; }
     Lfo& lfo2() { return lfo2_; }
     DistortionFx& dist() { return dist_; }
@@ -106,12 +106,12 @@ public:
     /// The names are the preset file's keys and part of the plugin's parameter ids, so they never change.
     template <typename Fn>
     void forEachGroup(Fn&& fn) {
-        fn("osc", static_cast<ParamOwner&>(osc_));
-        fn("noise", static_cast<ParamOwner&>(noise_));
-        fn("mix", static_cast<ParamOwner&>(mix_));
-        fn("filters", static_cast<ParamOwner&>(filters_));
-        fn("env", static_cast<ParamOwner&>(env_));
-        fn("amp", static_cast<ParamOwner&>(amp_));
+        fn("osc", static_cast<ParamOwner&>(osc()));
+        fn("noise", static_cast<ParamOwner&>(noise()));
+        fn("mix", static_cast<ParamOwner&>(mix()));
+        fn("filters", static_cast<ParamOwner&>(filters()));
+        fn("env", static_cast<ParamOwner&>(env()));
+        fn("amp", static_cast<ParamOwner&>(amp()));
         fn("lfo1", static_cast<ParamOwner&>(lfo1_));
         fn("lfo2", static_cast<ParamOwner&>(lfo2_));
         constexpr const char* names[kFxCount] = {"dist",    "crush",  "comp",    "eq",    "chorus",
@@ -124,7 +124,13 @@ public:
         fn("seq", static_cast<ParamOwner&>(seq_));
     }
 
-    bool active() const { return env_.active(); }
+    /// How many notes it may play at once.
+    int noteCount() const { return notes_.choice(NoteSettings::PNotes); }
+    /// How many notes sound now, those that fade out included. Audio thread only.
+    int activeNotes() const {
+        return static_cast<int>(std::count_if(copies_.begin(), copies_.end(), [](const NoteCopy& c) { return c.env.active(); }));
+    }
+    bool active() const { return activeNotes() > 0; }
     /// True while a note is held, by a key, the pedal or the sequencer. Audio thread only.
     bool holding() const { return sounding_ >= 0; }
     /// True while the voice still makes sound, tails included.
@@ -145,8 +151,10 @@ public:
         for (int n = 0; n < 128; ++n)
             if (playingBefore_.test(static_cast<std::size_t>(n))) fn(noteOnEvent(0, n, 100));
     }
-    /// The note being played, or -1. For the panel.
+    /// The note being played, or the newest of them, or -1. For the panel.
     int soundingNote() const { return shownNote_; }
+    /// Whether a note is being played. For the panel.
+    bool showsNote(int note) const { return note >= 0 && note < 128 && (shownNotes_[note < 64 ? 0 : 1].get() >> (note & 63) & 1u) != 0; }
 
 private:
     /// Where a step-based note source is on the beat grid.
@@ -181,12 +189,17 @@ private:
     void setHeld(const HeldNotes& now);
     void startNote(int note, int velocity, bool overlapping);
     void stopNote();
+    void letGoOf(const HeldNotes& now);
+    void followNoteCount();
+    void renderCopy(NoteCopy& c, float* out, int frames, const Context& ctx);
     void centerControllers();
     void followSettings();
     bool followBeat(const Context& ctx, int frames);
     void stepSequencer();
     void stepArpeggiator(double beat);
     void stopSequencer();
+    void letGoOfRow(int row);
+    int rowFor(int note) const;
     void followLoop(const Context& ctx, bool jumped);
     void stepLoop(double beat);
     void stopLoop();
@@ -202,12 +215,9 @@ private:
     void render(float* left, float* right, int frames, const Context& ctx);
     void renderModulation(int frames, const Context& ctx);
 
-    Oscillator osc_;
-    Noise noise_;
-    Mixer mix_;
-    FilterBank filters_;
-    Envelope env_;
-    Amp amp_;
+    std::array<NoteCopy, kMaxNotes> copies_;
+    int liveNotes_ = 1;       // the note count that the audio thread last acted on
+    uint32_t noteClock_ = 0;  // for NoteCopy::age
     Lfo lfo1_{Lfo::Target::Pitch};
     Lfo lfo2_{Lfo::Target::CutoffAndVolume};
     DistortionFx dist_;
@@ -234,13 +244,23 @@ private:
 
     std::array<LoopHeld, 16> loopHeld_{};
     int loopHeldCount_ = 0;
-    /// The key that filled a step last. How long it is held becomes the step's gate.
+    /// A key that filled a step. How long it is held becomes the step's gate.
     struct StepKey {
-        int note = -1;
+        int note = -1;    // while the key is down
+        int filled = -1;  // the note it put into its row
         int position = 0;
         double beat = 0.0;
     };
-    StepKey stepKey_{};
+    std::array<StepKey, kSeqRows> stepKeys_{};  // one per row
+    int64_t stepBeingFilled_ = kNoStep;         // while it plays: the grid step that gets the keys now
+    int stepRow_ = 0;                           // and the row for the next key
+    int enteredStep_ = -1;                      // while it stands still: the step whose chord is being pressed
+    /// The note that a row of the sequencer holds down.
+    struct SeqHeld {
+        int note = -1;
+        double offBeat = kTied;
+    };
+    std::array<SeqHeld, kSeqRows> seqHeld_{};
     int64_t skippedStep_ = kNoStep;  // heard live already, because its key came a little early
     static constexpr int64_t kNoStep = std::numeric_limits<int64_t>::min();
     std::array<Recorded, 16> recorded_{};
@@ -265,6 +285,7 @@ private:
     Smoother pitchDepth_{}, cutoffDepth_{}, volumeDepth_{}, volumeMod_{}, level_{};
     Shared<float> peak_{0.f};
     Shared<int> shownNote_{-1};
+    std::array<Shared<uint64_t>, 2> shownNotes_{};  // one bit per note
 
     // For recordings: what this block played, and which notes were told to have started.
     std::array<MidiEvent, 256> played_{};
@@ -273,12 +294,7 @@ private:
     std::bitset<128> playing_{}, playingBefore_{};
     MidiEvent bend_{}, wheel_{}, bendBefore_{}, wheelBefore_{};
 
-    std::array<float, kMaxBlock> buf_{}, noiseBuf_{}, envBuf_{}, lfoBuf_{}, centsBuf_{}, octBuf_{}, volBuf_{};
+    std::array<float, kMaxBlock> buf_{}, copyBuf_{}, powerBuf_{}, noiseBuf_{}, envBuf_{}, lfoBuf_{}, centsBuf_{}, octBuf_{}, volBuf_{};
 };
-
-/// @brief Give `to` the same sound as `from`: every setting except the arpeggiator and the sequencer.
-///
-/// Voices that share out a keyboard's notes must match, or each note of a chord would sound different.
-void copySound(Voice& from, Voice& to);
 
 }  // namespace synth

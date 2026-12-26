@@ -40,7 +40,7 @@
   (home-page "https://github.com/mauriciosantoshoyos-hub/synthia")
   (synopsis "Multitimbral software synthesizer")
   (description
-   "Synthia is a software synthesizer with one to eight voices, each with its
+   "Synthia is a software synthesizer with one to eight tracks, each with its
 own oscillator, filters, ten effects, arpeggiator and sequencer.  It plays from
 ALSA MIDI keyboards, the computer keyboard or the mouse, and can render to WAV
 files without a sound card.")

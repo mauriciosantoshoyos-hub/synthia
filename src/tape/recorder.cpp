@@ -502,7 +502,7 @@ void Recorder::endFile(int index, uint64_t frames) {
     if (ok) {
         tell("Saved " + c.base.filename().string() + (c.format.wav ? ".wav" : "") + (c.format.wav && c.format.midi ? " and" : "") +
              (c.format.midi ? " .mid" : "") + " in " + c.base.parent_path().string() + "." +
-             (clipped ? " It was too loud in places. Record in 32 bits, or turn the voice down." : ""));
+             (clipped ? " It was too loud in places. Record in 32 bits, or turn the track down." : ""));
     }
     if (index == kMix && hasWav) loadChosen(c.base.string() + ".wav");
 }
