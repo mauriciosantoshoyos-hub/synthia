@@ -27,7 +27,10 @@ The same words are used in this spec, the code and the panel.
 | **Gate** | How long a step's note lasts, as a share of the step. 100% ties it to the next step. |
 | **Swing** | How late every second step comes, as a share of a step. 33% is a triplet feel. |
 | **Transport** | The shared play/stop state. Loops, sequencers and the click follow it. |
-| **Loop** | Notes that a track recorded and repeats. `Looper` in the code. |
+| **Loop** | Notes that a track recorded and repeats, 1 to 64 bars. A track has eight, called A to H. One is chosen: the track's row shows it, and Rec fills it. `Looper` in the code. |
+| **Song** | A timeline that says which track plays which loop, and when. |
+| **Lane** | A track's line on the timeline. |
+| **Block** (on a lane) | A piece of the song: one loop, or the sequencer, for a number of bars. `SongBlock` in the code. |
 | **Click** | The metronome. |
 | **Recording** | A file with the sound of the full mix or of one track (WAV), or the notes of one track (MIDI). |
 | **Full mix** | Everything that leaves the final mixer: all tracks with their levels, and the limiter. |
@@ -39,13 +42,13 @@ The same words are used in this spec, the code and the panel.
 | **Mapping mode** | Clicks on the panel choose targets, and the next control that is used gets the target. |
 | **Trigger mode** | Retrigger restarts the envelope on every note. Legato slides between overlapping notes. |
 | **Tail** | What an echo or reverb still plays after its input went quiet. |
-| **Block** | The stretch of audio rendered in one go, 64 to 1024 samples. |
+| **Block** (of audio) | The stretch of audio rendered in one go, 64 to 1024 samples. |
 | **Panel** | The program's window. |
 | **Help mode** | Clicks on the panel explain things instead of using them. |
 | **Topic** | What the help says about one thing, with an id like a target's. |
 | **em** | The height of the panel's text. All sizes in the panel are multiples of it. |
 | **Preset** | The sound of one track: its modules, effects, arpeggiator and sequencer pattern. |
-| **Setup** | All eight tracks together with their loops, the track count, routing, tempo and final mixer. |
+| **Setup** | All eight tracks together with their loops, the song, the track count, routing, tempo and final mixer. |
 | **Category** | The kind of sound a preset is: Bass, Leads, Keys, Plucks, Pads, Sequences, Drums, Effects or Other. |
 | **Factory preset** | A read-only preset or setup that comes with the program. The user's own are **user presets**. |
 
@@ -152,7 +155,8 @@ Ranges and defaults are decisions for v1; change them here if they don't sound r
 | Notes (per track) | 1–8, default 1. **At 1,** the last key wins (see mono note logic below). **From 2,** every note gets a copy. A note that is played again takes the copy it has. Otherwise a silent copy is taken, then the quietest that fades out, then the one with the oldest note; the new note takes over at the level of the old one, so nothing clicks. Letting go of a key ends only its note. With fewer notes, the copies that are too many fade out. Loading a preset leaves Notes alone; setups store it, and files without it mean 1. |
 | Sequencer (per track) | On/off; 32 steps with 8 rows; per row of a step: on, note (0–127), velocity (1–127), gate (10–100% of a step); length 1–32 steps; rate 1/4, 1/8, 1/16, 1/32 (+ triplets); direction: forward, reverse, ping-pong, random; swing 0–75%; patterns saved per track, and can be copied between tracks. Each note of the track plays one row. Rows beyond that keep their notes, are silent, and play again when Notes is raised. |
 | Recording steps (per track) | While the sequencer runs, a key fills the nearest step with its note and velocity, and how long it was held becomes the gate, one step at most. A key that comes a little early isn't heard a second time when its step arrives. In random order, the step that plays now is filled. While the sequencer stands still, each key fills the step at the cursor, keeps its gate, and moves the cursor on; after the last step comes the first. A rest makes the step silent and moves on. When the track plays several notes, keys that are down together make a chord: the first one replaces what was on the step, the others fill the next rows, and the cursor moves on when all are up. All keys go to the track that records, whatever the routing. Selecting another track ends the recording. |
-| Loop (per track) | On/off, record; length 1, 2, 4 or 8 bars; notes move to the nearest 1/8, 1/16 (default) or 1/32, or stay as played. Holds 256 notes. Recording adds to what is there, round after round. A note joins the loop when its key goes up, and is first repeated on the next round. Recording takes the notes of keys, not those of the sequencer or the loop itself. It selects the track, switches its loop on and starts the transport. Stopping the transport stops recording. The loop plays through the arpeggiator, like keys do. |
+| Loop (per track) | On/off, record; eight loops, A to H, each with its own length and snapping; length 1, 2, 4, 8, 16, 32 or 64 bars; notes move to the nearest 1/8, 1/16 (default) or 1/32, or stay as played. Holds 2048 notes. Recording adds to what is there, round after round. A note joins the loop when its key goes up, and is first repeated on the next round. Recording takes the notes of keys, not those of the sequencer or the loop itself. It selects the track, switches its loop on and starts the transport. Stopping the transport stops recording. The loop plays through the arpeggiator, like keys do. |
+| Song (shared) | On/off; repeat; a lane per track with up to 128 blocks, up to 999 bars. A block starts on a bar and plays its loop, or the track's sequencer, from the beginning, and repeats it until the block ends. Notes that are longer are cut there. **While the song is on,** a track plays only its lane: the switches of loops and sequencers don't matter. Keys, and the arpeggiator with them, always play. At the end of the last block the transport stops, or starts over with Repeat. Play begins at the mark on the ruler, or at bar 1 if the mark is behind the end. Playing a loop or a sequencer by its own button switches the song off. Recording a loop while the song plays lines up with the block that plays it; if the lane is free there, a block appears. In a plugin the song follows the host's place and never stops the host. |
 | Click (shared) | On/off; a click on every beat while the transport runs, higher on the first of a bar. It isn't part of a setup. |
 | Arpeggiator (per track) | On/off; pattern: up, down, up-down, random, as played; rate 1/4–1/32 (+ triplets); octaves 1–4; gate 10–100%; swing 0–75%; hold (latch); chord: none, fifth, major, minor, 7th, minor 7th, sus 4, built on every note it gets. It plays what the keys, the loop and the sequencer hold. A sequencer step then lasts until the next one, whatever its gate, and starts the arpeggio anew if there is room for more than one of its notes |
 | Clock (shared) | Tempo 40–240 BPM (standalone: internal, with play/stop; plugin: follows the host's tempo and transport). Sequencers and arps of all tracks use it. Starting the transport goes back to step 1. The step a sequencer plays depends only on the place in the song, so sequencers that start at different times agree, and a plugin plays the right step wherever the host starts. Arpeggiators keep running on the beat while the transport is stopped, and a new chord starts from its first note. |
@@ -222,7 +226,8 @@ Bypassed effects cost no CPU. Delay and reverb tails keep ringing after the note
 | Track output (display only) | Scope, spectrum and level meter of the selected track, before the final mixer; no controls |
 | Final mixer | For each active track: level −inf to +6 dB (default 0; −60 dB and below is silence) and pan L–R (equal power, −3 dB in the middle); mute and solo (while any track in use is soloed, only soloed tracks are heard; mute wins over solo); master level −inf to +6 dB; a limiter on the master output that never lets the peak past 0.98 and leaves everything below it untouched (with a "limiting" light) |
 | Recorder: full mix | Record and play back. Always a WAV file: everything is baked in, the click is left out. Play, stop, back to the start, and a click on the picture to go somewhere. Playing a recording stops the transport, and starting to record stops playback. A recording made at another sample rate is converted. |
-| Recorder: each track | A track's Rec records into any of: its loop (default), a MIDI file, a WAV file. The WAV is the track's finished sound before the mixer, so level, pan, mute and solo don't matter. The MIDI file holds the notes that were heard, including those of the sequencer, the loop and the arpeggiator, with pitch bend, mod wheel and tempo. Without the loop, Rec leaves the transport alone. A MIDI file can be loaded into any track's loop (up to 8 bars and 256 notes), which plays it with that track's sound. |
+| Recorder: each track | A track's Rec records into any of: its loop (default), a MIDI file, a WAV file. The WAV is the track's finished sound before the mixer, so level, pan, mute and solo don't matter. The MIDI file holds the notes that were heard, including those of the sequencer, the loop and the arpeggiator, with pitch bend, mod wheel and tempo. Without the loop, Rec leaves the transport alone. A MIDI file can be loaded into any track's loop (up to 64 bars and 2048 notes), which plays it with that track's sound. |
+| Recorder: the song | Plays the song from bar 1, once, and records the full mix. It ends by itself when the output has been silent for 0.3 s after the last bar, or after 20 s. |
 | Recording format | For the mix and for each track on its own: 16-bit, 24-bit (default) or 32-bit float, and a folder (default `$XDG_MUSIC_DIR/Synthia` or `~/Music/Synthia`). The sample rate is the engine's. Names start with the time, such as `2026-12-24T081500-track-2-Pluck.wav`; no file is ever written over. |
 | Audio engine | Sample rate 44.1 or 48 kHz; buffer 64–1024 samples; shows latency (buffer ÷ rate); parallel rendering on or off; shows the share of the available time that rendering takes |
 | Presets | Each track has its own preset, shown on its track. Loading one changes only the selected track: never another track, the track count, the mixer or the tempo. Any track can be removed, and the ones after it move up. That changes no sound, and the track comes back as it was when a track is added again. Loops, Notes, mute and solo belong to the track and are saved in setups, not in presets. The preset list shows categories on the left and their presets on the right, stays open while sounds are tried, and has a "Your own" group. Also previous/next, Save, Save as (with a name and a category), Rename, change of category, Delete, and Init. Anything a file leaves out gets its default, so no preset depends on the one before. Factory presets are read-only; saving under the same name makes a user preset that takes its place until it is deleted. Save lights up while the track has unsaved changes. Loading another preset keeps them, and More… brings them back. **A preset changes the sound, not what the track plays:** a pattern or arpeggio that the user made stays, and so does any pattern when the new preset has none. Only otherwise does the preset bring its own; More… can load it at any time. "Start from scratch" and setups replace both. |
@@ -244,6 +249,7 @@ Bypassed effects cost no CPU. Delay and reverb tails keep ringing after the note
 - **The mixer stays at the bottom:** an upright fader with a meter, pan, mute and solo per track. In a low or narrow window, or when *Tall mixer* is off, it is a row of sliders. The recorder for the full mix is beside the faders, or below them when there is no room.
 - **Nothing sounds at the start.** The transport stands still until Play, unless a preset was named on the command line.
 - **Play in the top bar drives everything:** all loops, all sequencers that are on, and the click. **Play on the sequencer card** is for that sequencer: it switches it on and starts it at step 1, or joins what is playing already. Its Stop leaves other loops and sequencers playing.
+- **Song section:** between the tracks and the arpeggiator. A click on a free place puts the track's chosen loop there, or its sequencer if the loop is empty and there is a pattern. Drag a block to move it, with Ctrl to copy it, and its right edge to stretch it. Right-click for another loop, repeat, stretch to the next block, and delete. A block that doesn't fit goes back. A click on a block also shows its loop on the track. A click on the ruler plays from there. Blocks show their notes and have a color for each loop. The timeline fits the whole song unless it is zoomed.
 - **Mapping mode** outlines everything that can be assigned and marks what is. Nothing on the panel can be changed by accident meanwhile. A track's sound controls are assigned for the selected track unless *Track N only* is chosen; those on tracks and in the mixer are for their own track.
 - **Help mode** (Help, or F1) keeps the panel in view and opens a side panel. A click on anything explains it and changes nothing. The side panel shows the text, the range and default of a setting, the part it belongs to, and a diagram of a track and all that is around it. The part that is explained is lit in the diagram. A click on the diagram explains that part and scrolls the panel to it. Every target has a topic (tested). Sound goes on, and keys still play.
 - **Problems are shown in the top bar** in plain words: no sound card, a preset that can't be saved, and so on.
@@ -282,7 +288,8 @@ A map says what a controller has and what each control does. It is a JSON file, 
 | Id | What |
 |---|---|
 | `voice1.mixer.level`, `.pan`, `.mute`, `.solo` | The mixer |
-| `voice1.loop.record`, `.on`, `.clear`, `.bars`, `.quantize` | The loop |
+| `voice1.loop.record`, `.on`, `.clear`, `.bars`, `.quantize`, `.next` | The loop, and the next one of the eight |
+| `song.on`, `song.repeat`, `song.record` | The song |
 | `voice1.preset.next`, `.previous` | Presets |
 | `voice1.steps.1` to `.32` | Sequencer steps, first row |
 | `voice1.steps.record`, `.rest` | Record keys into the steps, and leave a step silent |
@@ -312,13 +319,13 @@ synthia/
     modules/    oscillator, noise, mixer, filters, amp, envelope, LFO
     fx/         effect base, delay line, distortion + bitcrusher, compressor + EQ,
                 chorus + flanger + phaser + tremolo, delay + reverb
-    notes/      held notes, arpeggiator, sequencer, loop, clock, step rates
+    notes/      held notes, arpeggiator, sequencer, loop, song, clock, step rates
     tape/       recorder, WAV and MIDI files
     control/    controller maps, targets, and the mapper between them
     midi/       ALSA input, and output for lights
     presets/    preset files and the preset store
     gui/        layout, theme, analysis and prefs (no window needed, so they are tested);
-                widgets, cards, tracks, tape panel, mapping bar, help and app (drawing)
+                widgets, cards, tracks, tape panel, song panel, mapping bar, help and app (drawing)
     standalone/ main, audio output, display scale, synth-render
     plugin/     DPF front end, host parameters
   third_party/  doctest, imgui, inter (license), nlohmann

@@ -3,6 +3,7 @@
 
 #include "core/param_text.h"
 #include "gui/preset_menus.h"
+#include "gui/song_panel.h"
 #include "gui/tape_panel.h"
 
 #include <algorithm>
@@ -135,11 +136,11 @@ void drawTrack(const Style& s, PanelState& state, AudioEngine& engine, PresetSto
     Looper& loop = tracks.track(track).looper();
     const float row = em::kRow * s.px, gap = 0.2f * s.px, space = ImGui::GetStyle().ItemSpacing.x;
     const ImVec2 square(row, row);
-    const float menuW = 11.f * s.px, lengthW = 5.4f * s.px;
+    const float menuW = 11.f * s.px, lengthW = 5.6f * s.px, slotW = 3.1f * s.px;
     const float presetW = 2 * row + menuW + buttonWidth("Save") + buttonWidth("More…") + 4 * gap;
     const float intoW = 8.6f * s.px, notesW = 5.6f * s.px;
     const float recordW = buttonWidth("● Rec") + intoW + gap, loopW = buttonWidth("Loop"), clearW = buttonWidth("Clear");
-    const float loopRow = recordW + loopW + lengthW + clearW + row + 5 * gap, muteW = 2 * row + gap;
+    const float loopRow = recordW + loopW + slotW + lengthW + clearW + row + 6 * gap, muteW = 2 * row + gap;
     // The picture takes what is left of the line. In a narrow window everything about the loop gets its own line.
     const float line = ImGui::GetContentRegionAvail().x, least = 7.f * s.px;
     const float spare = line - row - presetW - notesW - muteW - loopRow - 4 * space;
@@ -172,9 +173,11 @@ void drawTrack(const Style& s, PanelState& state, AudioEngine& engine, PresetSto
     drawRecordInto(s, state, engine, track, intoW);
     explain(s, "record.into");
     ImGui::SameLine(0, gap);
-    if (button(s, "Loop", loop.on())) engine.loop(track, !loop.on());
-    hint(loop.on() ? "The loop plays along with the transport. Click to stop it." : "Play this track's loop.");
+    if (button(s, "Loop", loop.on() && !engine.song().on())) engine.loop(track, !loop.on() || engine.song().on());
+    hint(loop.on() && !engine.song().on() ? "The loop plays along with the transport. Click to stop it." : engine.song().on() ? "Play this track's loop. That switches the song off." : "Play this track's loop.");
     mappable(s, idOf(track, "loop.on"));
+    ImGui::SameLine(0, gap);
+    loopMenu(s, loop, slotW);
     ImGui::SameLine(0, gap);
     loopLength(s, loop, lengthW);
     const auto picture = [&] {

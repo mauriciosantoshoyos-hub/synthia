@@ -23,6 +23,7 @@ struct UiPrefs {
     bool showKeyboard = true;
     bool tallMixer = true;    // upright faders, if the window has room for them
     bool showTracks = true;   // the tracks
+    bool showSong = true;
     bool showNotes = true;    // arpeggiator and sequencer section
     bool showSound = true;    // signal flow section
     bool showEffects = true;  // effect controls section

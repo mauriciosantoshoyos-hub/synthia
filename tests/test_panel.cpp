@@ -153,6 +153,7 @@ TEST_CASE("Escape closes a menu first, and only then stops everything") {
 
 TEST_CASE("the sequencer's Play button switches it on and starts at step 1, and Stop stops it") {
     Panel p(1300, 900);
+    p.state.prefs.showSong = false;
     p.frame();
     Sequencer& seq = p.engine->tracks().track(0).seq();
     render(*p.engine, 40000);  // the transport runs from the start, so it is somewhere in the middle by now
@@ -185,6 +186,7 @@ TEST_CASE("the sequencer's Play button switches it on and starts at step 1, and 
 
 TEST_CASE("rows of notes: a click fills them, and rows that the track can't play don't react") {
     Panel p(1300, 1200);
+    p.state.prefs.showSong = false;
     Track& v = p.engine->tracks().track(0);
     v.notes().setParam(NoteSettings::PNotes, 2.f);
     for (int row = 0; row < 4; ++row) v.seq().setStep(0, {true, static_cast<uint8_t>(60 + row), 100, 0.5f}, row);
@@ -206,6 +208,92 @@ TEST_CASE("rows of notes: a click fills them, and rows that the track can't play
         CHECK(v.seq().step(0, 3) == SeqStep{true, 63, 100, 0.5f});
     }
     CHECK(changed == 1);
+}
+
+TEST_CASE("the song is made with the mouse: place, move, stretch, copy and delete") {
+    Panel p(1300, 1000);
+    p.engine->tracks().setTrackCount(2);
+    p.engine->tracks().track(0).looper().setNotes({{0, 100, 60, 100}});
+    p.frame();
+    Song& song = p.engine->song();
+    // Find where bar 1 of the first lane is.
+    const auto lanesAt = [&]() -> ImVec2 {
+        for (ImGuiWindow* w : GImGui->Windows)
+            if (w->WasActive && std::string(w->Name).find("timeline") != std::string::npos) return w->Pos;
+        return ImVec2(-1, -1);
+    };
+    p.frame();
+    const ImVec2 o = lanesAt();
+    REQUIRE(o.x > 0);
+    const auto place = [&](float bar, int lane) { return ImVec2(o.x + bar * p.state.songBarW * 13.f, o.y + (1.5f + 2.3f * static_cast<float>(lane) + 1.f) * 13.f); };
+    const auto drag = [&](ImVec2 from, ImVec2 to) {
+        p.point(from.x, from.y);
+        ImGui::GetIO().AddMouseButtonEvent(0, true);
+        p.frame();
+        for (int i = 1; i <= 4; ++i) p.point(from.x + (to.x - from.x) * static_cast<float>(i) / 4.f, to.y);
+        ImGui::GetIO().AddMouseButtonEvent(0, false);
+        p.frame();
+        p.frame();
+    };
+    const auto click = [&](ImVec2 at) {
+        p.point(at.x, at.y);
+        p.click();
+    };
+    click(place(2.5f, 0));
+    CHECK(song.on());
+    CHECK(song.lane(0).blocks() == SongBlocks{{2, 2, 0}});  // two bars long, like the loop
+    click(place(5.5f, 1));
+    CHECK(song.lane(1).blocks() == SongBlocks{{5, 2, 0}});
+    CHECK(p.engine->tracks().selectedIndex() == 1);
+    drag(place(2.3f, 0), place(6.3f, 0));
+    CHECK(song.lane(0).blocks() == SongBlocks{{6, 2, 0}});
+    drag(place(7.95f, 0), place(11.f, 0));
+    CHECK(song.lane(0).blocks() == SongBlocks{{6, 5, 0}});
+    ImGui::GetIO().AddKeyEvent(ImGuiMod_Ctrl, true);
+    p.frame();
+    drag(place(6.5f, 0), place(0.5f, 0));
+    ImGui::GetIO().AddKeyEvent(ImGuiMod_Ctrl, false);
+    p.frame();
+    CHECK(song.lane(0).blocks() == SongBlocks{{0, 5, 0}, {6, 5, 0}});
+    drag(place(0.5f, 0), place(3.5f, 0));  // on top of the other one: it goes back
+    CHECK(song.lane(0).blocks() == SongBlocks{{0, 5, 0}, {6, 5, 0}});
+    click(place(1.5f, 0));
+    CHECK(song.lane(0).blocks().size() == 2);  // a click only selects
+    p.point(place(1.5f, 0).x, place(1.5f, 0).y);
+    for (const bool down : {true, false}) {
+        ImGui::GetIO().AddKeyEvent(ImGuiKey_Delete, down);
+        p.frame();
+    }
+    CHECK(song.lane(0).blocks() == SongBlocks{{6, 5, 0}});
+    // The ruler moves the start.
+    click(ImVec2(place(6.5f, 0).x, o.y + 8.f));
+    CHECK(song.startBar() == 6);
+    // A track without a loop but with a pattern puts its sequencer there.
+    p.engine->tracks().track(1).seq().setStep(0, {true, 60, 100, 0.5f});
+    click(place(10.5f, 1));
+    CHECK(blockAt(song.lane(1).blocks(), 10) == SongBlock{10, 1, kSongSequencer});
+}
+
+TEST_CASE("a loop recorded in the song appears on its lane") {
+    Panel p(1300, 1000);
+    p.engine->clock().setPlaying(false);
+    p.engine->clock().setBpm(240.f);
+    Looper& loop = p.engine->tracks().track(0).looper();
+    p.engine->tracks().track(1).looper().setNotes({{0, 100, 60, 100}});
+    p.engine->tracks().setTrackCount(2);
+    p.engine->song().lane(1).set({{0, 20, 0}});
+    p.engine->song().setOn(true);
+    p.engine->record(0, true);
+    p.frame();
+    render(*p.engine, 256);
+    render(*p.engine, 5 * 48000);
+    p.frame();
+    CHECK(p.engine->song().lane(0).blocks().empty());
+    render(*p.engine, 4800, {noteOnEvent(0, 60, 100)});
+    render(*p.engine, 4800, {noteOffEvent(0, 60)});
+    REQUIRE(loop.size() == 1);
+    p.frame();
+    CHECK(p.engine->song().lane(0).blocks() == SongBlocks{{4, 2, 0}});
 }
 
 TEST_CASE("the help knows everything that is on the panel") {
@@ -252,6 +340,7 @@ TEST_CASE("in help mode, a click explains and changes nothing") {
     const float coarse = kSlowBuild ? 60.f : 24.f;
     for (float y = 5; y < 2000; y += coarse)
         for (float x = 5; x < 1000; x += coarse) {
+            p.state.prefs.showTracks = p.state.prefs.showSong = p.state.prefs.showNotes = p.state.prefs.showSound = true;
             p.point(x, y);
             p.click();
             if (!p.state.help) p.state.help = true;  // that was the Help button

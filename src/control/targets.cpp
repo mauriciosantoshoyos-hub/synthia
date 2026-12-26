@@ -95,6 +95,14 @@ ControlTargets::ControlTargets(AudioEngine& engine) : engine_(engine) {
                             [playMix](float x) { playMix(x >= 0.5f); }, [=] { playMix(!playing()); }, tape(&Recorder::playing)};
     targets_["transport.panic"] = {Target::Kind::Action, "Panic", "red", false, {}, {}, [e] { e->panic(); },
                                    [] { return Light::Off; }};
+    Song* const song = &e->song();
+    targets_["song.on"] = {Target::Kind::Switch, "Play the song", "green", false, [song] { return song->on() ? 1.f : 0.f; },
+                           [song](float x) { song->setOn(x >= 0.5f); }, [song] { song->setOn(!song->on()); }, [song] { return song->on() ? Light::On : Light::Off; }};
+    targets_["song.repeat"] = {Target::Kind::Switch, "Repeat the song", "green", false, [song] { return song->repeats() ? 1.f : 0.f; },
+                               [song](float x) { song->setRepeats(x >= 0.5f); }, [song] { song->setRepeats(!song->repeats()); }, [song] { return song->repeats() ? Light::On : Light::Off; }};
+    targets_["song.record"] = {Target::Kind::Switch, "Record the song", "red", false, [e] { return e->recordingSong() ? 1.f : 0.f; },
+                               [e](float x) { if ((x >= 0.5f) != e->recordingSong()) e->recordSong(x >= 0.5f); },
+                               [e] { e->recordSong(!e->recordingSong()); }, [e] { return e->recordingSong() ? Light::On : Light::Off; }};
     targets_["voices.add"] = {Target::Kind::Action, "Add a track", "white", true, {}, {}, {},
                               [e] { return e->tracks().trackCount() < kMaxTracks ? Light::Off : Light::Dark; }};
     targets_["voices.remove"] = {Target::Kind::Action, "Remove the selected track", "white", true, {}, {}, {},
@@ -142,6 +150,10 @@ void ControlTargets::addTrack(const std::string& prefix, const std::string& labe
               [e](int v, bool on) { e->loop(v, on); });
     addAction(".loop.clear", "Clear the loop", "red", [e, track] { e->tracks().track(track()).looper().clear(); },
               [e](int v) { return e->tracks().track(v).looper().size() > 0; });
+    addAction(".loop.next", "Next loop", "white", [e, track] {
+        Looper& loop = e->tracks().track(track()).looper();
+        loop.select((loop.slot() + 1) % kLoopSlots);
+    }, [e](int v) { return e->tracks().track(v).looper().slot() > 0; });
     addSwitch(".steps.record", "Record steps", "red", [e](int v) { return e->tracks().track(v).seq().recording(); },
               [e](int v, bool on) { e->recordSteps(v, on); });
     addAction(".steps.rest", "Enter a rest", "white", [e, track] {

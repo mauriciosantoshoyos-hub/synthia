@@ -88,27 +88,80 @@ void loadSteps(Sequencer& seq, const json& steps) {
     }
 }
 
-json dumpLoop(const Looper& loop) {
+json dumpLoopNotes(const Looper& loop, int slot) {
     json notes = json::array();
-    for (const LoopNote& n : loop.notes()) notes.push_back({n.start, n.length, n.note, n.velocity});
+    for (const LoopNote& n : loop.notes(slot)) notes.push_back({n.start, n.length, n.note, n.velocity});
+    return notes;
+}
+
+/// The chosen loop comes first, as when there was only one. "others" has the rest, by their letters.
+json dumpLoop(const Looper& loop) {
     json j = dumpGroup(loop);
     j.erase("record");  // a setup never starts recording by itself
-    j["notes"] = notes;
+    j["notes"] = dumpLoopNotes(loop, loop.slot());
+    if (loop.slot() > 0) j["slot"] = loopName(loop.slot());
+    for (int k = 0; k < kLoopSlots; ++k) {
+        const bool used = loop.size(k) > 0 || loop.barsChoice(k) != 1 || loop.quantizeChoice(k) != 2;
+        if (k == loop.slot() || !used) continue;
+        j["others"][loopName(k)] = {{"bars", loop.barsChoice(k)}, {"quantize", loop.quantizeChoice(k)}, {"notes", dumpLoopNotes(loop, k)}};
+    }
     return j;
 }
 
-void loadLoop(Looper& loop, const json& j) {
-    loadGroup(loop, j);
-    loop.setParam(Looper::PRecord, 0.f);
+void loadLoopNotes(Looper& loop, int slot, const json& list) {
     std::vector<LoopNote> notes;
-    const json& list = member(j, "notes");
     for (const json& n : list.is_array() ? list : json::array()) {
         if (!n.is_array() || n.size() != 4) continue;
-        constexpr int kLongest = 8 * 4 * kLoopTicks;
+        constexpr int kLongest = kLoopBars[kLoopBarCount - 1] * 4 * kLoopTicks;
         notes.push_back({integer(n[0], 0, 0, kLongest - 1), integer(n[1], kLoopTicks / 4, 1, kLongest),
                          static_cast<uint8_t>(integer(n[2], 60, 0, 127)), static_cast<uint8_t>(integer(n[3], 100, 1, 127))});
     }
-    loop.setNotes(notes);
+    loop.setNotes(slot, notes);
+}
+
+void loadLoop(Looper& loop, const json& j) {
+    loop.setParam(Looper::PRecord, 0.f);
+    const json& chosen = member(j, "slot");
+    const std::string letter = chosen.is_string() ? chosen.get<std::string>() : "A";
+    int slot = 0;
+    for (int k = 0; k < kLoopSlots; ++k)
+        if (letter == loopName(k)) slot = k;
+    loop.select(slot);
+    loadGroup(loop, j);
+    loop.setParam(Looper::PRecord, 0.f);
+    loadLoopNotes(loop, slot, member(j, "notes"));
+    for (int k = 0; k < kLoopSlots; ++k) {
+        if (k == slot) continue;
+        const json& other = member(member(j, "others"), loopName(k));
+        loop.setLength(k, integer(member(other, "bars"), 1, 0, kLoopBarCount - 1), integer(member(other, "quantize"), 2, 0, 3));
+        loadLoopNotes(loop, k, member(other, "notes"));
+    }
+}
+
+/// Blocks are [first bar, bars, loop], with bars counted from 0, and 8 for the sequencer.
+json dumpSong(const Song& song) {
+    json lanes = json::array();
+    for (int t = 0; t < Song::kLanes; ++t) {
+        json lane = json::array();
+        for (const SongBlock& b : song.lane(t).blocks()) lane.push_back({b.start, b.length, b.source});
+        lanes.push_back(lane);
+    }
+    return {{"on", song.on()}, {"repeat", song.repeats()}, {"tracks", lanes}};
+}
+
+void loadSong(Song& song, const json& j) {
+    song.setOn(number(member(j, "on"), 0.f) >= 0.5f);
+    song.setRepeats(number(member(j, "repeat"), 0.f) >= 0.5f);
+    song.setStartBar(0);
+    const json& lanes = member(j, "tracks");
+    for (int t = 0; t < Song::kLanes; ++t) {
+        SongBlocks blocks;
+        const bool given = lanes.is_array() && static_cast<std::size_t>(t) < lanes.size() && lanes[static_cast<std::size_t>(t)].is_array();
+        for (const json& b : given ? lanes[static_cast<std::size_t>(t)] : json::array())
+            if (b.is_array() && b.size() == 3)
+                blocks.push_back({integer(b[0], 0, 0, kSongBars - 1), integer(b[1], 1, 1, kSongBars), integer(b[2], 0, 0, kSongSequencer)});
+        song.lane(t).set(blocks);
+    }
 }
 
 json dumpTrack(Track& v) {
@@ -162,6 +215,7 @@ void applyJson(AudioEngine& eng, const json& j) {
     tracks.setTrackCount(integer(member(j, "voices"), 2, 1, kMaxTracks));
     tracks.setRouting(static_cast<Routing>(integer(member(j, "routing"), 0, 0, kRoutingCount - 1)));
     eng.clock().setBpm(number(member(j, "bpm"), 120.f));
+    loadSong(eng.song(), member(j, "song"));
 
     const json& mixer = member(j, "mixer");
     const auto item = [](const json& list, int i) -> const json& {
@@ -275,6 +329,7 @@ std::string dumpSetup(AudioEngine& eng, const std::string& name, const TrackName
         {"voices", vm.trackCount()},
         {"routing", static_cast<int>(vm.routing())},
         {"bpm", eng.clock().bpm()},
+        {"song", dumpSong(eng.song())},
         {"mixer", {{"master", vm.mixer().masterDb()}, {"levels", levels}, {"pans", pans}, {"mutes", mutes}, {"solos", solos}}},
         {"voice", tracks},
     });
@@ -513,11 +568,12 @@ void PresetStore::removeTrack(AudioEngine& eng, int track) {
         json track, loop;
         float level, pan;
         bool muted, soloed;
+        SongBlocks lane;
         Slot slot;
     };
     const auto take = [&](int i) {
         return Parts{dumpTrack(vm.track(i)), dumpLoop(vm.track(i).looper()), mix.trackLevelDb(i), mix.trackPan(i),
-                     mix.muted(i), mix.soloed(i), slot(i)};
+                     mix.muted(i), mix.soloed(i), eng.song().lane(i).blocks(), slot(i)};
     };
     const auto put = [&](int i, const Parts& t) {
         loadTrack(vm.track(i), t.track);
@@ -526,6 +582,7 @@ void PresetStore::removeTrack(AudioEngine& eng, int track) {
         mix.setTrackPan(i, t.pan);
         mix.setMuted(i, t.muted);
         mix.setSoloed(i, t.soloed);
+        eng.song().lane(i).set(t.lane);
         slot(i) = t.slot;
     };
     // The tracks behind it move up. The removed one goes last, so adding a track brings it back.

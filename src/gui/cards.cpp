@@ -214,16 +214,18 @@ bool othersRun(AudioEngine& engine, int track) {
 void playButton(const Style& s, AudioEngine& engine, Sequencer& seq, int track) {
     Clock& clock = engine.clock();
     // The transport may run while this sequencer is off. Then nothing plays here, so the button says Play.
-    const bool playing = clock.playing() && seq.on();
+    // With the song on it plays only where the song says so. Play means: this one, now.
+    const bool song = engine.song().on(), playing = clock.playing() && seq.on() && !song;
     if (button(s, playing ? "■ Stop##play" : "▶ Play##play", playing, s.size(5.2f, em::kRow))) {
-        const bool others = othersRun(engine, track);
+        const bool others = !song && othersRun(engine, track);
+        engine.song().setOn(false);
         seq.setParam(Sequencer::POn, playing && others ? 0.f : 1.f);
         if (playing && !others) clock.setPlaying(false);
         if (!playing && others) clock.setPlaying(true);  // join the others where they are
         if (!playing && !others) clock.restart();        // or begin at step 1
     }
     explain(s, "seq.play");
-    hint(playing ? "Stop this sequencer. Other tracks play on." : "Play this sequencer.");
+    hint(playing ? "Stop this sequencer. Other tracks play on." : song ? "Play this sequencer. That switches the song off." : "Play this sequencer.");
 }
 
 /// Record keys into the steps: in rhythm while the sequencer plays, and else one step after the other.

@@ -12,6 +12,8 @@ struct Context {
     bool playing = true;
     /// True on the first block after the transport starts, so sequencers begin at step 1.
     bool restarted = false;
+    /// True while the song decides what each track plays.
+    bool song = false;
     /// Position of the block's first sample in quarter notes, and how far each sample moves it.
     double beatStart = 0.0;
     double beatsPerSample = 0.0;

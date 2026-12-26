@@ -5,6 +5,7 @@
 #include "engine/midi_event.h"
 #include "engine/ring_buffer.h"
 #include "notes/clock.h"
+#include "notes/song.h"
 #include "tape/recorder.h"
 #include "track/track_manager.h"
 
@@ -21,6 +22,7 @@ class AudioEngine {
 public:
     static constexpr int kScopeCap = 8192;
 
+    AudioEngine();
     void prepare(float sampleRate, int blockSize);
     void reset();
 
@@ -58,8 +60,10 @@ public:
         if (on && clock_.playing()) seq.setParam(Sequencer::POn, 1.f);
         seq.setRecording(on);
     }
-    /// @brief Start or stop a track's loop. Starting also starts the transport.
+    /// @brief Start or stop a track's loop. Starting also starts the transport, and ends the song, which would
+    /// decide what is heard.
     void loop(int track, bool on) {
+        if (on) song_.setOn(false);
         tracks_.setLooping(track, on);
         if (on) clock_.setPlaying(true);
     }
@@ -79,7 +83,13 @@ public:
         r->play();
     }
 
+    /// @brief Record the song into a file from its first bar to its end, and until its echoes have faded.
+    /// @param on False stops both at once.
+    void recordSong(bool on);
+    bool recordingSong() const { return recordingSong_; }
+
     TrackManager& tracks() { return tracks_; }
+    Song& song() { return song_; }
     Clock& clock() { return clock_; }
     Metronome& metronome() { return metronome_; }
 
@@ -97,6 +107,8 @@ public:
     int lastNote() const { return lastNote_; }
 
 private:
+    int untilSongEnds(int frames);
+    void followSongRecording(const float* out, int frames);
     void processChunk(float* out, int frames, const MidiEvent* events, int eventCount);
 
     int collect(const MidiEvent* events, int eventCount, int frames, double blockTime);
@@ -104,7 +116,10 @@ private:
     Context ctx_{};
     Clock clock_{};
     Metronome metronome_{};
+    Song song_{};
     TrackManager tracks_{};
+    Shared<bool> recordingSong_{false};
+    int quietFor_ = 0, tailFor_ = 0;  // samples since the recorded song ended
     RingBuffer<MidiEvent, 256> panelMidi_{};
     RingBuffer<MidiEvent, 1024> deviceMidi_{};
     RingBuffer<float, kScopeCap> scope_{};

@@ -13,7 +13,7 @@ constexpr auto kTopics = std::to_array<HelpTopic>({
      "The picture shows one track from top to bottom. Keys, the sequencer or a loop say which notes to play. Each note is made by "
      "an oscillator, shaped by filters and an envelope, and then all notes go through the effects together. Parts marked with a number such as ×3 are there once for each note. The mixer puts the "
      "tracks together, and what comes out can be recorded.\n\n"
-     "You can have up to eight tracks, each with its own sound."},
+     "You can have up to eight tracks, each with its own sound and eight loops. The Song timeline says which track plays which loop, and when."},
 
     // --- Tracks ---
     {"track", "Track",
@@ -37,9 +37,30 @@ constexpr auto kTopics = std::to_array<HelpTopic>({
      "Notes you played, repeated round after round. Press Rec and play; from the next round on you hear it, and every further round adds to it. "
      "Since it keeps notes and not sound, you can change the preset afterwards."},
     {"loop.on", "Loop on or off", "Plays this track's loop along with everything else, or stops it. The notes stay."},
-    {"loop.bars", "Loop length", "One, two, four or eight bars. Here you also choose whether recorded notes are moved to the nearest beat, or keep your timing."},
+    {"loop.bars", "Loop length", "From one bar to 64. Here you also choose whether recorded notes are moved to the nearest beat, or keep your timing."},
     {"loop.picture", "Picture of the loop", "Each bar is a note: higher is a higher note, longer is a longer one. The line shows where the loop is now."},
+    {"loop.slot", "Which loop (A to H)",
+     "Each track keeps eight loops side by side, for example A for the verse and B for the chorus. Everything about the loop, from Rec to Clear, is about the one that is chosen here. "
+     "A copy makes a good start for a variation.\n\nThe Song timeline puts them in order."},
+    {"loop.next", "Next loop", "Goes on to the track's next loop, A to H."},
     {"loop.clear", "Clear", "Erases the notes in this loop."},
+
+    // --- Song ---
+    {"song", "Song",
+     "A timeline from left to right, with a lane for each track. A block says which loop the track plays there, and for how long. Use the same loop in many places: when you change it, it changes everywhere."
+     "\n\nWhile the song is on, a track plays only what lies on its lane. Your keys always play."},
+    {"song.on", "Play the song", "On: tracks follow the timeline, and everything stops at the end. Off: loops and sequencers play by their own switches. Playing a single loop or sequencer switches it off."},
+    {"song.lane", "Lane",
+     "What one track plays over the song. Click on a free place to put the track's loop there. If the loop is empty and the sequencer has a pattern, the sequencer is put there instead.\n\n"
+     "If you record a loop while the song plays, a block with it appears where you played."},
+    {"song.block", "Block",
+     "The letter says which loop it plays; Seq is the sequencer. It begins at the start of the loop and repeats it as often as it fits.\n\nDrag it to move it, with Ctrl to copy it. Drag its right edge to make it longer "
+     "or shorter. Right-click for another loop, to repeat it, or to delete it. A click also shows its loop on the track, so that you can change it."},
+    {"song.ruler", "Bar numbers", "Click to play from there. While everything stands still, the mark shows where Play will begin. « goes back to bar 1."},
+    {"song.repeat", "Repeat", "On: at its end, the song starts over. Off: it stops."},
+    {"song.record", "Record the song", "Plays the song from bar 1, records it into a WAV file, and stops by itself when the last echo is gone."},
+    {"song.zoom", "Zoom", "Shows more or fewer bars. Fit always shows the whole song."},
+    {"song.clear", "Clear the song", "Takes all blocks off the timeline. The loops stay."},
     {"voices.remove", "Remove the track (×)", "Takes this track away. The others stay as they are. “Add a track” brings it back with its sound."},
     {"voices.add", "Add a track", "Adds a track, up to eight. The others stay as they are."},
 

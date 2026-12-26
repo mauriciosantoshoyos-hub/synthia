@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <utility>
 
 namespace synth {
 
@@ -39,8 +40,30 @@ public:
         playing_ = true;
     }
 
+    /// @brief Choose where Play begins, in quarter notes. It goes there the next time.
+    void setStart(double beat) { start_ = beat; }
+    /// @brief Play from a place, once.
+    void playFrom(double beat) {
+        from_ = beat;
+        restart();
+    }
+    /// Where the transport is, or -1 while it stands still. For the panel.
+    double position() const { return shown_; }
+
+    /// Where the next block begins, unless the transport is about to start or a host decides. Audio thread only.
+    double beat() const { return beat_; }
+    /// Whether the next block simply goes on from the last one. Audio thread only.
+    bool goesOn() const { return playing_ && wasPlaying_ && !synced_ && !restart_; }
+    /// @brief Go somewhere else with the next block, for a song that starts over. Audio thread only.
+    void jumpTo(double beat) {
+        beat_ = beat;
+        jumped_ = true;
+    }
+
     void reset() {
         beat_ = 0.0;
+        shown_ = -1.0;
+        jumped_ = false;
         wasPlaying_ = false;
         synced_ = false;
     }
@@ -62,10 +85,15 @@ public:
         const bool now = playing_;
         const bool restarted = (restart_.exchange(false) || !wasPlaying_) && now;
         wasPlaying_ = now;
-        if (restarted && !synced_) beat_ = 0.0;
+        if (restarted) {
+            const double from = from_.exchange(-1.0);
+            if (!synced_) beat_ = from >= 0.0 ? from : start_.get();
+        }
+        const bool jumped = std::exchange(jumped_, false);
         synced_ = false;
         const double perSample = sampleRate > 0.f ? static_cast<double>(bpm_) / (60.0 * sampleRate) : 0.0;
-        const BeatSpan span{beat_, perSample, restarted};
+        const BeatSpan span{beat_, perSample, restarted || jumped};
+        shown_ = now ? beat_ : -1.0;
         beat_ += perSample * frames;
         return span;
     }
@@ -74,7 +102,11 @@ private:
     Shared<float> bpm_{120.f};
     Shared<bool> playing_{true};
     std::atomic<bool> restart_{false};
+    Shared<double> start_{0.0};
+    Shared<double> from_{-1.0};   // for playFrom(), else -1
+    Shared<double> shown_{-1.0};
     double beat_ = 0.0;
+    bool jumped_ = false;
     bool wasPlaying_ = false;
     bool synced_ = false;
 };

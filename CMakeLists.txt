@@ -76,6 +76,7 @@ add_library(synth_panel STATIC
   src/gui/mapping_bar.cpp
   src/gui/preset_menus.cpp
   src/gui/prefs.cpp
+  src/gui/song_panel.cpp
   src/gui/tape_panel.cpp
   src/gui/theme.cpp
   src/gui/tracks.cpp
@@ -108,6 +109,7 @@ add_executable(synth_tests
   tests/test_engine.cpp
   tests/test_gui.cpp
   tests/test_loop.cpp
+  tests/test_song.cpp
   tests/test_tape.cpp
   tests/test_main.cpp
   tests/test_modules.cpp

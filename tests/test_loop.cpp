@@ -134,7 +134,7 @@ TEST_CASE("a loop plays through the arpeggiator and is kept in a setup, not in a
 
 TEST_CASE("the loop takes no more notes than it can hold, and odd files are read safely") {
     Looper loop;
-    for (int i = 0; i < 300; ++i) loop.add({i, 1, 60, 100});
+    for (int i = 0; i < Looper::kCapacity + 50; ++i) loop.add({i, 1, 60, 100});
     CHECK(loop.size() == Looper::kCapacity);
     CHECK(loop.add({0, 1, 60, 100}) == -1);
     auto e = makeEngine();

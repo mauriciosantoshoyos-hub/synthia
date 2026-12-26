@@ -11,6 +11,7 @@
 #include "notes/arpeggiator.h"
 #include "notes/held_notes.h"
 #include "notes/looper.h"
+#include "notes/song.h"
 #include "notes/sequencer.h"
 #include "track/note_copy.h"
 
@@ -70,6 +71,8 @@ public:
     void letGoOfKeyboard();
     /// @brief Choose where the random generators start, so that tracks don't all throw the same dice.
     void seed(uint32_t s);
+    /// @brief Say where this track finds its part of the song. The lane must outlive the track.
+    void setLane(const SongLane* lane) { lane_ = lane; }
 
     // These six are there once per note. The first copy has the knobs.
     Oscillator& osc() { return copies_[0].osc; }
@@ -181,6 +184,7 @@ private:
         uint8_t note = 0;
         uint8_t velocity = 0;
         double beat = 0.0;
+        double from = 0.0;   // where the loop began that it is recorded into
         bool pedal = false;  // the key is up, but the pedal keeps the note
     };
 
@@ -200,10 +204,20 @@ private:
     void stopSequencer();
     void letGoOfRow(int row);
     int rowFor(int note) const;
-    void followLoop(const Context& ctx, bool jumped);
+    /// What the transport makes this track play now.
+    struct Plan {
+        bool loop = false, sequencer = false;
+        int slot = 0;           // which loop
+        double from = 0.0;      // where it begins, in quarter notes
+        double until = kTied;   // when the song goes on to something else
+    };
+    Plan planAt(double beat, const Context& ctx) const;
+    void followSong(const Context& ctx);
+    void followLoop(const Context& ctx, const Plan& plan, double beat, bool jumped);
+    int stepPlace(int64_t gridStep, uint32_t random) const;
     void stepLoop(double beat);
     void stopLoop();
-    double nextLoopBeat() const;
+    double nextLoopBeat();
     void record(const MidiEvent& ev);
     void recordStep(const MidiEvent& ev);
     void finishRecording(int index);
@@ -266,10 +280,24 @@ private:
     std::array<Recorded, 16> recorded_{};
     int recordedCount_ = 0;
     std::array<double, Looper::kCapacity> notBefore_{};  // when a new loop note may sound for the first time
-    double loopBeats_ = 0.0;       // length of the loop now
+    const SongLane* lane_ = nullptr;
+    Plan plan_{};
+    int recordSlot_ = 0;           // the loop that the keys go to
+    double recordBeats_ = 0.0;     // and its length
+    double loopBeats_ = 0.0;       // length of the loop that plays
     double loopDone_ = 0.0;        // everything up to this beat has been played
     double nowBeat_ = 0.0;         // where in the block we are
     int loopGeneration_ = 0;
+    /// What nextLoopBeat() found, and what it depends on. A long loop has too many notes to look through them
+    /// all several times in each block.
+    struct NextLoop {
+        double done = -1.0;
+        double until = -1.0;
+        int size = -1;
+        int generation = -1;
+        double beat = kTied;
+    };
+    NextLoop nextLoop_{};
     bool looping_ = false;
     bool recording_ = false;
     bool seqRunning_ = false;

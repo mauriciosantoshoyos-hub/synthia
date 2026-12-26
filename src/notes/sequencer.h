@@ -104,6 +104,17 @@ public:
                 if (step(i, row).on) return row + 1;
         return 1;
     }
+    /// How many steps play something.
+    int usedSteps() const {
+        int n = 0;
+        for (int i = 0; i < length(); ++i)
+            for (int row = 0; row < kSeqRows; ++row)
+                if (step(i, row).on) {
+                    ++n;
+                    break;
+                }
+        return n;
+    }
     /// @brief Switch every note of a step off.
     void silenceStep(int i) {
         for (int row = 0; row < kSeqRows; ++row) {

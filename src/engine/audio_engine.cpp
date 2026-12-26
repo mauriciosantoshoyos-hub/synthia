@@ -21,6 +21,10 @@ int liveOffset(double time, double blockTime, int frames, float sampleRate) {
 
 }  // namespace
 
+AudioEngine::AudioEngine() {
+    for (int t = 0; t < kMaxTracks; ++t) tracks_.track(t).setLane(&song_.lane(t));
+}
+
 void AudioEngine::prepare(float sampleRate, int blockSize) {
     sampleRate_ = sampleRate;
     blockSize_ = std::clamp(blockSize, 16, 8192);
@@ -78,8 +82,8 @@ void AudioEngine::process(float* out, int frames, const MidiEvent* events, int e
 
     const int n = collect(events, eventCount, frames, blockTime);
     int first = 0;
-    for (int start = 0; start < frames; start += kMaxBlock) {
-        const int size = std::min(kMaxBlock, frames - start);
+    for (int start = 0, size = 0; start < frames; start += size) {
+        size = untilSongEnds(std::min(kMaxBlock, frames - start));
         int last = first;
         for (; last < n && events_[static_cast<std::size_t>(last)].sampleOffset < start + size; ++last)
             events_[static_cast<std::size_t>(last)].sampleOffset -= start;
@@ -92,16 +96,64 @@ void AudioEngine::process(float* out, int frames, const MidiEvent* events, int e
     load_ = load_ + (share > load_ ? 0.3f : 0.02f) * (share - load_);
 }
 
+void AudioEngine::recordSong(bool on) {
+    Recorder* const r = recorder_;
+    if (!r) return;
+    recordingSong_ = false;
+    clock_.setPlaying(false);
+    r->recordMix(on);
+    if (!on) return;
+    song_.setOn(true);
+    recordingSong_ = true;
+    clock_.playFrom(0.0);
+}
+
+/// At the end of the song, stop or start over. Returns how much of the next `frames` samples still belongs to it.
+int AudioEngine::untilSongEnds(int frames) {
+    const double end = 4.0 * song_.end(tracks_.trackCount());
+    const double start = 4.0 * song_.startBar();
+    clock_.setStart(song_.on() && start < end ? start : 0.0);
+    if (!song_.on() || end <= 0.0 || !clock_.goesOn() || clock_.bpm() <= 0.f) return frames;
+    const double left = (end - clock_.beat()) * 60.0 * static_cast<double>(ctx_.sampleRate) / static_cast<double>(clock_.bpm());
+    if (left >= 0.5) return static_cast<int>(std::min(static_cast<double>(frames), std::ceil(left)));
+    if (song_.repeats() && !recordingSong_) clock_.jumpTo(0.0);
+    else clock_.setPlaying(false);
+    return frames;
+}
+
+/// Let a recording of the song run on until the last echo is gone.
+void AudioEngine::followSongRecording(const float* out, int frames) {
+    Recorder* const r = recorder_.load(std::memory_order_acquire);
+    if (!recordingSong_) return;
+    if (!r || !r->recordingMix()) {
+        recordingSong_ = false;
+        return;
+    }
+    if (clock_.playing()) {
+        quietFor_ = tailFor_ = 0;
+        return;
+    }
+    float loudest = 0.f;
+    for (int i = 0; i < 2 * frames; ++i) loudest = std::max(loudest, std::fabs(out[i]));
+    quietFor_ = loudest < 3.0e-4f ? quietFor_ + frames : 0;
+    tailFor_ += frames;
+    if (static_cast<float>(quietFor_) < 0.3f * ctx_.sampleRate && static_cast<float>(tailFor_) < 20.f * ctx_.sampleRate) return;
+    r->recordMix(false);
+    recordingSong_ = false;
+}
+
 void AudioEngine::processChunk(float* out, int frames, const MidiEvent* events, int eventCount) {
     const BeatSpan span = clock_.advance(frames, ctx_.sampleRate);
     ctx_.bpm = clock_.bpm();
     ctx_.playing = clock_.playing();
     ctx_.restarted = span.restarted;
+    ctx_.song = song_.on();
     ctx_.beatStart = span.start;
     ctx_.beatsPerSample = span.perSample;
     Recorder* const recorder = recorder_.load(std::memory_order_acquire);
     tracks_.process(out, frames, ctx_, events, eventCount, recorder ? recorder->playBlock(frames) : nullptr);
     if (recorder) recorder->recordBlock(out, frames, ctx_.bpm, tracks_);  // without the click
+    followSongRecording(out, frames);
     metronome_.process(out, frames, ctx_);
 
     float peak = peak_;

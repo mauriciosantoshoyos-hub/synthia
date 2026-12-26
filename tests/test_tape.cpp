@@ -422,8 +422,8 @@ TEST_CASE("notes from a file go into the shortest loop that holds them") {
     CHECK(bars({{0, 100, 60, 1}, {3 * kLoopTicks, kLoopTicks + 50, 60, 1}}) == 1);
     CHECK(bars({{4 * kLoopTicks, 200, 60, 1}}) == 2);
     CHECK(bars({{20 * kLoopTicks, 100, 60, 1}}) == 8);
-    const FittedLoop cut = fitLoop({{{0, 10, 60, 1}, {40 * kLoopTicks, 10, 61, 1}}, 0.0});
-    CHECK(kLoopBars[cut.bars] == 8);
+    const FittedLoop cut = fitLoop({{{0, 10, 60, 1}, {300 * kLoopTicks, 10, 61, 1}}, 0.0});
+    CHECK(kLoopBars[cut.bars] == 64);
     CHECK(cut.notes.size() == 1);
 }
 

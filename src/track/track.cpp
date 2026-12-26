@@ -71,6 +71,7 @@ void Track::reset() {
     expectedBeat_ = kTied;
     loopHeldCount_ = recordedCount_ = 0;
     looping_ = recording_ = false;
+    plan_ = {};
     looper_.setPosition(-1.f);
     seqRunning_ = false;
     seq_.setPosition(-1);
@@ -344,7 +345,7 @@ void Track::stepSequencer() {
     const double beat = gridBeat(seqGrid_.next, seqGrid_.length, seqGrid_.swing);
     seqGrid_.random = nextRandom(seqGrid_.random);
     const int64_t gridStep = seqGrid_.next++;
-    const int position = seqPosition(seq_.direction(), gridStep, seq_.length(), seqGrid_.random);
+    const int position = stepPlace(gridStep, seqGrid_.random);
     seq_.setPosition(position);
     const auto previous = std::exchange(seqHeld_, {});
     bool any = false;
@@ -427,7 +428,7 @@ void Track::recordStep(const MidiEvent& ev) {
     const bool early = !random && beatOf(seqGrid_.next) - nowBeat_ < nowBeat_ - beatOf(seqGrid_.next - 1);
     const int64_t gridStep = early ? seqGrid_.next : seqGrid_.next - 1;
     if (early) skippedStep_ = gridStep;
-    const int position = random ? std::max(0, seq_.position()) : seqPosition(seq_.direction(), gridStep, seq_.length(), 0);
+    const int position = random ? std::max(0, seq_.position()) : stepPlace(gridStep, 0);
     if (stepBeingFilled_ != gridStep) {
         seq_.silenceStep(position);
         for (StepKey& k : stepKeys_) k.filled = -1;
@@ -442,45 +443,81 @@ void Track::recordStep(const MidiEvent& ev) {
 
 // --- The loop ----------------------------------------------------------------------------------
 
-/// Start, stop or move the loop as its switches and the transport ask.
-void Track::followLoop(const Context& ctx, bool jumped) {
-    nowBeat_ = ctx.beatStart;
-    const bool record = ctx.playing && looper_.recording() && looper_.filling();
-    if (recording_ && (!record || jumped || loopBeats_ != looper_.beats())) finishAllRecording();
-    recording_ = record;
-
-    const bool loop = ctx.playing && looper_.on();
-    if (looping_ && (!loop || jumped || loopBeats_ != looper_.beats())) stopLoop();
-    loopBeats_ = looper_.beats();
-    if (loop && !looping_) loopDone_ = ctx.beatStart - 1.0e-9;  // a note right here still plays
-    if ((loop && !looping_) || loopGeneration_ != looper_.generation()) {
-        loopGeneration_ = looper_.generation();
-        notBefore_.fill(-kTied);
-    }
-    looping_ = loop;
-    looper_.setPosition(loop ? static_cast<float>(ctx.beatStart / loopBeats_ - std::floor(ctx.beatStart / loopBeats_)) : -1.f);
+/// Return what plays at a beat: with the song on, what lies there on the timeline, and else what is switched on.
+Track::Plan Track::planAt(double beat, const Context& ctx) const {
+    if (!ctx.playing) return {};
+    if (!ctx.song || !lane_) return {looper_.on(), seq_.on(), looper_.slot(), 0.0, kTied};
+    const SongLane::Part part = lane_->at(beat);
+    return {part.source >= 0 && part.source < kLoopSlots, part.source == kSongSequencer, std::max(0, part.source), part.from, part.until};
 }
 
-/// Return when the next note of the loop starts, or infinity if it is empty.
-double Track::nextLoopBeat() const {
-    double next = kTied;
-    const int notes = looping_ ? looper_.size() : 0;
-    for (int i = 0; i < notes; ++i) {
-        const double start = static_cast<double>(looper_.note(i).start) / kLoopTicks;
-        if (start >= loopBeats_) continue;  // recorded when the loop was longer
-        next = std::min(next, nextLoopStart(start, loopBeats_, std::max(loopDone_, notBefore_[static_cast<std::size_t>(i)])));
+/// Go on to what comes next on the timeline, in the middle of a block of audio.
+void Track::followSong(const Context& ctx) {
+    const double beat = plan_.until;
+    const Plan next = planAt(beat, ctx);
+    if (seqRunning_) stopSequencer();
+    seqRunning_ = next.sequencer;
+    seqGrid_.counting = next.sequencer;
+    if (next.sequencer) seqGrid_.next = firstGridStep(beat, seqGrid_.length, seqGrid_.swing);
+    followLoop(ctx, next, beat, false);
+    plan_ = next;
+}
+
+/// Return the pattern position of a grid step. In a song, the pattern begins where its block does.
+int Track::stepPlace(int64_t gridStep, uint32_t random) const {
+    const int64_t first = plan_.from > 0.0 && seqGrid_.length > 0.0 ? std::llround(plan_.from / seqGrid_.length) : 0;
+    return seqPosition(seq_.direction(), gridStep - first, seq_.length(), random);
+}
+
+/// Start, stop or move the loop as the plan and the transport ask.
+void Track::followLoop(const Context& ctx, const Plan& plan, double beat, bool jumped) {
+    nowBeat_ = beat;
+    const bool record = ctx.playing && looper_.recording() && looper_.filling();
+    if (recording_ && (!record || jumped || recordSlot_ != looper_.slot() || recordBeats_ != looper_.beats())) finishAllRecording();
+    recording_ = record;
+    recordSlot_ = looper_.slot();
+    recordBeats_ = looper_.beats(recordSlot_);
+
+    const double beats = looper_.beats(plan.slot);
+    const bool other = plan.slot != plan_.slot || plan.from != plan_.from;
+    if (looping_ && (!plan.loop || jumped || loopBeats_ != beats || other)) stopLoop();
+    loopBeats_ = beats;
+    if (plan.loop && !looping_) loopDone_ = beat - 1.0e-9;  // a note right here still plays
+    if ((plan.loop && !looping_) || loopGeneration_ != looper_.generation(plan.slot)) {
+        loopGeneration_ = looper_.generation(plan.slot);
+        notBefore_.fill(-kTied);
+        nextLoop_ = {};
     }
+    looping_ = plan.loop;
+    const double turns = (beat - plan.from) / beats;
+    looper_.setPosition(plan.loop && plan.slot == looper_.slot() ? static_cast<float>(turns - std::floor(turns)) : -1.f);
+}
+
+/// Return when the next note of the loop starts, or infinity if there is none before the song goes on.
+double Track::nextLoopBeat() {
+    if (!looping_) return kTied;
+    const int notes = looper_.size(plan_.slot);
+    if (nextLoop_.done == loopDone_ && nextLoop_.until == plan_.until && nextLoop_.size == notes && nextLoop_.generation == looper_.generation(plan_.slot)) return nextLoop_.beat;
+    double next = kTied;
+    for (int i = 0; i < notes; ++i) {
+        const double start = static_cast<double>(looper_.note(plan_.slot, i).start) / kLoopTicks;
+        if (start >= loopBeats_) continue;  // recorded when the loop was longer
+        next = std::min(next, nextLoopStart(plan_.from + start, loopBeats_, std::max(loopDone_, notBefore_[static_cast<std::size_t>(i)])));
+    }
+    if (next >= plan_.until - 1.0e-6) next = kTied;
+    nextLoop_ = {loopDone_, plan_.until, notes, looper_.generation(plan_.slot), next};
     return next;
 }
 
 /// Play every loop note that starts at `beat`. Like the sequencer, the loop "holds" its notes like another
 /// pair of hands, so they feed the arpeggiator too.
 void Track::stepLoop(double beat) {
-    for (int i = 0; i < looper_.size(); ++i) {
-        const LoopNote n = looper_.note(i);
+    const int notes = looper_.size(plan_.slot);
+    for (int i = 0; i < notes; ++i) {
+        const LoopNote n = looper_.note(plan_.slot, i);
         const double start = static_cast<double>(n.start) / kLoopTicks;
         if (start >= loopBeats_) continue;
-        if (nextLoopStart(start, loopBeats_, std::max(loopDone_, notBefore_[static_cast<std::size_t>(i)])) > beat) continue;
+        if (nextLoopStart(plan_.from + start, loopBeats_, std::max(loopDone_, notBefore_[static_cast<std::size_t>(i)])) > beat) continue;
         if (loopHeldCount_ == static_cast<int>(loopHeld_.size())) break;
         for (int k = loopHeldCount_ - 1; k >= 0; --k)  // the same note again: the earlier one ends here
             if (loopHeld_[static_cast<std::size_t>(k)].note == n.note)
@@ -505,7 +542,7 @@ void Track::record(const MidiEvent& ev) {
         for (int i = recordedCount_ - 1; i >= 0; --i)
             if (at(i).note == ev.data1) finishRecording(i);
         if (recordedCount_ == static_cast<int>(recorded_.size())) finishRecording(0);
-        at(recordedCount_++) = {ev.data1, ev.data2, nowBeat_, false};
+        at(recordedCount_++) = {ev.data1, ev.data2, nowBeat_, looping_ && plan_.slot == recordSlot_ ? plan_.from : 0.0, false};
     } else if (ev.isNoteOff()) {
         for (int i = recordedCount_ - 1; i >= 0; --i) {
             if (at(i).note != ev.data1) continue;
@@ -521,14 +558,15 @@ void Track::record(const MidiEvent& ev) {
 void Track::finishRecording(int index) {
     const Recorded key = recorded_[static_cast<std::size_t>(index)];
     recorded_[static_cast<std::size_t>(index)] = recorded_[static_cast<std::size_t>(--recordedCount_)];
-    if (loopBeats_ <= 0.0) return;
-    const double start = quantized(key.beat, looper_.grid());
-    const double length = std::clamp(nowBeat_ - key.beat, 1.0 / 16.0, loopBeats_ - 1.0 / 16.0);
-    const double place = start - std::floor(start / loopBeats_) * loopBeats_;
-    const int ticks = static_cast<int>(std::lround(place * kLoopTicks)) % static_cast<int>(loopBeats_ * kLoopTicks);
-    const int i = looper_.add({ticks, static_cast<int>(std::lround(length * kLoopTicks)), key.note, key.velocity});
+    if (recordBeats_ <= 0.0) return;
+    const double start = quantized(key.beat, looper_.grid(recordSlot_));
+    const double length = std::clamp(nowBeat_ - key.beat, 1.0 / 16.0, recordBeats_ - 1.0 / 16.0);
+    const double into = start - key.from;
+    const double place = into - std::floor(into / recordBeats_) * recordBeats_;
+    const int ticks = static_cast<int>(std::lround(place * kLoopTicks)) % static_cast<int>(recordBeats_ * kLoopTicks);
+    const int i = looper_.add(recordSlot_, {ticks, static_cast<int>(std::lround(length * kLoopTicks)), key.note, key.velocity});
     // It was just heard live. Snapping may have moved it a little ahead, but it is not to sound again now.
-    if (i >= 0) notBefore_[static_cast<std::size_t>(i)] = start + 0.5 * loopBeats_;
+    if (i >= 0 && looping_ && plan_.slot == recordSlot_) notBefore_[static_cast<std::size_t>(i)] = start + 0.5 * recordBeats_;
 }
 
 void Track::finishAllRecording() {
@@ -551,9 +589,12 @@ void Track::process(float* left, float* right, int frames, const Context& ctx, c
     if (!left || !right || frames <= 0) return;
     followSettings();
 
-    if (seqRunning_ && (!ctx.playing || !seq_.on() || ctx.restarted)) stopSequencer();
-    seqRunning_ = ctx.playing && seq_.on();
-    followLoop(ctx, followBeat(ctx, frames));
+    const Plan plan = planAt(ctx.beatStart, ctx);
+    if (seqRunning_ && (!plan.sequencer || ctx.restarted || plan.from != plan_.from)) stopSequencer();
+    seqRunning_ = plan.sequencer;
+    const bool jumped = followBeat(ctx, frames);
+    followLoop(ctx, plan, ctx.beatStart, jumped);
+    plan_ = plan;
     const auto nextBeat = [](const StepGrid& t) { return gridBeat(t.next, t.length, t.swing); };
 
     int pos = 0, ev = 0;
@@ -574,6 +615,7 @@ void Track::process(float* left, float* right, int frames, const Context& ctx, c
             loopHeld_[static_cast<std::size_t>(i)] = loopHeld_[static_cast<std::size_t>(--loopHeldCount_)];
             setHeld(withoutReasons(held_, kHeldByLoop, h.note));
         }
+        while (due(plan_.until)) followSong(ctx);
         while (ev < eventCount && events[ev].sampleOffset <= pos) handleMidi(events[ev++]);
         for (double beat = nextLoopBeat(); looping_ && due(beat); beat = nextLoopBeat()) stepLoop(beat);
         while (seqRunning_ && due(nextBeat(seqGrid_))) stepSequencer();
@@ -595,6 +637,7 @@ void Track::process(float* left, float* right, int frames, const Context& ctx, c
         if (arpGrid_.note >= 0) stopAt(offsetOf(arpGrid_.offBeat, ctx, frames));
         for (int i = 0; i < loopHeldCount_; ++i) stopAt(offsetOf(loopHeld_[static_cast<std::size_t>(i)].offBeat, ctx, frames));
         if (looping_) stopAt(offsetOf(nextLoopBeat(), ctx, frames));
+        stopAt(offsetOf(plan_.until, ctx, frames));
         if (seqRunning_) stopAt(offsetOf(nextBeat(seqGrid_), ctx, frames));
         if (arpWasOn_) stopAt(offsetOf(nextBeat(arpGrid_), ctx, frames));
 

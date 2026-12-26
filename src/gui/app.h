@@ -53,6 +53,18 @@ struct PanelState {
     StepDrag stepDrag = StepDrag::None;
     int dropStep = 0;             // where a step that is being moved would go
     std::optional<std::vector<SeqStep>> copiedSteps;  // row by row
+    /// A block of the song that is being moved or stretched.
+    struct SongDrag {
+        int track = 0;
+        SongBlock block{};
+        bool stretch = false;
+        int grab = 0;  // how many bars into the block the mouse took it
+    };
+    std::optional<SongDrag> songDrag;
+    std::optional<std::pair<int, SongBlock>> songBlock;  // the one that is selected, with its track
+    float songZoom = 0.f;         // width of a bar in ems, or 0 to fit the song
+    float songBarW = 1.f;         // as it is drawn now
+    std::array<std::pair<int, int>, kMaxTracks> loopSizes{};  // chosen loop and its notes in the last frame
     std::string nameBuffer;
     int saveCategory = 0;         // chosen in Save as
     int browseCategory = -1;      // what the preset list shows: a category, or one of the kBrowse values

@@ -5,6 +5,7 @@
 #include "gui/cards.h"
 #include "gui/help_panel.h"
 #include "gui/mapping_bar.h"
+#include "gui/song_panel.h"
 #include "gui/preset_menus.h"
 #include "gui/tape_panel.h"
 #include "gui/tracks.h"
@@ -409,6 +410,7 @@ void drawPanel(PanelState& state, AudioEngine& engine, PresetStore& presets, Con
     }
     ui::followControllers(state, engine, presets, controllers);
     ui::followRecorder(state, engine, presets);
+    ui::followSongRecording(state, engine);
     if (ImGui::GetTime() >= state.editedCheck) {
         for (int v = 0; v < engine.tracks().trackCount(); ++v) state.edited[static_cast<std::size_t>(v)] = presets.edited(engine, v);
         state.editedCheck = ImGui::GetTime() + 0.5;
@@ -450,6 +452,8 @@ void drawPanel(PanelState& state, AudioEngine& engine, PresetStore& presets, Con
     if (sectionHeader(s, "Tracks", (count == 1 ? "1 track" : std::to_string(count) + " tracks") + ", showing " +
                                        label(engine.tracks().selectedIndex()), state.prefs.showTracks))
         content(false, [&] { ui::drawTracks(s, state, engine, presets); });
+    if (sectionHeader(s, "Song", ui::songNote(engine), state.prefs.showSong))
+        content(false, [&] { ui::drawSong(s, state, engine, presets); });
 
     // Each track keeps its own focus. Selecting another one above already counts for this frame.
     const int number = engine.tracks().selectedIndex();
@@ -458,7 +462,8 @@ void drawPanel(PanelState& state, AudioEngine& engine, PresetStore& presets, Con
     const bool both = track.arp().on() && track.seq().on();
     const bool spreads = std::min(track.noteCount(), track.seq().usedRows()) > 1 || track.arp().choice(Arpeggiator::PChord) > 0 || track.arp().choice(Arpeggiator::POctaves) > 1;
     const std::string notesOn =
-        both && !spreads ? "Add a chord or more octaves, or the arpeggiator only repeats the note of each step"
+        engine.song().on()   ? "The song decides when the sequencer plays"
+        : both && !spreads ? "Add a chord or more octaves, or the arpeggiator only repeats the note of each step"
         : both           ? "The sequencer plays through the arpeggiator"
                          : std::string(track.arp().on() ? "Arpeggiator on" : "Arpeggiator off") +
                                (track.seq().on() ? ", sequencer on" : ", sequencer off");

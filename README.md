@@ -31,6 +31,7 @@ cmake --build build -j
 - **Tracks:** each one has a preset, mute, solo and a loop. *Add a track* makes another one, × takes one away, and neither changes the others. Click a track's number to see its sound below and to play it.
 - **Chords:** the *notes* menu on a track says how many notes it plays at once. Parts that then exist once per note are marked “×5”.
 - **Loops:** press *Rec* on a track and play. What you played comes back on every round, and you can add more on top. *Click* helps to keep time.
+- **Song:** each track keeps eight loops, A to H, of 1 to 64 bars. On the *Song* timeline, click a lane to put a loop there, drag blocks to move or stretch them, and right-click for more. *Record the song* makes a WAV file of it, from start to end.
 - **Play** (or `Space`) starts all loops and sequencers together. The sequencer has a Play button of its own.
 - **Arpeggiator:** plays the notes of a chord one by one. It takes them from the keys, the loop and the sequencer. To arpeggiate a sequence, switch both on, pick a chord next to *Hold*, and give the sequencer a slower rate than the arpeggiator, such as 1/4 and 1/16.
 - **Sequencer:** click steps on, drag them up or down for the note or sideways to another step (`Ctrl` copies), or press *Rec* on its card and play. While it runs, each note goes to the nearest step. With several notes on the track, each step has a row for each note. While it is stopped, each key or chord fills one step and moves on to the next, and *Rest* leaves one silent.

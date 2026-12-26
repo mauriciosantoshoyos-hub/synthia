@@ -79,7 +79,7 @@ void loadNotes(PanelState& state, AudioEngine& engine, int track, const Recordin
     loop.setNotes(fitted.notes);
     engine.loop(track, true);
     say(state, "Track " + std::to_string(track + 1) + " plays the notes of " + file.name + " with its own sound." +
-                   (fitted.notes.size() < notes->notes.size() ? " A loop holds 8 bars and 256 notes, so the rest was left out." : ""), 8.0);
+                   (fitted.notes.size() < notes->notes.size() ? " A loop holds 64 bars and 2048 notes, so the rest was left out." : ""), 8.0);
 }
 
 /// Draw how loud the recording is over time, with a line where it plays. A click goes there.

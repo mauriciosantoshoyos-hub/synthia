@@ -22,7 +22,7 @@ struct Part {
 constexpr float kPartH = 1.7f;
 constexpr float kNoteTop = 6.f, kNoteBottom = 19.f;     // the frame around what every note has for itself
 constexpr float kAllTop = 26.4f, kAllBottom = 30.4f;    // the frame around what all tracks share
-constexpr float kPictureH = 35.9f;
+constexpr float kPictureH = 38.f;
 
 constexpr auto kParts = std::to_array<Part>({
     {"piano", "Keys", 0.f, 0.f, 0.3f, CardKind::Note},
@@ -47,9 +47,10 @@ constexpr auto kParts = std::to_array<Part>({
     {"track", "Tracks", 0.f, 32.f, 0.3f, CardKind::Note},
     {"preset", "Presets", 0.35f, 32.f, 0.3f, CardKind::Note},
     {"setups", "Setups", 0.7f, 32.f, 0.3f, CardKind::Note},
-    {"transport", "Play, tempo", 0.f, 34.1f, 0.3f, CardKind::Note},
-    {"map", "Controllers", 0.35f, 34.1f, 0.3f, CardKind::Note},
-    {"settings", "Settings", 0.7f, 34.1f, 0.3f, CardKind::Note},
+    {"song", "Song", 0.f, 34.1f, 0.3f, CardKind::Note},
+    {"transport", "Play, tempo", 0.35f, 34.1f, 0.3f, CardKind::Note},
+    {"map", "Controllers", 0.7f, 34.1f, 0.3f, CardKind::Note},
+    {"settings", "Settings", 0.f, 36.2f, 0.3f, CardKind::Note},
 });
 
 struct Line {
@@ -167,6 +168,7 @@ std::string explanation(const Style& s, const HelpTopic& topic, Track& v) {
 void unfold(UiPrefs& prefs, std::string_view part) {
     constexpr std::array<std::string_view, 4> kInTracks{"track", "preset", "loop", "notes.count"};
     if (std::find(kInTracks.begin(), kInTracks.end(), part) != kInTracks.end()) prefs.showTracks = true;
+    else if (part == "song") prefs.showSong = true;
     else if (part == "seq" || part == "arp") prefs.showNotes = true;
     else prefs.showSound = true;
 }
