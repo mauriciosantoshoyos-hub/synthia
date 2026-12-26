@@ -1,5 +1,7 @@
 # Synthia
 
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy_Me_a_Coffee-support-FFDD00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/mauriciosarr)
+
 A software synthesizer with one to eight tracks, for Linux and Windows. Each track has its own sound, effects, arpeggiator, sequencer and loop, and plays one to eight notes at once. What it does and why is in [spec.md](spec.md).
 
 ![The panel](docs/panel.png)
