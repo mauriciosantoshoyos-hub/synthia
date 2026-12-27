@@ -2,14 +2,15 @@
 
 A release is a page on GitHub with a version number, a text, and finished programs to download. People can then use Synthia without building it.
 
-You make one file on each kind of computer:
+You make one file for each system:
 
 | File | Made on | Runs on |
 |---|---|---|
 | `Synthia-0.9.0-Windows.zip` | Windows | Windows 10 and 11 (64-bit) |
 | `Synthia-0.9.0-macOS-Intel.zip` | your Intel Mac | macOS 11 or newer; on Macs with Apple chips through Apple's Rosetta |
+| `Synthia-0.9.0-Linux.tar.gz` | your Guix computer | Ubuntu 22.04, Debian 12, Fedora 36, and newer |
 
-You don't need both: a release with only one of them is fine. For Guix and other Linux systems there is nothing to make, because GitHub adds the source code to every release by itself.
+You don't need all of them: a release with only one is fine. GitHub adds the source code to every release by itself.
 
 Everywhere below, write your version number instead of `0.9.0`.
 
@@ -70,7 +71,25 @@ Don't push anything else until the release is out. Then all files are made from 
 
 `Synthia-0.9.0-macOS-Intel.zip` is now in the folder `synthia`. Your own settings are not in it, because they are never inside the app. On a Mac with an Apple chip, call the file `…-macOS-Apple.zip`; that one doesn't run on Intel Macs.
 
-## 4. Publish it
+## 4. Make the file for Linux
+
+This works on Guix, although the file is for other Linux systems. It needs `podman`, which builds the program inside a small Ubuntu 22.04. That way it runs on that system and on newer ones.
+
+1. Open a terminal, and go to the folder `synthia`:
+   ```
+   cd synthia
+   ```
+2. Get the newest version, and make the file:
+   ```
+   git pull
+   tools/release_linux.sh
+   ```
+
+It takes some minutes. When it says *Done*, `Synthia-0.9.0-Linux.tar.gz` is in the folder `synthia`. Your own settings are not in it.
+
+People on Guix can't start this file, because Guix keeps its libraries in other places. They use `start_guix.scm`.
+
+## 5. Publish it
 
 1. Open <https://github.com/mauriciosantoshoyos-hub/synthia/releases> and sign in.
 2. Click **Draft a new release**.
@@ -82,7 +101,7 @@ Don't push anything else until the release is out. Then all files are made from 
 8. Tick **This is a pre-release** if you want to say that it isn't finished yet.
 9. Click **Publish release**.
 
-**When the files are on two computers:** click **Save draft** instead of publishing. On the other computer, open the same page, click the pencil beside the draft, add the other file, and publish then. Nobody else sees a draft.
+**When the files are on different computers:** click **Save draft** instead of publishing. On the other computer, open the same page, click the pencil beside the draft, add the next file, and publish when all are there. Nobody else sees a draft.
 
 ### Text to paste
 
@@ -91,7 +110,8 @@ Don't push anything else until the release is out. Then all files are made from 
 
 - **Windows 10 or 11:** get `Synthia-0.9.0-Windows.zip`, unpack it, and start `Synthia.exe`. If Windows shows a warning, click *More info*, then *Run anyway*.
 - **Mac with macOS 11 or newer:** get `Synthia-0.9.0-macOS-Intel.zip`, open it, and drag Synthia into Applications. The first time, macOS refuses to start it. Then open System Settings, Privacy & Security, and click *Open Anyway*.
-- **Guix and other Linux systems:** see the README.
+- **Linux (Ubuntu 22.04, Debian 12, Fedora 36, or newer):** get `Synthia-0.9.0-Linux.tar.gz`, unpack it, and start `synthia` in the folder.
+- **Guix:** get the source, and run `start_guix.scm`. The README has more.
 
 ## What's new
 
@@ -100,7 +120,7 @@ Don't push anything else until the release is out. Then all files are made from 
 
 The warnings come because the programs have no paid certificate from Microsoft or Apple behind them.
 
-## 5. Try it
+## 6. Try it
 
 Download each file from the release page, best on a computer that never had Synthia. Unpack it, start it, and play a note.
 

@@ -126,7 +126,7 @@ They end up in `build/bin`.
 
 ## Publish a release
 
-[docs/releasing.md](docs/releasing.md) explains step by step how to put finished downloads for Windows and macOS on GitHub.
+[docs/releasing.md](docs/releasing.md) explains step by step how to put finished downloads for Windows, macOS and Linux on GitHub.
 
 ## License
 

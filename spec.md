@@ -70,7 +70,7 @@ The same words are used in this spec, the code and the panel.
 
 ### Non-goals (for now)
 
-- Packaging for other distributions (Guix is the target), and installers for Windows or macOS.
+- Packages for single Linux distributions other than Guix, and installers for Windows or macOS.
 - Plugins for Windows and macOS.
 - Different settings for the notes of one chord. All copies share the track's settings.
 
@@ -89,7 +89,7 @@ The same words are used in this spec, the code and the panel.
 | Font | Inter, built into the program | The same text on every system. |
 | Presets | JSON with `nlohmann/json` | One file per preset or setup. A step's further rows are its `chord`. The files keep their old key `voice` for a track. |
 | Tests | doctest | |
-| Packaging and dev environment | Guix: `guix.scm` package definition | `guix shell -D -f guix.scm` gives the development environment; `guix build -f guix.scm` builds and tests the package. Use Guix's own packages for SDL2, Mesa, ALSA and X11; the small libraries are vendored in `third_party/`. See section 6a. On Windows, `start_win.bat` makes a portable folder; see section 6b. On macOS, `start_macos.command` makes an app; see section 6c. |
+| Packaging and dev environment | Guix: `guix.scm` package definition | `guix shell -D -f guix.scm` gives the development environment; `guix build -f guix.scm` builds and tests the package. Use Guix's own packages for SDL2, Mesa, ALSA and X11; the small libraries are vendored in `third_party/`. See section 6a. On Windows, `start_win.bat` makes a portable folder; see section 6b. On macOS, `start_macos.command` makes an app; see section 6c. For other Linux systems, `tools/release_linux.sh` makes one folder that holds everything. |
 
 ## 3. Architecture
 
@@ -396,7 +396,7 @@ synthia/
     plugin/     DPF front end, host parameters
   third_party/  doctest, imgui, inter (license), nlohmann
   tests/
-  tools/        make_font.py
+  tools/        make_font.py, release_linux.sh
 ```
 
 ## 6. Phases

@@ -21,6 +21,7 @@ compile_commands.json
 
 # What docs/releasing.md makes
 /Synthia-*.zip
+/Synthia-*.tar.gz
 
 # Compiled files
 *.o
