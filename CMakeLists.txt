@@ -207,18 +207,29 @@ if(SDL2_FOUND AND OpenGL_FOUND)
     target_compile_definitions(synth PRIVATE GL_SILENCE_DEPRECATION)  # Apple wants everyone to use Metal
   endif()
 endif()
+
+# Put the licenses of what is built into the program beside it. They ask for that when the program is given to others.
+function(synth_install_licenses folder component)
+  install(FILES third_party/imgui/LICENSE.txt DESTINATION ${folder} RENAME "Dear ImGui.txt" COMPONENT ${component})
+  install(FILES third_party/inter/OFL.txt DESTINATION ${folder} RENAME "Inter font.txt" COMPONENT ${component})
+  install(FILES third_party/nlohmann/LICENSE.txt DESTINATION ${folder} RENAME "nlohmann json.txt" COMPONENT ${component})
+endfunction()
 if(WIN32 AND TARGET synth)
   # One folder with everything in it. "portable" is where the program keeps what belongs to the user.
   install(TARGETS synth RUNTIME DESTINATION . COMPONENT windows)
   install(DIRECTORY presets maps DESTINATION . COMPONENT windows FILES_MATCHING PATTERN "*.json")
   install(DIRECTORY DESTINATION portable COMPONENT windows)
   install(FILES LICENSE DESTINATION . RENAME LICENSE.txt COMPONENT windows)
+  synth_install_licenses(licenses windows)
+  install(FILES third_party/mingw-w64/runtime.txt DESTINATION licenses RENAME "MinGW-w64 runtime.txt" COMPONENT windows)
+  install(FILES third_party/mingw-w64/winpthreads.txt DESTINATION licenses RENAME "MinGW-w64 winpthreads.txt" COMPONENT windows)
 elseif(APPLE AND TARGET synth)
   # Synthia.app has everything in it, also SDL2 when that is a framework, as in the package from libsdl.org.
   set(SYNTH_RESOURCES Synthia.app/Contents/Resources)
   install(TARGETS synth BUNDLE DESTINATION . COMPONENT macos)
   install(DIRECTORY presets maps DESTINATION ${SYNTH_RESOURCES} COMPONENT macos FILES_MATCHING PATTERN "*.json")
   install(FILES data/synth.icns LICENSE DESTINATION ${SYNTH_RESOURCES} COMPONENT macos)
+  synth_install_licenses(${SYNTH_RESOURCES}/licenses macos)
   if(SDL2_DIR MATCHES "^(.*/SDL2[.]framework)/")
     install(DIRECTORY ${CMAKE_MATCH_1} DESTINATION Synthia.app/Contents/Frameworks COMPONENT macos USE_SOURCE_PERMISSIONS
       PATTERN "Headers" EXCLUDE PATTERN "CMake" EXCLUDE)

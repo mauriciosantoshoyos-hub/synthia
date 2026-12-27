@@ -124,6 +124,10 @@ cmake --build build --target synthia-lv2 synthia-clap synthia-vst3
 
 They end up in `build/bin`.
 
+## Publish a release
+
+[docs/releasing.md](docs/releasing.md) explains step by step how to put finished downloads for Windows and macOS on GitHub.
+
 ## License
 
 GPL-3.0-or-later. Vendored libraries and the Inter font keep their own licenses; see [third_party](third_party/README.md).

@@ -19,6 +19,9 @@ compile_commands.json
 /.mac/
 /Synthia.app/
 
+# What docs/releasing.md makes
+/Synthia-*.zip
+
 # Compiled files
 *.o
 *.obj

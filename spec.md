@@ -549,6 +549,7 @@ Synthia-Windows/
   presets/ maps/    # the factory ones; replaced by every update
   portable/         # settings, and the user's presets, setups and maps; never touched by an update
   LICENSE.txt
+  licenses/         # of the libraries that are built in
 ```
 
 - **`portable`:** while this folder is beside the program, everything the user makes that isn't a recording or a project goes there. Without it, `%APPDATA%\Synthia` is used. Recordings and projects go to `Synthia` in the Music folder either way.
@@ -564,7 +565,7 @@ Synthia-Windows/
 
 Synthia for macOS is **one app**, `Synthia.app`, which can be dragged anywhere. Like Blender there, it keeps the user's files outside.
 
-- **Inside the app:** the program, SDL2 as a framework, the factory presets and maps. It needs nothing else, and never writes into itself, because that would break its signature.
+- **Inside the app:** the program, SDL2 as a framework, the factory presets and maps, and the licenses of the libraries that are built in. It needs nothing else, and never writes into itself, because that would break its signature.
 - **The user's files:** settings, presets, setups and maps are in `~/Library/Application Support/Synthia`. Recordings and projects go to `~/Music/Synthia`.
 - **`start_macos.command`** does what `start_win.bat` does, with the same promises. The compiler is Apple's (Xcode or its command line tools); CMake and SDL2 are downloaded once into `.mac`. It must work with bash 3.2, the one that macOS has.
 - **Oldest system:** macOS 11. The app is built for the kind of Mac that builds it, Intel or Apple.
