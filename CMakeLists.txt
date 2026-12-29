@@ -88,6 +88,7 @@ add_library(synth_panel STATIC
   src/gui/app.cpp
   src/gui/cards.cpp
   src/gui/font_data.cpp
+  src/gui/icons.cpp
   src/gui/layout.cpp
   src/gui/help_panel.cpp
   src/gui/help_text.cpp

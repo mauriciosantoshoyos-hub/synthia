@@ -3,9 +3,11 @@
 #include "core/param_text.h"
 #include "doctest.h"
 #include "gui/analysis.h"
+#include "gui/icons.h"
 #include "gui/layout.h"
 #include "gui/theme.h"
 #include "helpers.h"
+#include "imgui_internal.h"
 
 using namespace synth;
 using namespace test;
@@ -162,4 +164,34 @@ TEST_CASE("the spectrum finds a tone at its level") {
     CHECK(std::abs(static_cast<float>(top - db.begin()) - 30 * logUnlerp(20.f, 20000.f, 1000.f)) <= 1.f);
     CHECK(*top == doctest::Approx(-6.f).epsilon(0.2));
     CHECK(spectrumDb({}, kRate, 8, 20.f, 20000.f).size() == 8);
+}
+
+TEST_CASE("a word has the same sign everywhere, and every sign can be drawn") {
+    CHECK(ui::iconFor("Save Project") == ui::Icon::Save);
+    CHECK(ui::iconFor("Clear##steps") == ui::Icon::Trash);
+    CHECK(ui::iconFor("Undo###clear") == ui::Icon::Undo);
+    CHECK(ui::iconFor("▶ Play##all") == ui::Icon::None);
+    CHECK(ui::iconFor("Saw") == ui::Icon::None);
+    CHECK(ui::iconFor("") == ui::Icon::None);
+
+    ImGui::CreateContext();
+    ImGui::GetDrawListSharedData()->SetCircleTessellationMaxError(0.3f);  // a first frame would do this
+    ImDrawList drawing(ImGui::GetDrawListSharedData());
+    for (int i = 1; i < static_cast<int>(ui::Icon::Count); ++i) {
+        CAPTURE(i);
+        for (const float size : {8.f, 16.f, 60.f}) {
+            drawing._ResetForNewFrame();
+            drawing.PushTextureID(0);
+            drawing.PushClipRect(ImVec2(0, 0), ImVec2(200, 200));
+            ui::drawIcon(&drawing, static_cast<ui::Icon>(i), ImVec2(100, 100), size, IM_COL32_WHITE);
+            REQUIRE(drawing.VtxBuffer.Size > 0);
+            for (const ImDrawVert& v : drawing.VtxBuffer) {
+                // Nothing reaches into the text next to it.
+                CHECK(std::fabs(v.pos.x - 100.f) <= 0.5f * size + 3.f);
+                CHECK(std::fabs(v.pos.y - 100.f) <= 0.5f * size + 3.f);
+            }
+        }
+    }
+    drawing._ClearFreeMemory();
+    ImGui::DestroyContext();
 }

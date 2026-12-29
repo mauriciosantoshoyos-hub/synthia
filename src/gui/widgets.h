@@ -73,14 +73,24 @@ void textAt(ImFont* font, ImVec2 pos, float maxWidth, float align, ImU32 color, 
 /// @param nextWidth Width of the next item, in pixels.
 /// @param gap       Space before it, in pixels; negative uses the normal spacing.
 void flow(float nextWidth, float gap = -1.f);
+/// Width of a button with this label, together with its sign if it has one.
 float buttonWidth(const char* label);
+/// Width of a button that shows only a sign.
+float signWidth();
 
-/// @brief A push button.
+/// @brief A push button. If iconFor() knows a sign for the label, it stands in front of it. Where there is no room for
+/// both, the sign stands alone.
 /// @param active Draws it in the accent color, for a choice that is selected.
 bool button(const Style& s, const char* label, bool active = false, ImVec2 size = ImVec2(0, 0));
 
 /// @brief A push button that lights up in a color of its own while it is on.
 bool litButton(const Style& s, const char* label, bool on, ImVec4 color, ImVec4 ink, ImVec2 size = ImVec2(0, 0));
+
+/// @brief A push button that shows only the sign of its label. It needs a hint() that says what it does.
+bool signButton(const Style& s, const char* label, bool active = false);
+/// @brief A tall button with the sign of its label above the small text, for a row of tools.
+bool toolButton(const Style& s, const char* label, bool active = false);
+float toolWidth(const Style& s, const char* label);
 
 /// @brief An on/off pill. Returns true when clicked.
 bool toggle(const Style& s, const char* id, bool on);

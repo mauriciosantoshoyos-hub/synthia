@@ -822,7 +822,7 @@ TEST_CASE("a take is edited with the mouse and with keys, plays at once, and can
     for (int i = 0; i < 3; ++i) shortcut(p, ImGuiKey_Z);
     CHECK(now() == original);
     shortcut(p, ImGuiKey_A);
-    REQUIRE(use(p, "As loud as possible"));
+    REQUIRE(use(p, "Loudest"));
     CHECK(now()->at(48000) == doctest::Approx(0.891).epsilon(0.001));
     REQUIRE(use(p, "Later"));
     CHECK(now()->at(200) == 0.f);
@@ -892,7 +892,7 @@ TEST_CASE("a recording of the mix is edited, played in part and saved") {
     run(200);
     CHECK_FALSE(p.recorder.playing());
     CHECK(p.recorder.position() == doctest::Approx(1.5).epsilon(0.03));
-    REQUIRE(use(p, "Keep only this"));
+    REQUIRE(use(p, "Keep"));
     CHECK(p.recorder.edited());
     CHECK(p.recorder.length() == doctest::Approx(1.0).epsilon(0.03));
     REQUIRE(use(p, "Fade out"));

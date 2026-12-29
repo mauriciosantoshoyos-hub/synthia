@@ -46,6 +46,7 @@ The same words are used in this spec, the code and the panel.
 | **Panel** | The program's window. |
 | **Help mode** | Clicks on the panel explain things instead of using them. |
 | **Topic** | What the help says about one thing, with an id like a target's. |
+| **Sign** | The small drawing on a button. A word has the same sign everywhere. `Icon` in the code. |
 | **em** | The height of the panel's text. All sizes in the panel are multiples of it. |
 | **Preset** | The sound of one track: its modules, effects, arpeggiator and sequencer pattern. |
 | **Setup** | All eight tracks together with their loops, the song, the track count, routing, tempo and final mixer. |
@@ -285,6 +286,7 @@ Bypassed effects cost no CPU. Delay and reverb tails keep ringing after the note
 - **Everything scales with the text.** All sizes are in em. The text size (8–32 points, A− and A+, Ctrl with +, − and 0) is multiplied by the display's scale: `$SYNTH_SCALE`, or else the desktop's `Xft.dpi`.
 - **It fits any window.** From about 85 em wide the sound section is a diagram with arrows. In a narrower window the cards wrap in signal order. Cards never overlap, and only the page scrolls; the top and bottom bars stay.
 - **It is easy to read.** Dark and Light are explicit choices. In both, body text has a contrast of at least 7:1, small text and titles 4.5:1, and curves 3:1 (tested).
+- **Signs on buttons:** actions have a sign in front of their word. Only signs that everybody knows stand alone (metronome, settings, help, more, undo, redo, clear, zoom), and those say in a hint what they do. When a button is too narrow for both, the word gives way.
 - **Every parameter has a control,** with its value and unit in words. Choices are buttons with names, never knobs. An effect or module that is off is dimmed.
 - **Graphs show the real thing.** They use the same functions as the sound: filter and EQ curves, envelope, distortion, compressor. The filter and EQ curves can be dragged.
 - **Knobs:** drag up or right, Shift for fine steps, double-click to reset, right-click to type a value. The mouse wheel always scrolls the page and never changes a value.

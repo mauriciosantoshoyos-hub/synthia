@@ -188,8 +188,8 @@ void drawTransport(const Style& s, AudioEngine& engine) {
     ui::flow(8.f * s.px);
     ui::slider(s, {tempo, engine.clock().bpm(), [&](float v) { engine.clock().setBpm(v); }, "transport.tempo"}, 8.f * s.px,
                paramText(tempo, engine.clock().bpm()));
-    ui::flow(ui::buttonWidth("Click"));
-    if (ui::button(s, "Click", engine.metronome().on())) engine.metronome().setOn(!engine.metronome().on());
+    ui::flow(ui::signWidth());
+    if (ui::signButton(s, "Click", engine.metronome().on())) engine.metronome().setOn(!engine.metronome().on());
     ui::hint("A click on every beat while playing. It helps when you record a loop.");
     ui::mappable(s, "transport.click");
 }
@@ -371,11 +371,12 @@ void drawTopBar(const Style& s, PanelState& state, AudioEngine& engine, PresetSt
     if (ui::button(s, "A+")) state.prefs = withFontChange(state.prefs, 1);
     ui::hint("Make everything larger (" SYNTH_CTRL " and plus). " SYNTH_CTRL " and 0 resets.");
     ui::explain(s, "size");
-    ui::flow(ui::buttonWidth("Settings"));
-    if (ui::button(s, "Settings")) {
+    ui::flow(ui::signWidth());
+    if (ui::signButton(s, "Settings")) {
         state.refreshDevices = true;
         ImGui::OpenPopup("Settings");
     }
+    ui::hint("Settings: text size, colors, sound card, MIDI and microphone.");
     ui::explain(s, "settings");
     ImGui::SetNextWindowPos(ImVec2(ImGui::GetItemRectMin().x, ImGui::GetItemRectMax().y + 0.3f * s.px), ImGuiCond_Appearing);
     settingsPopup(plain, state, engine, host);
@@ -387,20 +388,15 @@ void drawTopBar(const Style& s, PanelState& state, AudioEngine& engine, PresetSt
     ui::hint("Assign anything on the panel to the buttons, pads and faders of a MIDI controller.");
     ui::explain(s, "map");
     ui::flow(ui::buttonWidth("Panic"));
-    ImGui::PushStyleColor(ImGuiCol_Button, s.theme.danger);
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, s.theme.danger);
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive, s.theme.danger);
-    ImGui::PushStyleColor(ImGuiCol_Text, s.theme.onDanger);
     ImGui::BeginDisabled(state.mapping);
-    if (ImGui::Button("Panic")) engine.panic();
+    if (ui::litButton(s, "Panic", true, s.theme.danger, s.theme.onDanger)) engine.panic();
     ImGui::EndDisabled();
-    ImGui::PopStyleColor(4);
     ui::hint("Silence everything at once (Escape).");
     ui::mappable(s, "transport.panic");
     ImGui::EndDisabled();
-    ui::flow(ui::buttonWidth("Help"));
-    if (ui::button(s, "Help", state.help)) showHelp(state, !state.help);
-    ui::hint("What is what: click anything to read about it (F1).");
+    ui::flow(ui::signWidth());
+    if (ui::signButton(s, "Help", state.help)) showHelp(state, !state.help);
+    ui::hint("Help: click anything to read about it (F1).");
     ui::drawExportProgress(s, state);
     drawStatus(s, state, engine, host);
 }

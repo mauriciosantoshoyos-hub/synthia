@@ -2,6 +2,7 @@
 #include "gui/widgets.h"
 
 #include "core/param_text.h"
+#include "gui/icons.h"
 #include "imgui_internal.h"
 
 #include <algorithm>
@@ -207,8 +208,72 @@ void flow(float nextWidth, float gap) {
     if (ImGui::GetItemRectMax().x + space + nextWidth <= right + 0.5f) ImGui::SameLine(0, space);
 }
 
+namespace {
+float iconSize() { return 0.95f * ImGui::GetFontSize(); }
+/// What a sign and the space behind it take up in front of a label.
+float iconSpace() { return iconSize() + 0.4f * ImGui::GetFontSize(); }
+
+/// A button that draws its sign too. The label always makes the button's ID, even where it isn't shown.
+bool signedButton(const char* label, Icon icon, bool withText, ImVec2 size) {
+    const float pad = ImGui::GetStyle().FramePadding.x, text = ImGui::CalcTextSize(label, nullptr, true).x;
+    if (size.x <= 0.f) size.x = withText ? text + iconSpace() + 2 * pad : signWidth();
+    const float room = size.x - 2 * pad;
+    withText = withText && room >= text + iconSpace() - 0.5f;
+    const ImU32 ink = ImGui::GetColorU32(ImGuiCol_Text);
+    // The sign and the text are centered together, so the text alone is right of the middle.
+    const float align = withText && room > text ? std::min(1.f, 0.5f + 0.5f * iconSpace() / (room - text)) : 0.5f;
+    ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, ImVec2(align, 0.5f));
+    if (!withText) ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0, 0, 0, 0));
+    const bool hit = ImGui::Button(label, size);
+    if (!withText) ImGui::PopStyleColor();
+    ImGui::PopStyleVar();
+    const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+    const float x = withText ? a.x + 0.5f * (size.x - text - iconSpace() + iconSize()) : 0.5f * (a.x + b.x);
+    drawIcon(ImGui::GetWindowDrawList(), icon, ImVec2(x, 0.5f * (a.y + b.y)), iconSize(), ink);
+    return hit;
+}
+
+/// Give what `draw` draws the colors of something that is on.
+template <typename Fn>
+bool lit(bool on, ImVec4 color, ImVec4 ink, Fn draw) {
+    if (on) {
+        ImGui::PushStyleColor(ImGuiCol_Button, color);
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, color);
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, color);
+        ImGui::PushStyleColor(ImGuiCol_Text, ink);
+    }
+    const bool hit = draw();
+    if (on) ImGui::PopStyleColor(4);
+    return hit;
+}
+}  // namespace
+
 float buttonWidth(const char* label) {
-    return ImGui::CalcTextSize(label, nullptr, true).x + 2 * ImGui::GetStyle().FramePadding.x;
+    return ImGui::CalcTextSize(label, nullptr, true).x + 2 * ImGui::GetStyle().FramePadding.x + (iconFor(label) == Icon::None ? 0.f : iconSpace());
+}
+
+float signWidth() { return iconSize() + 2 * ImGui::GetStyle().FramePadding.x; }
+
+bool signButton(const Style& s, const char* label, bool active) {
+    return lit(active, s.theme.accent, s.theme.onAccent, [&] { return signedButton(label, iconFor(label), false, ImVec2(0, 0)); });
+}
+
+float toolWidth(const Style& s, const char* label) {
+    return std::max(3.4f * s.px, s.small->CalcTextSizeA(s.small->FontSize, FLT_MAX, 0.f, label).x + 0.8f * s.px);
+}
+
+bool toolButton(const Style& s, const char* label, bool active) {
+    return lit(active, s.theme.accent, s.theme.onAccent, [&] {
+        const ImVec2 size(toolWidth(s, label), 2.9f * s.px);
+        const ImU32 ink = ImGui::GetColorU32(ImGuiCol_Text);
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0, 0, 0, 0));
+        const bool hit = ImGui::Button(label, size);
+        ImGui::PopStyleColor();
+        const ImVec2 a = ImGui::GetItemRectMin();
+        drawIcon(ImGui::GetWindowDrawList(), iconFor(label), ImVec2(a.x + 0.5f * size.x, a.y + 1.05f * s.px), 1.25f * s.px, ink);
+        textAt(s.small, ImVec2(a.x, a.y + size.y - s.small->FontSize - 0.2f * s.px), size.x, 0.5f, ink, label);
+        return hit;
+    });
 }
 
 bool button(const Style& s, const char* label, bool active, ImVec2 size) {
@@ -216,15 +281,8 @@ bool button(const Style& s, const char* label, bool active, ImVec2 size) {
 }
 
 bool litButton(const Style&, const char* label, bool on, ImVec4 color, ImVec4 ink, ImVec2 size) {
-    if (on) {
-        ImGui::PushStyleColor(ImGuiCol_Button, color);
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, color);
-        ImGui::PushStyleColor(ImGuiCol_ButtonActive, color);
-        ImGui::PushStyleColor(ImGuiCol_Text, ink);
-    }
-    const bool hit = ImGui::Button(label, size);
-    if (on) ImGui::PopStyleColor(4);
-    return hit;
+    const Icon icon = iconFor(label);
+    return lit(on, color, ink, [&] { return icon == Icon::None ? ImGui::Button(label, size) : signedButton(label, icon, true, size); });
 }
 
 bool toggle(const Style& s, const char* id, bool on) {

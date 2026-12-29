@@ -245,7 +245,7 @@ void drawTrackPreset(const Style& s, PanelState& state, AudioEngine& engine, Pre
          (own ? "Save over this preset." : "Save as a preset of your own."));
     explain(s, "preset");
     ImGui::SameLine(0, gap);
-    if (button(s, "More…")) {
+    if (signButton(s, "More…")) {
         state.nameBuffer = current;
         ImGui::OpenPopup("Manage");
     }

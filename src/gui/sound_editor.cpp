@@ -339,16 +339,17 @@ public:
         const char* const need = "\n\nFirst choose a part: drag across the picture.";
         const auto needs = [&](const std::string& what) { return chosen ? what : what + need; };
 
-        if (tool("Keep only this", chosen, needs(it_.track ? "Everything else becomes silent. What you keep stays in its place in the loop." : "Cut everything else away."))) keepOnly();
-        if (tool("Cut out", chosen && part.frames() < all.frames(), needs(it_.track ? "Take this part out. What follows moves up, and the end is filled with silence." : "Take this part out. What follows moves up.") + "\n(Delete)")) cutOut();
+        if (tool("Keep", chosen, needs(it_.track ? "Keep only this. Everything else becomes silent. What you keep stays in its place in the loop." : "Keep only this. Everything else is cut away."))) keepOnly();
+        if (tool("Cut", chosen && part.frames() < all.frames(), needs(it_.track ? "Take this part out. What follows moves up, and the end is filled with silence." : "Take this part out. What follows moves up.") + "\n(Delete)")) cutOut();
         if (tool("Silence", chosen, needs("Make this part silent. Everything stays in its place."))) apply(ed_, v_, it_, withSilence(now, part));
         if (tool("Copy", chosen, needs("Remember this part, to put it somewhere else with Paste.") + "\n(" SYNTH_CTRL "+C)")) copy();
         if (tool("Paste", canPaste(), "Put the copied part where you clicked. It replaces what is there." + std::string(canPaste() ? "" : "\n\nFirst copy a part.") + "\n(" SYNTH_CTRL "+V)")) paste();
-        first_ = true;
+        gap();
         const std::string whole = chosen ? "" : "\n\nNothing is chosen, so it is about the whole recording.";
         if (tool("Quieter", true, "2 dB quieter. Click again for more." + whole)) apply(ed_, v_, it_, withGain(now, target, 1.f / kStep));
         if (tool("Louder", true, "2 dB louder. Click again for more. Red places are too loud." + whole)) apply(ed_, v_, it_, withGain(now, target, kStep));
-        if (tool("As loud as possible", true, "Make it as loud as it can be without distortion." + whole)) normalize(target);
+        if (tool("Loudest", true, "As loud as it can be without distortion." + whole)) normalize(target);
+        gap();
         const SoundRange in = chosen ? part : SoundRange{0, v_.mark}, out = chosen ? part : SoundRange{v_.mark, all.to};
         if (tool("Fade in", in.frames() > 0, chosen ? "Let this part come in slowly." : "From the beginning to the line, let it come in slowly.\n\nClick where the fade should end, or choose a part.")) apply(ed_, v_, it_, withFade(now, in, true));
         if (tool("Fade out", out.frames() > 0, chosen ? "Let this part go away slowly." : "From the line to the end, let it go away slowly.\n\nClick where the fade should begin, or choose a part.")) apply(ed_, v_, it_, withFade(now, out, false));
@@ -374,11 +375,16 @@ public:
     }
 
 private:
+    /// Go on in the same row if there is room.
+    void next(const char* label) {
+        if (!first_) flow(toolWidth(s_, label), gap_ ? 1.1f * s_.px : 0.25f * s_.px);
+        first_ = gap_ = false;
+    }
+    void gap() { gap_ = true; }
     bool tool(const char* label, bool can, const std::string& what) {
-        if (!first_) flow(buttonWidth(label));
-        first_ = false;
+        next(label);
         ImGui::BeginDisabled(!can);
-        const bool clicked = button(s_, label);
+        const bool clicked = toolButton(s_, label);
         ImGui::EndDisabled();
         hint(what);
         explain(s_, "edit.tools");
@@ -415,20 +421,20 @@ private:
     }
     /// Only for takes: they have a loop to be in time with.
     void timing() {
-        first_ = true;
+        gap();
         const int64_t by = std::llround(kNudge * it_.rate);
         if (tool("Earlier", true, "Move the whole take 10 ms earlier. Good for a voice that is a little late.")) apply(ed_, v_, it_, shifted(v_.history.sound(), -by));
         if (tool("Later", true, "Move the whole take 10 ms later.")) apply(ed_, v_, it_, shifted(v_.history.sound(), by));
-        flow(buttonWidth("Snap to beats"));
-        if (button(s_, "Snap to beats", ed_.snap)) ed_.snap = !ed_.snap;
-        hint(ed_.snap ? "What you choose begins and ends exactly on a line of the picture. From near, there are more lines." : "Let what you choose begin and end exactly on the beat.");
+        next("Snap");
+        if (toolButton(s_, "Snap", ed_.snap)) ed_.snap = !ed_.snap;
+        hint(ed_.snap ? "Snap to beats is on. What you choose begins and ends exactly on a line of the picture. From near, there are more lines." : "Snap to beats: let what you choose begin and end exactly on the beat.");
     }
 
     const Style& s_;
     Editor& ed_;
     Session& v_;
     const Subject& it_;
-    bool first_ = true;
+    bool first_ = true, gap_ = false;  // where the next tool goes
 };
 
 /// Play, undo, what is chosen, and zoom.
@@ -445,16 +451,16 @@ void topRow(const Style& s, Editor& ed, Session& v, const Subject& it, AudioEngi
     }
     ImGui::SameLine();
     ImGui::BeginDisabled(!v.history.canUndo());
-    if (button(s, "Undo")) step(ed, v, it, true);
+    if (signButton(s, "Undo")) step(ed, v, it, true);
     ImGui::EndDisabled();
-    hint("Take the last edit back (" SYNTH_CTRL "+Z). You can go back all the way to the original.");
+    hint("Undo: take the last edit back (" SYNTH_CTRL "+Z). You can go back all the way to the original.");
     ImGui::SameLine();
     ImGui::BeginDisabled(!v.history.canRedo());
-    if (button(s, "Redo")) step(ed, v, it, false);
+    if (signButton(s, "Redo")) step(ed, v, it, false);
     ImGui::EndDisabled();
-    hint("Do it again after all (" SYNTH_CTRL "+Y).");
+    hint("Redo: do it again after all (" SYNTH_CTRL "+Y).");
 
-    const float zoomW = 2 * em::kRow * s.px + buttonWidth("Show all") + 2 * ImGui::GetStyle().ItemSpacing.x;
+    const float zoomW = 2 * signWidth() + buttonWidth("Show all") + 2 * ImGui::GetStyle().ItemSpacing.x;
     const auto seconds = [&](int64_t frames) { return static_cast<double>(frames) / it.rate; };
     const std::string text = chosen ? timeText(seconds(v.selection.from)) + " to " + timeText(seconds(v.selection.to)) + "  (" + timeText(seconds(v.selection.frames())) + ")"
                                     : timeText(seconds(v.mark)) + " of " + timeText(seconds(soundFrames(v.history.sound())));
@@ -465,11 +471,11 @@ void topRow(const Style& s, Editor& ed, Session& v, const Subject& it, AudioEngi
     ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), right - zoomW));
     const double center = chosen ? static_cast<double>(v.selection.from + v.selection.to) * 0.5 : static_cast<double>(v.mark);
     const double inView = center > v.from && center < v.to ? center : 0.5 * (v.from + v.to);
-    if (button(s, "−###out", false, s.size(em::kRow, em::kRow))) zoom(v, inView, 2.0);
-    hint("See more of the sound. The mouse wheel does it too.");
+    if (signButton(s, "Zoom out")) zoom(v, inView, 2.0);
+    hint("Zoom out: see more of the sound. The mouse wheel does it too.");
     ImGui::SameLine();
-    if (button(s, "+###in", false, s.size(em::kRow, em::kRow))) zoom(v, inView, 0.5);
-    hint("Look closer. The mouse wheel does it too, and with Shift it moves sideways.");
+    if (signButton(s, "Zoom in")) zoom(v, inView, 0.5);
+    hint("Zoom in: look closer. The mouse wheel does it too, and with Shift it moves sideways.");
     ImGui::SameLine();
     if (button(s, "Show all", v.whole)) v.whole = true;
 }

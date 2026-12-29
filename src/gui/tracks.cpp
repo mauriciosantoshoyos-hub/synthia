@@ -145,11 +145,12 @@ void drawTrack(const Style& s, PanelState& state, AudioEngine& engine, PresetSto
     const float row = em::kRow * s.px, gap = 0.2f * s.px, space = ImGui::GetStyle().ItemSpacing.x;
     const ImVec2 square(row, row);
     const float menuW = 11.f * s.px, lengthW = 5.6f * s.px, slotW = 3.1f * s.px;
-    const float presetW = 2 * row + menuW + buttonWidth("Save Preset") + buttonWidth("More…") + 4 * gap;
+    const float presetW = 2 * row + menuW + buttonWidth("Save Preset") + signWidth() + 4 * gap;
     const float notesW = 5.6f * s.px, line = ImGui::GetContentRegionAvail().x;
-    const float recW = buttonWidth("● Rec"), loopW = buttonWidth("Loop"), clearW = buttonWidth("Clear");
+    const float recW = buttonWidth("● Rec"), loopW = buttonWidth("Loop"), clearW = signWidth();
     // In the narrowest windows, this button gives way, or the last one would be cut off.
-    const float others = recW + loopW + slotW + lengthW + clearW + row + 6 * gap;
+    const float editW = buttonWidth("Edit");
+    const float others = recW + loopW + slotW + lengthW + clearW + row + 6 * gap + (mic ? editW + gap : 0.f);
     const float intoW = std::clamp(line - others, 4.6f * s.px, 8.6f * s.px);
     const float loopRow = others + intoW, muteW = 2 * row + gap;
     // The picture takes what is left of the line. In a narrow window everything about the loop gets its own line.
@@ -210,9 +211,8 @@ void drawTrack(const Style& s, PanelState& state, AudioEngine& engine, PresetSto
     loopLength(s, loop, lengthW, !mic);
     const auto picture = [&] {
         if (mic) {
-            const float editW = buttonWidth("Edit");
             const bool can = all.loopFilled(loop.slot()) && !loop.recording();
-            takePicture(s, engine, all, ImVec2(pictureW - editW - gap, row));
+            takePicture(s, engine, all, ImVec2(pictureBelow ? pictureW - editW - gap : pictureW, row));
             if (can && ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) editTake(state, track, loop.slot());
             hint("What you sang, over " + std::string(kLoopBarNames[loop.choice(Looper::PBars)]) + ". Double-click to edit it.\n\nA take keeps its speed: at another tempo it no longer fits, so set the tempo first.");
             explain(s, "mic.take");
@@ -236,12 +236,12 @@ void drawTrack(const Style& s, PanelState& state, AudioEngine& engine, PresetSto
     ImGui::SameLine(0, gap);
     const bool undo = mic && !all.loopFilled(loop.slot()) && all.mic().takes().hasBefore(loop.slot());
     ImGui::BeginDisabled(!undo && !all.loopFilled(loop.slot()));
-    if (button(s, undo ? "Undo###clear" : "Clear###clear", false, ImVec2(clearW, 0))) {
+    if (signButton(s, undo ? "Undo###clear" : "Clear###clear")) {
         if (undo) all.mic().takes().bringBack(loop.slot());
         else all.clearLoop(loop.slot());
     }
     ImGui::EndDisabled();
-    hint(undo ? "Bring the take back." : mic ? "Take this take away. Until you record another one, the button brings it back." : "Erase the loop.");
+    hint(undo ? "Bring the take back." : mic ? "Clear: take this take away. Until you record another one, the button brings it back." : "Clear: erase the loop.");
     mappable(s, idOf(track, "loop.clear"));
     ImGui::SameLine(0, gap);
     ImGui::BeginDisabled(tracks.trackCount() <= 1);

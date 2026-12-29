@@ -777,7 +777,7 @@ void drawMicSound(const Style& s, PanelState& state, AudioEngine& engine, Track&
     if (l.diagram) micArrows(s, o, l);
     beginCard(s, "microphone", o, l.noise, CardKind::Source, "Microphone");
     explainWindow(s, "mic");
-    const float hearW = 6.f * s.px;
+    const float hearW = buttonWidth("Hear me");
     titleRight(hearW);
     hearButton(s, v.mic(), "voice" + std::to_string(engine.tracks().selectedIndex() + 1) + ".mic.hear", ImVec2(hearW, 0));
     const float column = 6.5f * s.px;
