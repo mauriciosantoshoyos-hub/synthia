@@ -153,13 +153,16 @@ void Recorder::choose(const fs::path& path) {
 void Recorder::eject() {
     playing_ = false;
     ask([this] {
+        keepEdits(false);
         scan_.reset();
         player_.reset();
         length_ = 0.0;
         startPlayback(0);
         const std::lock_guard lock(mutex_);
         chosen_.clear();
+        edits_ = {};
         peaks_.clear();
+        ++peakVersion_;
     });
 }
 
@@ -176,11 +179,25 @@ void Recorder::play() {
         return;
     }
     if (length_ <= 0.0) return;
-    if (position() >= length_ - 0.001) {
-        ask([this] { startPlayback(0); });
+    const bool atEnd = position() >= length_ - 0.001;
+    if (atEnd || partOnly_) {  // after a part, go on behind it
+        const uint64_t from = atEnd ? 0 : playFrame_.load();
+        ask([this, from] { startPlayback(from); });
         feedDone_ = false;  // or the audio thread would still see the end
     }
     playing_ = true;
+}
+
+void Recorder::play(double from, double to) {
+    if (mixWanted_ || length_ <= 0.0) return;
+    const double rate = static_cast<double>(rate_.load());
+    const uint64_t a = static_cast<uint64_t>(std::clamp(from, 0.0, length_.load()) * rate);
+    const uint64_t b = std::max(a + 1, static_cast<uint64_t>(std::clamp(to, 0.0, length_.load()) * rate));
+    playing_ = false;
+    ask([this, a, b] {
+        startPlayback(a, b);
+        playing_ = true;
+    });
 }
 
 void Recorder::pause() { playing_ = false; }
@@ -196,12 +213,60 @@ std::vector<float> Recorder::picture(int count) const {
     std::vector<float> out(static_cast<std::size_t>(std::max(0, count)), 0.f);
     const std::lock_guard lock(mutex_);
     if (peaks_.empty() || out.empty()) return out;
-    for (std::size_t i = 0; i < out.size(); ++i) {
-        const std::size_t from = i * peaks_.size() / out.size();
-        const std::size_t to = std::max(from + 1, (i + 1) * peaks_.size() / out.size());
-        for (std::size_t k = from; k < std::min(to, peaks_.size()); ++k) out[i] = std::max(out[i], peaks_[k]);
+    // While something is recorded, nobody knows yet how long it will be.
+    const int64_t all = edits_.original > 0 ? soundFrames(edits_) : static_cast<int64_t>(peaks_.size()) * kPeakFrames, columns = count;
+    for (int64_t i = 0; i < columns; ++i) {
+        const SoundRange r{i * all / columns, std::max(i * all / columns + 1, (i + 1) * all / columns)};
+        const float level = edits_.original > 0 ? soundPeak(edits_, r, [this](int64_t a, int64_t b) { return peakIn(a, b); }) : peakIn(r.from, r.to);
+        out[static_cast<std::size_t>(i)] = std::min(1.f, level);
     }
     return out;
+}
+
+/// Return the loudest sample between two places of the file, as far as it was looked at. The mutex has to be locked.
+float Recorder::peakIn(int64_t from, int64_t to) const {
+    const int64_t count = static_cast<int64_t>(peaks_.size());
+    // Recording brings pieces of any size, so until the file was measured, the places are only about right.
+    const bool guess = !peaksExact_ && edits_.original > 0;
+    constexpr int64_t kEach = kPeakFrames;
+    const auto entry = [&](int64_t frame) { return guess ? frame * count / edits_.original : frame / kEach; };
+    float loudest = 0.f;
+    for (int64_t k = std::max<int64_t>(0, entry(from)); k <= entry(std::max(from, to - 1)) && k < count; ++k) loudest = std::max(loudest, peaks_[static_cast<std::size_t>(k)]);
+    return loudest;
+}
+
+float Recorder::originalPeak(int64_t from, int64_t to) const {
+    const std::lock_guard lock(mutex_);
+    return peakIn(from, to);
+}
+
+Sound Recorder::edits() const {
+    const std::lock_guard lock(mutex_);
+    return edits_;
+}
+
+bool Recorder::edited() const {
+    const std::lock_guard lock(mutex_);
+    return !chosen_.empty() && !untouched(edits_);
+}
+
+void Recorder::edit(const fs::path& path, Sound sound) {
+    {
+        const std::lock_guard lock(mutex_);
+        if (path != chosen_ || sound == edits_ || soundFrames(sound) == 0) return;
+        edits_ = std::move(sound);
+        length_ = static_cast<double>(soundFrames(edits_)) / static_cast<double>(originalRate_.load());
+    }
+    ask([this] { rebuildPlayer(); });
+}
+
+void Recorder::saveEdits() {
+    ask([this] { keepEdits(true); });
+}
+
+void Recorder::dropEdits() {
+    const std::lock_guard lock(mutex_);
+    edits_ = wholeSound(edits_.original);
 }
 
 std::optional<std::string> Recorder::takeMessage() {
@@ -368,7 +433,12 @@ void Recorder::run() {
         lock.unlock();
         const bool busy = work();
         lock.lock();
-        if (last) return;
+        if (last) {
+            lock.unlock();
+            keepEdits(false);
+            while (saveStep()) {}
+            return;
+        }
         wake_.wait_for(lock, std::chrono::milliseconds(busy || anyOpen() ? 5 : 50), [&] { return !jobs_.empty() || quit_; });
     }
 }
@@ -391,7 +461,8 @@ bool Recorder::work() {
     if (playNow) play();
     feedPlayback();
     scan();
-    return busy || scan_.has_value();
+    const bool saving = saveStep();
+    return busy || saving || scan_.has_value();
 }
 
 bool Recorder::drain(int index) {
@@ -420,7 +491,7 @@ bool Recorder::drain(int index) {
             float peak = 0.f;
             for (const float x : part) peak = std::max(peak, std::fabs(x));
             const std::lock_guard lock(mutex_);
-            peaks_.push_back(std::min(peak, 1.f));
+            peaks_.push_back(peak);
         }
     };
     bool busy = have > 0;
@@ -447,6 +518,7 @@ bool Recorder::drain(int index) {
 
 void Recorder::beginFile(int index, const Event& e) {
     Channel& c = *channels_[static_cast<std::size_t>(index)].load();
+    if (index == kMix) keepEdits(false);
     {
         const std::lock_guard lock(mutex_);
         const Source& s = sources_[static_cast<std::size_t>(index)];
@@ -454,7 +526,9 @@ void Recorder::beginFile(int index, const Event& e) {
         c.title = s.name;
         if (index == kMix) {
             peaks_.clear();
+            peaksExact_ = false;
             chosen_.clear();
+            edits_ = {};
         }
     }
     if (index == kMix) {
@@ -511,30 +585,118 @@ void Recorder::endFile(int index, uint64_t frames) {
 }
 
 void Recorder::loadChosen(const fs::path& path) {
-    auto reader = WavReader::open(path);
-    bool known = false;
+    const bool again = path == chosen();  // at another sample rate, for example
+    if (!again) keepEdits(false);
+    const auto reader = WavReader::open(path);
     {
         const std::lock_guard lock(mutex_);
-        known = chosen_.empty() && !peaks_.empty();  // it was just recorded, and drawn along the way
+        const bool known = chosen_.empty() && !peaks_.empty();  // it was just recorded, and drawn along the way
         chosen_ = reader ? path : fs::path{};
         if (!known || !reader) peaks_.clear();
+        if (!reader) edits_ = {};
+        else if (!again || edits_.original != static_cast<int64_t>(reader->frames())) edits_ = wholeSound(static_cast<int64_t>(reader->frames()));
+        replacing_ = known;
+        peaksExact_ = !known;
+        length_ = reader ? static_cast<double>(soundFrames(edits_)) / static_cast<double>(reader->sampleRate()) : 0.0;
+        if (reader) originalRate_ = reader->sampleRate();
+        ++peakVersion_;
     }
     scan_.reset();
+    scanned_.clear();
     player_.reset();
-    length_ = 0.0;
     if (!reader) {
         tell(path.filename().string() + " can't be played.");
         return;
     }
-    if (!known) scan_ = WavReader::open(path);
-    player_.emplace(std::move(*reader), static_cast<double>(rate_.load()));
+    scan_ = WavReader::open(path);
+    rebuildPlayer();
     startPlayback(0);
-    length_ = static_cast<double>(player_->frames()) / static_cast<double>(rate_.load());
+}
+
+/// Play the chosen recording with its edits, from the same time on as before.
+void Recorder::rebuildPlayer() {
+    fs::path path;
+    Sound sound;
+    {
+        const std::lock_guard lock(mutex_);
+        path = chosen_;
+        sound = edits_;
+    }
+    if (path.empty()) return;
+    auto reader = WavReader::open(path);
+    if (!reader) return;
+    player_.emplace(SoundReader(std::move(*reader), std::move(sound)), static_cast<double>(rate_.load()));
+    startPlayback(std::min(playFrame_.load(), player_->frames()));
+}
+
+/// Begin to write the edited recording into a file of its own. It is written step by step, so that a recording that
+/// starts at the same moment doesn't have to wait.
+void Recorder::keepEdits(bool thenChoose) {
+    Save save;
+    {
+        const std::lock_guard lock(mutex_);
+        if (chosen_.empty() || untouched(edits_)) return;
+        save.from = chosen_;
+        save.sound = edits_;
+        save.thenChoose = thenChoose;
+    }
+    if (std::any_of(saves_.begin(), saves_.end(), [&](const Save& s) { return s.from == save.from && s.sound == save.sound; })) return;
+    auto reader = WavReader::open(save.from);
+    if (!reader) return tell(save.from.filename().string() + " is gone, so its edits can't be saved.");
+    const std::string old = save.from.stem().string();
+    std::string what = old.size() > 18 ? old.substr(18) : old;
+    if (!what.ends_with("-edited")) what += "-edited";
+    const std::string name = recordingName(std::chrono::system_clock::to_time_t(std::chrono::system_clock::now()), what);
+    std::error_code ec;
+    save.to = save.from.parent_path() / (name + ".wav");
+    for (int n = 2; n < 100 && fs::exists(save.to, ec); ++n) save.to = save.from.parent_path() / (name + "-" + std::to_string(n) + ".wav");
+    save.reader.emplace(std::move(*reader), save.sound);
+    save.writer = WavWriter::create(save.to, save.reader->sampleRate(), save.reader->bits());
+    if (!save.writer) return tell("The edited recording can't be written to " + save.from.parent_path().string() + ".");
+    saves_.push_back(std::move(save));
+}
+
+/// Write some more of what keepEdits() began. Returns whether there is more to do.
+bool Recorder::saveStep() {
+    if (saves_.empty()) return false;
+    Save& s = saves_.front();
+    std::vector<float> part(2 * 8192);
+    bool ok = true, done = false;
+    for (int i = 0; i < 32 && ok && !done; ++i) {
+        const std::size_t got = s.reader->read(part);
+        done = got == 0;
+        ok = done || s.writer->write(std::span(part).first(2 * got));
+    }
+    if (ok && !done) return true;
+    const bool clipped = s.writer->clipped();
+    ok = s.writer->close() && ok;
+    const Save finished = {s.from, s.to, s.sound, s.thenChoose};
+    saves_.pop_front();
+    std::error_code ec;
+    if (!ok) {
+        fs::remove(finished.to, ec);
+        tell("The edited recording couldn't be written. The disk may be full.");
+        return !saves_.empty();
+    }
+    ++filesWritten_;
+    tell("Saved your edits as " + finished.to.filename().string() + ". The original is still there." +
+         (clipped ? " It is too loud in places. Make it quieter there, or it sounds distorted." : ""));
+    bool choose = false;
+    {
+        const std::lock_guard lock(mutex_);
+        choose = finished.thenChoose && chosen_ == finished.from && edits_ == finished.sound;
+        if (choose) edits_ = wholeSound(edits_.original);  // they are in a file now
+    }
+    if (choose) loadChosen(finished.to);
+    return !saves_.empty();
 }
 
 /// Make the player go on from `frame`, once the audio thread has thrown away what was queued.
-void Recorder::startPlayback(uint64_t frame) {
+/// @param end Where to stop, or 0 for the end of the recording.
+void Recorder::startPlayback(uint64_t frame, uint64_t end) {
     seekTo_ = frame;
+    playEnd_ = end;
+    partOnly_ = end > 0;
     fedAll_ = false;
     feedDone_ = false;
     flush_ = true;
@@ -543,7 +705,7 @@ void Recorder::startPlayback(uint64_t frame) {
 void Recorder::feedPlayback() {
     if (!player_ || flush_.load(std::memory_order_acquire)) return;
     if (seekTo_) {
-        player_->seek(*seekTo_);
+        player_->seek(*seekTo_, playEnd_);
         playFrame_ = std::min(*seekTo_, player_->frames());
         seekTo_.reset();
     }
@@ -565,12 +727,19 @@ void Recorder::scan() {
         const std::size_t got = scan_->read(part);
         if (got == 0) {
             scan_.reset();
+            if (!replacing_) return;
+            const std::lock_guard lock(mutex_);
+            peaks_ = std::move(scanned_);
+            peaksExact_ = true;
+            scanned_.clear();
+            ++peakVersion_;
             return;
         }
         float peak = 0.f;
         for (std::size_t k = 0; k < 2 * got; ++k) peak = std::max(peak, std::fabs(part[k]));
         const std::lock_guard lock(mutex_);
-        peaks_.push_back(std::min(peak, 1.f));
+        (replacing_ ? scanned_ : peaks_).push_back(peak);
+        ++peakVersion_;
     }
 }
 

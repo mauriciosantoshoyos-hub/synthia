@@ -72,6 +72,8 @@ public:
     std::filesystem::path chosen() const;
     /// @brief Play on from where it is, or from the start if it is at the end. Ends a recording of the mix first.
     void play();
+    /// @brief Play only a part. Places are in seconds.
+    void play(double from, double to);
     void pause();
     /// @param share 0 for the beginning, 1 for the end.
     void seek(double share);
@@ -80,8 +82,27 @@ public:
     double position() const;
     double length() const { return length_; }
 
-    /// @brief Return `count` levels, 0..1, that show how loud the recording is over time.
+    /// @brief Return `count` levels, 0..1, that show how loud the recording is over time, as it is after editing.
     std::vector<float> picture(int count) const;
+
+    /// @brief Return how the chosen recording is edited. It has no pieces while nothing is chosen.
+    Sound edits() const;
+    /// @brief Play the chosen recording like this from now on. Its file stays as it is.
+    /// @param path The recording that `sound` is about. If another one was chosen meanwhile, nothing happens.
+    void edit(const std::filesystem::path& path, Sound sound);
+    /// Whether the chosen recording has edits that are not in a file yet.
+    bool edited() const;
+    /// @brief Write the edited recording into a new file and choose that. Edits are also written, but without choosing
+    /// the new file, when another recording is chosen, a new one begins, or the program ends.
+    void saveEdits();
+    /// @brief Forget the edits, for example because the recording is going to be deleted.
+    void dropEdits();
+    /// @brief Return the loudest sample of the chosen file itself between two of its samples.
+    float originalPeak(int64_t from, int64_t to) const;
+    /// Samples per second in the chosen file.
+    int originalRate() const { return originalRate_; }
+    /// Changes whenever originalPeak() may return something else.
+    int peakVersion() const { return peakVersion_; }
     /// @brief Return the next thing the user should know, such as a full disk.
     std::optional<std::string> takeMessage();
     /// Changes whenever a file was finished.
@@ -148,8 +169,12 @@ private:
     void endFile(int index, uint64_t frames);
     void feedPlayback();
     void loadChosen(const std::filesystem::path& path);
-    void startPlayback(uint64_t frame);
+    void rebuildPlayer();
+    void startPlayback(uint64_t frame, uint64_t end = 0);
     void scan();
+    float peakIn(int64_t from, int64_t to) const;
+    void keepEdits(bool thenChoose);
+    bool saveStep();
     void tell(std::string message);
 
     std::array<std::atomic<Channel*>, kChannels> channels_{};  // made when first needed, and kept
@@ -171,7 +196,21 @@ private:
     float playGain_ = 0.f;                 // audio thread
     std::optional<RateConverter> player_;  // file thread
     std::optional<WavReader> scan_;
+    std::vector<float> scanned_;           // while a recording that was drawn along the way is measured exactly
+    bool replacing_ = false;               // whether scan() fills that
     std::optional<uint64_t> seekTo_;
+    uint64_t playEnd_ = 0;                 // where to stop, or 0 for the end
+    std::atomic<bool> partOnly_{false};    // whether that is set
+    std::atomic<int> originalRate_{48000}, peakVersion_{0};
+    /// An edited recording on its way into a new file.
+    struct Save {
+        std::filesystem::path from, to;
+        Sound sound;
+        bool thenChoose = false;
+        std::optional<SoundReader> reader{};
+        std::optional<WavWriter> writer{};
+    };
+    std::deque<Save> saves_;
     bool fedAll_ = false;
 
     mutable std::mutex mutex_;  // guards the rest; the audio thread never takes it
@@ -180,7 +219,9 @@ private:
     std::array<Source, kChannels> sources_;
     std::deque<std::string> messages_;
     std::vector<float> peaks_;  // of the recording that is shown, one per kPeakFrames
+    bool peaksExact_ = false;   // each one really stands for kPeakFrames
     std::filesystem::path chosen_;
+    Sound edits_;               // how the chosen one is played
     bool playAfterRecording_ = false;
     bool quit_ = false;
     std::thread thread_;

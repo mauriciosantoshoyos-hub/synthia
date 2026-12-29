@@ -2,6 +2,7 @@
 #pragma once
 
 #include "control/controllers.h"
+#include "edit/sound_edit.h"
 #include "engine/audio_engine.h"
 #include "gui/prefs.h"
 #include "gui/theme.h"
@@ -11,6 +12,7 @@
 #include <array>
 #include <utility>
 #include <deque>
+#include <filesystem>
 #include <map>
 #include <memory>
 #include <optional>
@@ -104,6 +106,42 @@ struct PanelState {
         int replacements = 0;               // PresetStore::replacements() right after that
     };
     Exports exports;
+    /// The window that edits takes and recordings of the mix.
+    struct SoundEditor {
+        /// What the editor knows about one sound. It is kept when another one is edited, so that Undo still works.
+        struct Session {
+            TakePtr original{}, shown{};     // of a take: before editing, and as it plays now
+            std::filesystem::path path{};    // of a recording of the mix
+            EditHistory history = newHistory(0);
+            std::shared_ptr<WavReader> file{};
+            SoundRange selection{};          // in samples, as is the rest
+            int64_t mark = 0;                // where a click was
+            double from = 0.0, to = 0.0;     // what the picture shows
+            bool whole = true;               // that is everything
+            Sound copied{};
+            int64_t anchor = 0;              // the end of the selection that stays while the other one is dragged
+            float pressedAt = 0.f;
+            bool moved = false, keepAll = false;
+            int revision = 0;                // changes with the sound
+            /// The picture, and what it was made from.
+            struct Drawn {
+                int revision = -1, version = 0, columns = 0;
+                double from = 0.0, to = 0.0;
+                std::vector<float> levels{};
+                bool sameAs(const Drawn& o) const {
+                    return revision == o.revision && version == o.version && columns == o.columns && from == o.from && to == o.to;
+                }
+            } drawn{};
+        };
+        bool open = false, focused = false;
+        bool appeared = false;               // since the last frame
+        int track = -1;                      // of a take, or -1 for the mix
+        int slot = 0;                        // and its loop
+        bool snap = false;                   // to beats
+        int made = 0;                        // takes made so far, for their names
+        std::map<std::pair<int, int>, Session> sessions;  // by track and loop
+    };
+    SoundEditor soundEditor;
     std::string droppedPath;      // a file or folder that was dropped on the window; set by the host
     std::vector<Recording> recordings;       // in the mix's folder
     bool tapeReady = false;                  // the newest recording was put in at the start

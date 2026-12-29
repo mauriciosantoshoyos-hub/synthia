@@ -60,6 +60,15 @@ constexpr auto kTopics = std::to_array<HelpTopic>({
      "One recording of your voice. Each loop, A to H, has room for one. The recording itself is dry, so you can change the effects afterwards.\n\n"
      "Recording again replaces what you sing over, and only that. The letter next to it brings back the take before, and Clear can be undone.\n\n"
      "A take keeps its speed. If you change the tempo afterwards, it no longer fits, and the picture says at which tempo it was sung."},
+    {"edit", "Sound editor",
+     "Changes a recording: a take of a mic track, or a recording of the full mix. Open it with Edit next to the picture, or double-click the picture. For a take on the timeline, right-click its block.\n\n"
+     "The original is never changed, and Undo goes back all the way. A take plays with your edits at once. An edited mix is saved as a new recording: with the button, or by itself when you go on to something else."},
+    {"edit.picture", "Picture of the sound",
+     "Drag across it to choose a part. Drag one end of the part to change it. A click sets the line where Paste and the fades work and where playing begins, and a double-click chooses everything.\n\n"
+     "The mouse wheel looks closer, and with Shift it moves sideways. Red places are too loud."},
+    {"edit.tools", "Editing",
+     "These work on the part you chose. Keep only this, Cut out, Silence and Copy need one. The others work on the whole recording if nothing is chosen.\n\n"
+     "A take always stays as long as its loop. Cut out moves the rest up and leaves silence at the end. Silence leaves everything in its place. Earlier and Later move the whole take, if you sang a little late or early."},
     {"mic.delay", "Delay",
      "What you hear left the computer a moment ago, and your voice takes a moment to get in. Recordings are moved back by that much, so that they are in time.\n\n"
      "Measure plays five clicks and listens for them. Do it once for your equipment, with speakers, or with the microphone at your headphones."},

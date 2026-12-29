@@ -92,6 +92,12 @@ public:
         if (at(slot).now) at(slot).before = at(slot).now;
         put(slot, std::move(take));
     }
+    /// @brief Put an edited take in the place of the one it was made from. The one before both stays the one that can
+    /// be brought back.
+    void swapIn(int slot, TakePtr take) {
+        const std::lock_guard lock(mutex_);
+        put(slot, std::move(take));
+    }
     bool hasBefore(int slot) const {
         const std::lock_guard lock(mutex_);
         return at(slot).before != nullptr;

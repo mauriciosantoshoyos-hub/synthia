@@ -56,6 +56,8 @@ add_library(synth_core STATIC
   src/control/controllers.cpp
   src/control/mapper.cpp
   src/control/targets.cpp
+  src/edit/sound_edit.cpp
+  src/edit/take_edit.cpp
   src/mic/mic_input.cpp
   src/mic/mic_part.cpp
   src/mic/take_file.cpp
@@ -95,6 +97,7 @@ add_library(synth_panel STATIC
   src/gui/prefs.cpp
   src/gui/project_panel.cpp
   src/gui/song_panel.cpp
+  src/gui/sound_editor.cpp
   src/gui/tape_panel.cpp
   src/gui/theme.cpp
   src/gui/tracks.cpp
@@ -138,6 +141,7 @@ add_executable(synth_tests
   tests/test_song.cpp
   tests/test_tape.cpp
   tests/test_main.cpp
+  tests/test_edit.cpp
   tests/test_mic.cpp
   tests/test_midi_bytes.cpp
   tests/test_modules.cpp

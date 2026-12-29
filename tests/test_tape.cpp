@@ -450,3 +450,142 @@ TEST_CASE("a controller can record and play the mix") {
     CHECK(targets.find("mix.play")->light() == Light::Dark);
     targets.find("mix.play")->press();
 }
+
+TEST_CASE("an edited recording plays as edited, and its file stays as it was") {
+    Studio s;
+    s.engine->tracks().mixer().setTrackPan(0, 0.5f);
+    s.run(1000, {noteOnEvent(0, 57, 100)});
+    s.tape.recordMix(true);
+    const auto heard = s.run(48000);
+    s.tape.recordMix(false);
+    s.run(256, {noteOffEvent(0, 57)});
+    s.run(200000);
+    const auto path = s.tape.chosen();
+    const auto before = bytesOf(path);
+    REQUIRE(soundFrames(s.tape.edits()) == 48000);
+    CHECK_FALSE(s.tape.edited());
+
+    const Sound cut = withoutPart(s.tape.edits(), {12000, 24000});
+    s.tape.edit("another.wav", cut);
+    CHECK_FALSE(s.tape.edited());
+    s.tape.edit(path, cut);
+    CHECK(s.tape.edited());
+    CHECK(s.tape.length() == doctest::Approx(0.75));
+    s.tape.settle();
+    s.run(256);
+    s.tape.settle();
+    s.tape.play();
+    const auto played = s.run(48000);
+    CHECK_FALSE(s.tape.playing());
+    CHECK(s.tape.position() == doctest::Approx(0.75));
+    const auto same = [&](std::size_t at, std::size_t from) {
+        float off = 0.f;
+        for (std::size_t i = 0; i < 2 * 8000; ++i) off = std::max(off, std::fabs(played[2 * at + i] - heard[2 * from + i]));
+        return off;
+    };
+    CHECK(same(2000, 2000) < 1.0e-6f);
+    CHECK(same(14000, 26000) < 1.0e-6f);
+    CHECK(bytesOf(path) == before);
+
+    // The picture shows the edited sound.
+    s.tape.edit(path, withSilence(s.tape.edits(), {18000, 36000}));
+    const auto drawn = s.tape.picture(4);
+    CHECK(drawn[0] > 0.01f);
+    CHECK(drawn[3] == 0.f);
+
+    // Saving makes a new file next to it and goes on with that.
+    s.messages();
+    s.tape.saveEdits();
+    s.tape.settle();
+    REQUIRE(s.files(".wav").size() == 2);
+    CHECK(s.tape.chosen() != path);
+    CHECK(s.tape.chosen().stem().string().ends_with("-mix-edited"));
+    CHECK_FALSE(s.tape.edited());
+    CHECK(s.messages().find("Saved your edits") != std::string::npos);
+    CHECK(readWav(s.tape.chosen()).size() == 2 * 36000);
+    CHECK(bytesOf(path) == before);
+    s.tape.saveEdits();
+    s.tape.settle();
+    CHECK(s.files(".wav").size() == 2);  // there was nothing new to save
+}
+
+TEST_CASE("a part of a recording plays alone, and Play goes on behind it") {
+    Studio s;
+    s.run(1000, {noteOnEvent(0, 57, 100)});
+    s.tape.recordMix(true);
+    s.run(96000);
+    s.tape.recordMix(false);
+    s.run(256, {noteOffEvent(0, 57)});
+    s.run(200000);
+    s.tape.settle();
+    s.engine->playRecording(0.5, 1.0);
+    s.tape.settle();
+    s.run(256);
+    s.tape.settle();
+    CHECK(s.tape.playing());
+    s.run(24000);
+    CHECK_FALSE(s.tape.playing());
+    CHECK(s.tape.position() == doctest::Approx(1.0).epsilon(0.001));
+    CHECK(peak(s.run(4800)) < 1.0e-4f);
+    s.tape.play();
+    s.tape.settle();
+    s.run(256);
+    s.tape.settle();
+    CHECK(s.tape.playing());
+    s.run(12000);
+    CHECK(s.tape.playing());
+    CHECK(s.tape.position() > 1.2);
+}
+
+TEST_CASE("edits are never lost: another recording, a new one, and the end of the program save them") {
+    TempDir folder("kept");
+    const auto edited = [&] {
+        int n = 0;
+        for (const Recording& r : listRecordings(folder.path(), ".wav")) n += r.name.find("-edited") != std::string::npos ? 1 : 0;
+        return n;
+    };
+    auto e = makeEngine();
+    std::filesystem::path first, second;
+    {
+        Recorder tape;
+        tape.setMixFormat({true, false, 16, folder.path().string()});
+        e->attach(&tape);
+        const auto record = [&] {
+            tape.recordMix(true);
+            render(*e, 9600);
+            tape.recordMix(false);
+            render(*e, 256);
+            tape.settle();
+            return tape.chosen();
+        };
+        const auto cut = [&] {
+            tape.edit(tape.chosen(), withoutPart(tape.edits(), {0, 4800}));
+            tape.settle();
+        };
+        first = record();
+        cut();
+        second = record();
+        CHECK(first != second);
+        CHECK(edited() == 1);
+        cut();
+        tape.choose(first);
+        tape.settle();
+        CHECK(edited() == 2);
+        CHECK_FALSE(tape.edited());  // the original is as it was
+        cut();
+        tape.prepare(44100.f);  // another sound card
+        tape.settle();
+        CHECK(tape.edited());
+        CHECK(tape.length() == doctest::Approx(0.1));
+        CHECK(edited() == 2);
+        tape.dropEdits();
+        tape.choose(second);
+        tape.settle();
+        CHECK(edited() == 2);
+        cut();
+        e->attach(nullptr);
+    }
+    CHECK(edited() == 3);
+    for (const Recording& r : listRecordings(folder.path(), ".wav"))
+        CHECK(WavReader::open(r.path)->frames() == (r.name.find("-edited") != std::string::npos ? 4800 : 9600));
+}

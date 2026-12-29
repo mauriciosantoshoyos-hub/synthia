@@ -5,6 +5,7 @@
 #include "gui/help_text.h"
 #include "gui/layout.h"
 #include "gui/theme.h"
+#include "mic/take_file.h"
 #include "core/files.h"
 #include "project/project.h"
 #include "tape/recorder.h"
@@ -705,4 +706,236 @@ TEST_CASE("a mic track fits into narrow windows, and its help knows everything")
         for (int i = 0; i < 3; ++i) p.frame();
     }
     for (const char* id : {"mic", "mic.level", "mic.hear", "mic.take", "mic.delay", "voices.add.mic", "voice2.mic.hear"}) CHECK(findHelp(id));
+}
+
+namespace {
+const ImGuiWindow* editorOf(Panel& p) {
+    p.frame();
+    for (const ImGuiWindow* w : GImGui->Windows)
+        if (w->Active && std::string(w->Name).ends_with("###sound editor")) return w;
+    return nullptr;
+}
+/// Click a button of the sound editor.
+bool use(Panel& p, const char* label) {
+    const ImGuiWindow* w = editorOf(p);
+    REQUIRE(w);
+    const ImGuiID id = ImHashStr(label, 0, w->ID);
+    // From below, because the picture at the top is large and has no buttons.
+    for (float y = w->Pos.y + w->Size.y - 4; y > w->Pos.y; y -= 11)
+        for (float x = w->Pos.x + 4; x < w->Pos.x + w->Size.x; x += 20) {
+            if (p.point(x, y) != id) continue;
+            p.click();
+            for (int i = 0; i < 4; ++i) p.frame();
+            return true;
+        }
+    return false;
+}
+/// Where a control of the sound editor is on the screen.
+ImRect areaOf(Panel& p, const char* label) {
+    const ImGuiWindow* w = editorOf(p);
+    REQUIRE(w);
+    const ImGuiID id = ImHashStr(label, 0, w->ID);
+    ImRect area(1e9f, 1e9f, -1e9f, -1e9f);
+    for (float y = w->Pos.y + 2; y < w->Pos.y + w->Size.y; y += 16)
+        for (float x = w->Pos.x + 2; x < w->Pos.x + w->Size.x; x += 8)
+            if (p.point(x, y) == id) area.Add(ImVec2(x, y));
+    REQUIRE(area.Min.x < area.Max.x);
+    return area;
+}
+void drag(Panel& p, ImVec2 from, ImVec2 to) {
+    p.point(from.x, from.y);
+    ImGui::GetIO().AddMouseButtonEvent(0, true);
+    p.frame();
+    p.point(0.5f * (from.x + to.x), to.y);
+    p.point(to.x, to.y);
+    ImGui::GetIO().AddMouseButtonEvent(0, false);
+    p.frame();
+    for (int i = 0; i < 30; ++i) p.frame();  // so that the next press isn't the second of two
+}
+void shortcut(Panel& p, ImGuiKey key) {
+    ImGui::GetIO().AddKeyEvent(ImGuiMod_Ctrl, true);
+    typeKey(p, key);
+    ImGui::GetIO().AddKeyEvent(ImGuiMod_Ctrl, false);
+    p.frame();
+}
+}  // namespace
+
+TEST_CASE("a take is edited with the mouse and with keys, plays at once, and can be undone") {
+    Panel p(1300, 1000);
+    p.presets.addTrack(*p.engine, true);
+    Track& t = p.engine->tracks().track(1);
+    const auto original = std::make_shared<Take>("t", 96000, 48000.f, 120.f);
+    for (int i = 0; i < 96000; ++i) original->put(i, 0.25f);
+    t.mic().takes().set(0, original);
+    const auto now = [&] { return t.mic().takes().get(0); };
+    REQUIRE(press(p, {"Edit"}));
+    REQUIRE(p.state.soundEditor.open);
+    REQUIRE(p.state.soundEditor.track == 1);
+    CHECK(now() == original);  // looking changes nothing
+
+    const ImRect area = areaOf(p, "sound");
+    const auto at = [&](float share) { return ImVec2(area.Min.x + share * area.GetWidth(), area.GetCenter().y); };
+    drag(p, at(0.25f), at(0.5f));
+    const PanelState::SoundEditor::Session& v = p.state.soundEditor.sessions.at({1, 0});
+    CHECK(v.selection.from == doctest::Approx(24000).epsilon(0.03));
+    CHECK(v.selection.to == doctest::Approx(48000).epsilon(0.03));
+    drag(p, at(0.5f), at(0.75f));  // take hold of its right end
+    CHECK(v.selection.from == doctest::Approx(24000).epsilon(0.03));
+    CHECK(v.selection.to == doctest::Approx(72000).epsilon(0.03));
+
+    REQUIRE(use(p, "Silence"));
+    CHECK(now() != original);
+    CHECK(now()->id() != original->id());
+    CHECK(validTakeId(now()->id()));
+    CHECK(now()->frames() == 96000);
+    CHECK(now()->at(12000) == 0.25f);
+    CHECK(now()->at(48000) == 0.f);
+    CHECK(now()->at(84000) == 0.25f);
+    CHECK(original->at(48000) == 0.25f);
+    REQUIRE(use(p, "Louder"));
+    REQUIRE(use(p, "Undo"));
+    REQUIRE(use(p, "Undo"));
+    CHECK(now() == original);
+    REQUIRE(use(p, "Redo"));
+    CHECK(now()->at(48000) == 0.f);
+    shortcut(p, ImGuiKey_Z);
+    CHECK(now() == original);
+
+    // Cut out: the rest moves up, and the take is as long as before.
+    typeKey(p, ImGuiKey_Delete);
+    CHECK(now()->frames() == 96000);
+    CHECK(now()->at(40000) == 0.25f);
+    CHECK(now()->at(60000) == 0.f);
+    CHECK(v.selection.frames() == 0);
+    shortcut(p, ImGuiKey_Z);
+
+    // Copy and paste, and everything at once.
+    drag(p, at(0.f), at(0.1f));
+    REQUIRE(use(p, "Silence"));
+    shortcut(p, ImGuiKey_C);
+    p.point(at(0.5f).x, at(0.5f).y);
+    p.click();
+    shortcut(p, ImGuiKey_V);
+    CHECK(now()->at(50000) == 0.f);
+    CHECK(now()->at(47000) == 0.25f);
+    CHECK(now()->at(70000) == 0.25f);
+    for (int i = 0; i < 3; ++i) shortcut(p, ImGuiKey_Z);
+    CHECK(now() == original);
+    shortcut(p, ImGuiKey_A);
+    REQUIRE(use(p, "As loud as possible"));
+    CHECK(now()->at(48000) == doctest::Approx(0.891).epsilon(0.001));
+    REQUIRE(use(p, "Later"));
+    CHECK(now()->at(200) == 0.f);
+    CHECK(now()->at(1000) == doctest::Approx(0.891).epsilon(0.001));
+
+    // Space plays the loop, and the wheel looks closer.
+    typeKey(p, ImGuiKey_Space);
+    CHECK(p.engine->clock().playing());
+    CHECK(t.looper().on());
+    typeKey(p, ImGuiKey_Space);
+    CHECK_FALSE(t.looper().on());
+    p.point(at(0.5f).x, at(0.5f).y);
+    ImGui::GetIO().AddMouseWheelEvent(0.f, 3.f);
+    p.frame();
+    p.frame();
+    CHECK(v.to - v.from < 60000.0);
+    CHECK(v.from < 48000.0);
+    CHECK(v.to > 48000.0);
+    REQUIRE(use(p, "Show all"));
+    CHECK(v.to - v.from == 96000.0);
+
+    // The take before the editing is what can be brought back, not a step of it.
+    CHECK_FALSE(t.mic().takes().hasBefore(0));
+    // While a new one is recorded there is nothing to edit, and a take that comes from elsewhere starts afresh.
+    now()->setOpen(true);
+    p.frame();
+    now()->setOpen(false);
+    t.mic().takes().set(0, std::make_shared<Take>("u", 48000, 48000.f, 120.f));
+    p.frame();
+    CHECK_FALSE(v.history.canUndo());
+    t.mic().takes().set(0, nullptr);
+    p.frame();
+    typeKey(p, ImGuiKey_Escape);
+    CHECK(p.state.soundEditor.open);  // it had nothing to edit, so it didn't take the key
+    REQUIRE(use(p, "Done"));
+    CHECK_FALSE(p.state.soundEditor.open);
+}
+
+TEST_CASE("a recording of the mix is edited, played in part and saved") {
+    Panel p(1300, 1000);
+    std::vector<float> out(512);
+    const auto run = [&](int blocks) {
+        for (int i = 0; i < blocks; ++i) p.engine->process(out.data(), 256, nullptr, 0);
+        p.recorder.settle();
+        p.frame();
+    };
+    p.frame();
+    p.engine->clock().setPlaying(false);
+    p.engine->pushMidi(noteOnEvent(0, 60, 100));
+    p.recorder.recordMix(true);
+    run(375);  // two seconds
+    p.recorder.recordMix(false);
+    run(2);
+    p.engine->pushMidi(noteOffEvent(0, 60));
+    run(600);
+    const auto path = p.recorder.chosen();
+    REQUIRE(press(p, {"tape", "Edit"}));
+    REQUIRE(p.state.soundEditor.open);
+    CHECK(p.state.soundEditor.track == -1);
+    const ImRect area = areaOf(p, "sound");
+    const auto at = [&](float share) { return ImVec2(area.Min.x + share * area.GetWidth(), area.GetCenter().y); };
+    drag(p, at(0.25f), at(0.75f));
+    REQUIRE(use(p, "###play"));
+    p.recorder.settle();
+    run(4);
+    CHECK(p.recorder.playing());
+    run(200);
+    CHECK_FALSE(p.recorder.playing());
+    CHECK(p.recorder.position() == doctest::Approx(1.5).epsilon(0.03));
+    REQUIRE(use(p, "Keep only this"));
+    CHECK(p.recorder.edited());
+    CHECK(p.recorder.length() == doctest::Approx(1.0).epsilon(0.03));
+    REQUIRE(use(p, "Fade out"));
+    p.recorder.settle();
+    REQUIRE(use(p, "Save as a new recording"));
+    p.recorder.settle();
+    for (int i = 0; i < 3; ++i) p.frame();
+    CHECK_FALSE(p.recorder.edited());
+    CHECK(p.recorder.chosen() != path);
+    CHECK(std::filesystem::exists(path));
+    CHECK(p.recorder.length() == doctest::Approx(1.0).epsilon(0.03));
+    CHECK(p.state.message.find("Saved your edits") != std::string::npos);
+    typeKey(p, ImGuiKey_Escape);
+    CHECK_FALSE(p.state.soundEditor.open);
+}
+
+TEST_CASE("the editor fits into every window, its controls differ, and it changes nothing in help mode") {
+    for (const float width : {480.f, 900.f, 1500.f}) {
+        CAPTURE(width);
+        Panel p(width, 800);
+        p.presets.addTrack(*p.engine, true);
+        const auto take = std::make_shared<Take>("t", 48000, 48000.f, 100.f);
+        p.engine->tracks().track(1).mic().takes().set(0, take);
+        p.state.soundEditor.open = p.state.soundEditor.appeared = true;
+        p.state.soundEditor.track = 1;
+        for (int i = 0; i < 4; ++i) p.frame();
+        const ImGuiWindow* w = GImGui->NavWindow;
+        REQUIRE(w);
+        REQUIRE(std::string(w->Name).ends_with("###sound editor"));
+        CHECK(w->Pos.x >= 0.f);
+        CHECK(w->Pos.y >= 0.f);
+        CHECK(w->Pos.x + w->Size.x <= width);
+        CHECK(w->Pos.y + w->Size.y <= 800.f);
+        CHECK(w->ContentSize.x <= w->Size.x);
+        CHECK(w->ContentSize.y <= w->Size.y);
+        CHECK(sweep(p, w->Rect()).size() >= (kSlowBuild ? 8 : 16));
+        p.state.help = true;
+        for (int i = 0; i < 2; ++i) p.frame();
+        for (const Spot& c : sweep(p, w->Rect(), 2.f)) {
+            p.point(c.x, c.y);
+            p.click();
+        }
+        CHECK(p.engine->tracks().track(1).mic().takes().get(0) == take);
+    }
+    for (const char* id : {"edit", "edit.picture", "edit.tools"}) CHECK(findHelp(id));
 }

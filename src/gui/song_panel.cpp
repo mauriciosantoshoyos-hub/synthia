@@ -4,6 +4,7 @@
 #include "core/param_text.h"
 #include "gui/keys.h"
 #include "gui/mic_panel.h"
+#include "gui/sound_editor.h"
 #include "gui/preset_menus.h"
 
 #include <algorithm>
@@ -126,6 +127,7 @@ void blockMenu(PanelState& state, Song& song, Track& track, int lane, const Song
     }
     const int end = std::min(block.end() + room, std::max(song.end(Song::kLanes), block.end()));
     if (ImGui::MenuItem("Stretch it to the next block, or the end", nullptr, false, end > block.end())) put({block.start, end - block.start, block.source});
+    if (track.mic().on() && ImGui::MenuItem("Edit the sound…", nullptr, false, track.loopFilled(block.source))) editTake(state, lane, block.source);
     if (ImGui::MenuItem("Delete", "Del")) {
         song.lane(lane).set(rest);
         state.songBlock.reset();

@@ -90,6 +90,14 @@ public:
         clock_.setPlaying(false);
         r->play();
     }
+    /// @brief Play a part of the chosen recording. The transport stops.
+    /// @param from,to Seconds in the recording as it is after editing.
+    void playRecording(double from, double to) {
+        Recorder* const r = recorder_;
+        if (!r) return;
+        clock_.setPlaying(false);
+        r->play(from, to);
+    }
 
     /// @brief Record the song into a file from its first bar to its end, and until its echoes have faded.
     /// @param on False stops both at once.

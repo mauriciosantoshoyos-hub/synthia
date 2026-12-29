@@ -55,6 +55,8 @@ The same words are used in this spec, the code and the panel.
 | **Export** | To save as a folder of files: *Save Project* for everything, *Export Track* for one track. |
 | **Mic track** | A track whose sound comes from a microphone. It plays takes and no notes. |
 | **Take** | One recording from the microphone, as long as the loop it was made for. Each loop of a mic track, A to H, has room for one. |
+| **Edit** | A change to a recording or a take, made in the **sound editor**. The original always stays. |
+| **Piece** | A stretch of the original that an edited sound plays, with its loudness and direction, or a stretch of silence. `SoundPiece` in the code. |
 | **Delay** (of the microphone) | How much later a voice arrives in Synthia than the singer heard the music. |
 
 ---
@@ -214,6 +216,20 @@ Take that plays ─────────┘
 10. **Two devices, two clocks.** About two blocks of sound wait between the microphone and the engine. If that drifts by a quarter of a block, it is read up to 0.4% faster or slower until it is back in the middle.
 11. **Takes are files of their own:** mono, 32-bit float WAV, named by the time and the loop. Setups keep theirs in `setups/<name>.takes/`, and projects in `takes/`. The JSON says `"mic": true` on the track, and `"take": {"id", "bpm"}` on a loop.
 12. **In a plugin,** a mic track stays silent. A DAW has audio tracks for that.
+13. **Takes can be edited;** see below.
+
+### Sound editor
+
+*Edit* stands next to every picture of recorded sound: at each mic track, and at the full mix. A double-click on the picture opens it too, and so does a right-click on a take's block in the song.
+
+1. **An edited sound is a list of pieces** of the original. The original's samples are never changed, so Undo goes all the way back, and editing an hour takes no longer than editing a second.
+2. **What it can do:** keep only a part, cut it out, silence it, copy and paste it over another place, 2 dB louder or quieter, as loud as possible (1 dB below the limit), fade in, fade out, reverse. For a take also: 10 ms earlier or later, and choosing parts exactly on the beat.
+3. **Without a chosen part,** loudness and Reverse work on everything, and the fades run from the beginning to the line or from the line to the end. The other tools need a part.
+4. **No edit clicks.** Where pieces meet that didn't belong together, each fades for 2 ms. Where only the loudness jumps, it glides.
+5. **A take keeps its length,** so that it still fits its loop. Every edit makes a new take, which the track plays at once. *Undo* in the editor steps through the edits; the Undo at the track still brings back the take from before the last recording.
+6. **A recording of the mix keeps its file.** It is played with its edits, and *Save as a new recording* writes them to a file whose name ends with `-edited`, in the original's quality. If another recording is chosen, a new one begins, or the program ends, unsaved edits are saved like that by themselves.
+7. **While a take or the mix is being recorded,** it can't be edited.
+8. **Keys in the editor:** Space plays, Delete cuts out, `Ctrl` with Z, Y, C, X, V and A as everywhere, Escape closes it. The wheel zooms, and with Shift it moves sideways.
 
 ### Sound path (mono, once per note)
 
@@ -254,7 +270,7 @@ Bypassed effects cost no CPU. Delay and reverb tails keep ringing after the note
 |---|---|
 | Track output (display only) | Scope, spectrum and level meter of the selected track, before the final mixer; no controls |
 | Final mixer | For each active track: level −inf to +6 dB (default 0; −60 dB and below is silence) and pan L–R (equal power, −3 dB in the middle); mute and solo (while any track in use is soloed, only soloed tracks are heard; mute wins over solo); master level −inf to +6 dB; a limiter on the master output that never lets the peak past 0.98 and leaves everything below it untouched (with a "limiting" light) |
-| Recorder: full mix | Record and play back. Always a WAV file: everything is baked in, the click is left out. Play, stop, back to the start, and a click on the picture to go somewhere. Playing a recording stops the transport, and starting to record stops playback. A recording made at another sample rate is converted. |
+| Recorder: full mix | Record and play back. Always a WAV file: everything is baked in, the click is left out. Play, stop, back to the start, and a click on the picture to go somewhere. It can be edited (Sound editor, above). Playing a recording stops the transport, and starting to record stops playback. A recording made at another sample rate is converted. |
 | Recorder: each track | A track's Rec records into any of: its loop (default), a MIDI file, a WAV file. The WAV is the track's finished sound before the mixer, so level, pan, mute and solo don't matter. The MIDI file holds the notes that were heard, including those of the sequencer, the loop and the arpeggiator, with pitch bend, mod wheel and tempo. Without the loop, Rec leaves the transport alone. A MIDI file can be loaded into any track's loop (up to 64 bars and 2048 notes), which plays it with that track's sound. |
 | Recorder: the song | Plays the song from bar 1, once, and records the full mix. It ends by itself when the output has been silent for 0.3 s after the last bar, or after 20 s. |
 | Recording format | For the mix and for each track on its own: 16-bit, 24-bit (default) or 32-bit float, and a folder (default `$XDG_MUSIC_DIR/Synthia` or `~/Music/Synthia`; on Windows, `Synthia` in the Music folder). The sample rate is the engine's. Names start with the time, such as `2026-12-24T081500-track-2-Pluck.wav`; no file is ever written over. |
@@ -385,13 +401,14 @@ synthia/
                 chorus + flanger + phaser + tremolo, delay + reverb
     notes/      held notes, arpeggiator, sequencer, loop, song, clock, step rates
     tape/       recorder, WAV and MIDI files
+    edit/       edited sounds as lists of pieces, and takes made from them
     control/    controller maps, targets, and the mapper between them
     midi/       input, and output for lights: ALSA, WinMM for Windows, CoreMIDI for macOS
     mic/        the microphone, takes, and what a mic track plays
     presets/    preset files and the preset store
     project/    projects and exported tracks, and rendering them into files
     gui/        layout, theme, analysis and prefs (no window needed, so they are tested);
-                widgets, cards, tracks, tape panel, song panel, mapping bar, help and app (drawing)
+                widgets, cards, tracks, tape panel, song panel, sound editor, mapping bar, help and app (drawing)
     standalone/ main, audio output, display scale, synth-render
     plugin/     DPF front end, host parameters
   third_party/  doctest, imgui, inter (license), nlohmann

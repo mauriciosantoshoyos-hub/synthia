@@ -4,6 +4,7 @@
 #include "core/param_text.h"
 #include "gui/mic_panel.h"
 #include "gui/preset_menus.h"
+#include "gui/sound_editor.h"
 #include "gui/project_panel.h"
 #include "gui/song_panel.h"
 #include "gui/tape_panel.h"
@@ -209,9 +210,18 @@ void drawTrack(const Style& s, PanelState& state, AudioEngine& engine, PresetSto
     loopLength(s, loop, lengthW, !mic);
     const auto picture = [&] {
         if (mic) {
-            takePicture(s, engine, all, ImVec2(pictureW, row));
-            hint("What you sang, over " + std::string(kLoopBarNames[loop.choice(Looper::PBars)]) + ". A take keeps its speed: at another tempo it no longer fits, so set the tempo first.");
+            const float editW = buttonWidth("Edit");
+            const bool can = all.loopFilled(loop.slot()) && !loop.recording();
+            takePicture(s, engine, all, ImVec2(pictureW - editW - gap, row));
+            if (can && ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) editTake(state, track, loop.slot());
+            hint("What you sang, over " + std::string(kLoopBarNames[loop.choice(Looper::PBars)]) + ". Double-click to edit it.\n\nA take keeps its speed: at another tempo it no longer fits, so set the tempo first.");
             explain(s, "mic.take");
+            ImGui::SameLine(0, gap);
+            ImGui::BeginDisabled(!can);
+            if (button(s, "Edit")) editTake(state, track, loop.slot());
+            ImGui::EndDisabled();
+            hint("Cut, silence, fade, make louder and more.");
+            explain(s, "edit");
             return;
         }
         loopPicture(s, loop, ImVec2(pictureW, row));

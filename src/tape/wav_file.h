@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "edit/sound_edit.h"
+
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
 #include <memory>
 #include <optional>
 #include <span>
+#include <utility>
 #include <vector>
 
 namespace synth {
@@ -53,6 +56,7 @@ class WavReader {
 public:
     static std::optional<WavReader> open(const std::filesystem::path& path);
     int sampleRate() const { return rate_; }
+    int bits() const { return bits_; }
     uint64_t frames() const { return frames_; }
     void seek(uint64_t frame);
     /// @brief Read up to `stereo.size() / 2` frames. Returns how many there were.
@@ -65,11 +69,32 @@ private:
     uint64_t frames_ = 0, at_ = 0;
 };
 
-/// @brief Plays a WavReader at another sample rate.
+/// @brief Reads a WAV file as it sounds after editing.
+class SoundReader {
+public:
+    SoundReader(WavReader reader, Sound sound);
+    /// @brief Read a file as it is.
+    explicit SoundReader(WavReader reader) : SoundReader(std::move(reader), Sound{}) {}
+    int sampleRate() const { return reader_.sampleRate(); }
+    int bits() const { return reader_.bits(); }
+    uint64_t frames() const { return frames_; }
+    void seek(uint64_t frame);
+    /// @brief Read up to `stereo.size() / 2` frames. Returns how many there were.
+    std::size_t read(std::span<float> stereo);
+
+private:
+    WavReader reader_;
+    Sound sound_;
+    bool plain_;  // nothing was edited, so the file can be read straight through
+    uint64_t frames_ = 0, at_ = 0;
+};
+
+/// @brief Plays a SoundReader at another sample rate.
 class RateConverter {
 public:
-    RateConverter(WavReader reader, double outputRate);
-    void seek(uint64_t outputFrame);
+    RateConverter(SoundReader reader, double outputRate);
+    /// @param end Where to stop, or 0 for the end of the sound.
+    void seek(uint64_t outputFrame, uint64_t end = 0);
     /// @brief Fill `stereo`. Returns how many frames there were.
     std::size_t read(std::span<float> stereo);
     /// Length at the output rate.
@@ -81,7 +106,7 @@ private:
     };
     Frame next();
 
-    WavReader reader_;
+    SoundReader reader_;
     double step_ = 1.0;  // input frames per output frame
     double t_ = 0.0;     // between history_[1] and history_[2]
     Frame history_[4]{};

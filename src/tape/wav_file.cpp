@@ -155,15 +155,36 @@ std::size_t WavReader::read(std::span<float> stereo) {
     return got;
 }
 
-RateConverter::RateConverter(WavReader reader, double outputRate)
+SoundReader::SoundReader(WavReader reader, Sound sound)
+    : reader_(std::move(reader)), sound_(std::move(sound)), plain_(sound_.original == 0 || untouched(sound_)),
+      frames_(plain_ ? reader_.frames() : static_cast<uint64_t>(soundFrames(sound_))) {}
+
+void SoundReader::seek(uint64_t frame) {
+    at_ = std::min(frame, frames_);
+    if (plain_) reader_.seek(at_);
+}
+
+std::size_t SoundReader::read(std::span<float> stereo) {
+    if (plain_) return reader_.read(stereo);
+    const std::size_t count = static_cast<std::size_t>(std::min<uint64_t>(stereo.size() / 2, frames_ - at_));
+    renderSound(sound_, static_cast<int64_t>(at_), stereo.first(2 * count), 2, sampleRate(), [&](int64_t from, std::span<float> out) {
+        reader_.seek(static_cast<uint64_t>(from));
+        const std::size_t got = reader_.read(out);
+        std::fill(out.begin() + static_cast<std::ptrdiff_t>(2 * got), out.end(), 0.f);
+    });
+    at_ += count;
+    return count;
+}
+
+RateConverter::RateConverter(SoundReader reader, double outputRate)
     : reader_(std::move(reader)), step_(static_cast<double>(reader_.sampleRate()) / outputRate), buffer_(4096) {
     seek(0);
 }
 
 uint64_t RateConverter::frames() const { return static_cast<uint64_t>(static_cast<double>(reader_.frames()) / step_); }
 
-void RateConverter::seek(uint64_t outputFrame) {
-    const uint64_t all = frames();
+void RateConverter::seek(uint64_t outputFrame, uint64_t end) {
+    const uint64_t all = end > 0 ? std::min(end, frames()) : frames();
     outputFrame = std::min(outputFrame, all);
     left_ = all - outputFrame;
     const double place = static_cast<double>(outputFrame) * step_;

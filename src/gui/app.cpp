@@ -10,6 +10,7 @@
 #include "gui/mic_panel.h"
 #include "gui/preset_menus.h"
 #include "gui/project_panel.h"
+#include "gui/sound_editor.h"
 #include "gui/tape_panel.h"
 #include "gui/tracks.h"
 #include "gui/widgets.h"
@@ -85,10 +86,12 @@ void playFromKeyboard(PanelState& state, AudioEngine& engine) {
     if (ImGui::IsKeyPressed(ImGuiKey_Comma)) changeOctave(state, -1);
     if (ImGui::IsKeyPressed(ImGuiKey_Period)) changeOctave(state, 1);
     if (ImGui::IsKeyPressed(ImGuiKey_F1, false)) showHelp(state, !state.help);
-    if (ImGui::IsKeyPressed(ImGuiKey_Space, false)) engine.clock().setPlaying(!engine.clock().playing());
+    // In the editor, Space plays what is edited there.
+    if (ImGui::IsKeyPressed(ImGuiKey_Space, false) && !state.soundEditor.focused) engine.clock().setPlaying(!engine.clock().playing());
     if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
         // An open menu is what Escape is about; it takes another one to silence the synth.
         if (ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup)) ImGui::ClosePopupToLevel(0, false);
+        else if (state.soundEditor.focused) state.soundEditor.open = false;
         else if (!state.mapTarget.empty()) state.mapTarget.clear();
         else if (state.mapping) state.mapping = false;
         else if (state.help) state.help = false;
@@ -533,6 +536,7 @@ void drawPanel(PanelState& state, AudioEngine& engine, PresetStore& presets, Con
         state.mapNote.clear();
     }
     ImGui::End();
+    ui::drawSoundEditor(s, state, engine);
     if (!helping) return;
     ui::finishHelp(s, state, help);
     ImGui::SetNextWindowPos(ImVec2(display.x - helpW, 0));

@@ -3,6 +3,7 @@
 
 #include "core/files.h"
 #include "gui/preset_menus.h"
+#include "gui/sound_editor.h"
 
 #include <algorithm>
 #include <cmath>
@@ -66,13 +67,14 @@ void loadNotes(PanelState& state, AudioEngine& engine, int track, const Recordin
 }
 
 /// Draw how loud the recording is over time, with a line where it plays. A click goes there.
-void picture(const Style& s, Recorder& tape, ImVec2 size) {
+void picture(const Style& s, PanelState& state, Recorder& tape, ImVec2 size) {
     const Theme& t = s.theme;
     const ImVec2 p = ImGui::GetCursorScreenPos(), q(p.x + size.x, p.y + size.y);
     const bool recording = tape.recordingMix();
     ImGui::InvisibleButton("picture", size);
     if (ImGui::IsItemClicked() && !recording && tape.length() > 0.0) tape.seek((ImGui::GetMousePos().x - p.x) / size.x);
-    hint(recording ? "Recording the full mix." : tape.length() > 0.0 ? "Click to play from another place." : "Press Record to record everything you hear.");
+    if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && !recording && tape.length() > 0.0) editMix(state);
+    hint(recording ? "Recording the full mix." : tape.length() > 0.0 ? "Click to play from another place. Double-click to edit." : "Press Record to record everything you hear.");
     ImDrawList* dl = ImGui::GetWindowDrawList();
     dl->AddRectFilled(p, q, packColor(t.graph), 0.25f * s.px);
     const float middle = p.y + 0.5f * size.y, step = std::max(2.f, std::floor(0.2f * s.px));
@@ -138,10 +140,14 @@ void morePopup(const Style& s, PanelState& state, Recorder& tape) {
         ImGui::TextDisabled("%s", path.filename().string().c_str());
         textField("##name", "New name", state.nameBuffer, 14.f * s.px);
         ImGui::SameLine();
+        ImGui::BeginDisabled(tape.edited());
         if (button(s, "Rename")) rename(state, tape, path);
+        ImGui::EndDisabled();
+        if (tape.edited()) hint("It has edits that are not saved yet. Save them in the editor, or undo them there.");
         if (ImGui::BeginMenu("Delete this recording")) {
             if (ImGui::MenuItem("Yes, delete it")) {
                 std::error_code ec;
+                tape.dropEdits();
                 fs::remove(path, ec);
                 say(state, ec ? "It couldn't be deleted." : "Deleted " + path.filename().string() + ".");
                 state.recordingsCount = -1;
@@ -180,6 +186,15 @@ void buttons(const Style& s, AudioEngine& engine, Recorder& tape) {
     if (recording) ImGui::PushStyleColor(ImGuiCol_Text, s.theme.record);
     ImGui::TextUnformatted(time.c_str());
     if (recording) ImGui::PopStyleColor();
+}
+
+/// Whether the recording that is chosen has edits that aren't in a file, the button shows it.
+void editButton(const Style& s, PanelState& state, Recorder& tape) {
+    ImGui::BeginDisabled(tape.recordingMix() || tape.length() <= 0.0);
+    if (button(s, "Edit", tape.edited())) editMix(state);
+    ImGui::EndDisabled();
+    hint(tape.edited() ? "It is edited, and the edits are not in a file yet. Click to go on or to save them." : "Cut, silence, fade, make louder and more. The file itself stays as it is.");
+    explain(s, "edit");
 }
 
 void moreButton(const Style& s, PanelState& state, Recorder& tape) {
@@ -278,13 +293,15 @@ void drawTape(const Style& s, PanelState& state, AudioEngine& engine, float widt
         ImGui::BeginGroup();
         buttons(s, engine, tape);
         ImGui::EndGroup();
-        const float moreW = buttonWidth("Files and quality…"), space = ImGui::GetStyle().ItemSpacing.x;
+        const float space = ImGui::GetStyle().ItemSpacing.x, moreW = buttonWidth("Edit") + space + buttonWidth("Files and quality…");
         const float left = width - ImGui::GetItemRectSize().x - moreW - 2 * space;
         if (left > 6.f * s.px) {
             ImGui::SameLine();
-            picture(s, tape, ImVec2(left, em::kRow * s.px));
+            picture(s, state, tape, ImVec2(left, em::kRow * s.px));
         }
         flow(moreW);
+        editButton(s, state, tape);
+        ImGui::SameLine();
         moreButton(s, state, tape);
         ImGui::PopID();
         return;
@@ -302,11 +319,11 @@ void drawTape(const Style& s, PanelState& state, AudioEngine& engine, float widt
         textAt(s.bold, ImVec2(p.x + pad + used + s.px, p.y + gap + (row - s.bold->FontSize) * 0.5f), titleW, 1.f, packColor(s.theme.text), "Full mix");
     const float pictureH = kTapeH * s.px - 2 * row - 4 * gap;
     ImGui::SetCursorScreenPos(ImVec2(p.x + pad, p.y + row + 2 * gap));
-    picture(s, tape, ImVec2(inside, pictureH));
+    picture(s, state, tape, ImVec2(inside, pictureH));
     ImGui::SetCursorScreenPos(ImVec2(p.x + pad, p.y + row + pictureH + 3 * gap));
     refreshList(state, tape);
     const fs::path chosen = tape.chosen();
-    const float moreW = buttonWidth("Files and quality…");
+    const float moreW = buttonWidth("Edit") + gap + buttonWidth("Files and quality…");
     ImGui::BeginDisabled(tape.recordingMix());
     ImGui::SetNextItemWidth(std::max(6.f * s.px, inside - moreW - gap));
     if (ImGui::BeginCombo("##recording", chosen.stem().string().c_str(), ImGuiComboFlags_HeightLarge)) {
@@ -317,6 +334,8 @@ void drawTape(const Style& s, PanelState& state, AudioEngine& engine, float widt
         ImGui::EndCombo();
     }
     ImGui::EndDisabled();
+    ImGui::SameLine(0, gap);
+    editButton(s, state, tape);
     ImGui::SameLine(0, gap);
     moreButton(s, state, tape);
     ImGui::PopID();
