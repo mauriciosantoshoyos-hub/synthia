@@ -491,11 +491,12 @@ void beginCard(const Style& s, const char* id, ImVec2 origin, const Box& b, Card
     badge(s, ImVec2(end.x + 0.45f * s.px, rowY + 0.3f * s.px), copies, on ? c.title : s.theme.muted);
 }
 
-bool textField(const char* id, const char* empty, std::string& text, float width) {
+bool textField(const char* id, const char* empty, std::string& text, float width, std::size_t most) {
     std::array<char, 1024> buf{};
-    text.copy(buf.data(), buf.size() - 1);
+    most = std::min(most, buf.size() - 1);
+    text.copy(buf.data(), most);
     ImGui::SetNextItemWidth(width);
-    if (!ImGui::InputTextWithHint(id, empty, buf.data(), buf.size())) return false;
+    if (!ImGui::InputTextWithHint(id, empty, buf.data(), most + 1)) return false;
     text = buf.data();
     return true;
 }

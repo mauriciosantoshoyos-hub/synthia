@@ -60,7 +60,7 @@ cmake --build build -j
 - **Signs:** rest the mouse on a button to read what it does.
 - **MIDI keyboard:** plug it in; it works at once. To play from another program, choose it in *Settings* (the gear). It plays the selected track. *Settings* can also send notes to tracks by channel, to the next free track or to all tracks at once.
 - **Help:** press the question mark or `F1`, then click anything to read what it does. It also has a diagram of the whole synth.
-- **Tracks:** each one has a preset, mute, solo and a loop. *Add a track* makes another one, × takes one away, and neither changes the others. Click a track's number to see its sound below and to play it.
+- **Tracks:** each one has a preset, mute, solo and a loop. *Add a track* makes another one, × takes one away, and neither changes the others. Click a track's number to see its sound below and to play it. The row above its controls is for a name and a note of your own.
 - **Chords:** the *notes* menu on a track says how many notes it plays at once. Parts that then exist once per note are marked “×5”.
 - **Loops:** press *Rec* on a track and play. What you played comes back on every round, and you can add more on top. The metronome in the top bar helps to keep time.
 - **Song:** each track keeps eight loops, A to H, of 1 to 64 bars. On the *Song* timeline, click a lane to put a loop there, drag blocks to move or stretch them, and right-click for more. *Record the song* makes a WAV file of it, from start to end.

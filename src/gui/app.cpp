@@ -318,7 +318,7 @@ void floatingNote(const Style& s, const std::string& text) {
 }
 
 void drawStatus(const Style& s, const PanelState& state, AudioEngine& engine, const HostInfo& host) {
-    std::string text;
+    std::string text, played;
     ImVec4 color = s.theme.muted;
     if (ImGui::GetTime() < state.messageUntil) {
         text = state.message;
@@ -331,7 +331,7 @@ void drawStatus(const Style& s, const PanelState& state, AudioEngine& engine, co
     } else {
         const int note = engine.lastNote();
         text = host.audioStatus + "  ·  CPU " + std::to_string(std::lround(engine.load() * 100.f)) + "%";
-        if (note >= 0) text += "  ·  " + noteName(note & 127) + " on channel " + std::to_string((note >> 8) + 1);
+        if (note >= 0) played = "  ·  " + noteName(note & 127) + " on channel " + std::to_string((note >> 8) + 1);
     }
     const float all = ImGui::CalcTextSize(text.c_str()).x;
     if (ImGui::GetTime() < state.messageUntil && !roomFor(all)) {
@@ -340,6 +340,8 @@ void drawStatus(const Style& s, const PanelState& state, AudioEngine& engine, co
     }
     const float width = std::min(all, ImGui::GetContentRegionAvail().x);
     ui::flow(width);
+    // The last note is shown only where there is room. On a line of its own, it would move the panel while someone plays.
+    if (all + ImGui::CalcTextSize(played.c_str()).x <= ImGui::GetContentRegionAvail().x) text += played;
     ImGui::AlignTextToFramePadding();
     ImGui::PushStyleColor(ImGuiCol_Text, color);
     ImGui::TextUnformatted(text.c_str());
@@ -487,7 +489,7 @@ void drawPanel(PanelState& state, AudioEngine& engine, PresetStore& presets, Con
         mapping.followSelection = false;
     };
     const int count = engine.tracks().trackCount();
-    const auto label = [&](int v) { return std::to_string(v + 1) + " (" + presets.current(v) + ")"; };
+    const auto label = [&](int v) { return std::to_string(v + 1) + " (" + presets.shownName(engine, v) + ")"; };
     if (sectionHeader(s, "Tracks", (count == 1 ? "1 track" : std::to_string(count) + " tracks") + ", showing " +
                                        label(engine.tracks().selectedIndex()), state.prefs.showTracks))
         content(false, [&] { ui::drawTracks(s, state, engine, presets); });

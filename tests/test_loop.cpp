@@ -236,6 +236,7 @@ TEST_CASE("removing a track in the middle leaves the others as they were") {
         REQUIRE(s.load(*e, v, names[v]) == PresetResult::Ok);
         e->tracks().mixer().setTrackLevelDb(v, -static_cast<float>(v));
         e->tracks().track(v).looper().setNotes({{v, 10, static_cast<uint8_t>(60 + v), 100}});
+        e->tracks().track(v).label() = {std::string("Part ") + names[v], std::to_string(v)};
     }
     e->tracks().mixer().setMuted(3, true);
     e->tracks().track(3).filters().setParam(FilterBank::PLpCut, 777.f);
@@ -255,6 +256,9 @@ TEST_CASE("removing a track in the middle leaves the others as they were") {
     CHECK(e->tracks().track(2).looper().note(0).note == 63);
     e->tracks().setTrackCount(4);
     CHECK(s.current(3) == "Pluck");
+    const char* moved[] = {"Part Acid 303", "Part Marimba", "Part Aurora", "Part Pluck"};
+    for (int v = 0; v < 4; ++v) CHECK(e->tracks().track(v).label().name == moved[v]);
+    CHECK(e->tracks().track(3).label().remark == "1");
     CHECK(e->tracks().track(3).looper().note(0).note == 61);
 }
 

@@ -13,6 +13,7 @@ The same words are used in this spec, the code and the panel.
 | Term | Meaning |
 |---|---|
 | **Track** | One complete synth with its own settings, note sources, effects and loop, and its row in the Tracks section. There are up to eight. Plays one note at a time, or several. |
+| **Track name, track note** | What the user calls a track, and a remark about it. Both are optional. The code says `TrackLabel` and `remark`, because its notes are those that a track plays. |
 | **Notes** | How many notes a track plays at once, 1–8. A setting of the track, not of its preset. |
 | **Note copy** | Everything that one sounding note needs for itself: oscillator, noise, mixer, filters, envelope and amp. A track has as many as its Notes setting says. `NoteCopy` in the code. |
 | **Badge** | "×5" beside the title of a part that exists once per note. |
@@ -90,7 +91,7 @@ The same words are used in this spec, the code and the panel.
 | Plugins | DPF (DISTRHO Plugin Framework, ISC) | Phase 8. Builds VST3, CLAP and LV2 from one plugin class. |
 | GUI | Dear ImGui on SDL2 + OpenGL 3 (standalone); on DPF's OpenGL window (plugins) | Immediate-mode, redraws every frame. Knobs, graphs and the scope are our own, in `gui/widgets`. |
 | Font | Inter, built into the program | The same text on every system. |
-| Presets | JSON with `nlohmann/json` | One file per preset or setup. A step's further rows are its `chord`. The files keep their old key `voice` for a track. |
+| Presets | JSON with `nlohmann/json` | One file per preset or setup. A step's further rows are its `chord`. The files keep their old key `voice` for a track. In setups, projects and exported tracks, a track's `name` is that of its preset; the user's own name and note are its `title` and `remark`, which are left out while empty. |
 | Tests | doctest | |
 | Packaging and dev environment | Guix: `guix.scm` package definition | `guix shell -D -f guix.scm` gives the development environment; `guix build -f guix.scm` builds and tests the package. Use Guix's own packages for SDL2, Mesa, ALSA and X11; the small libraries are vendored in `third_party/`. See section 6a. On Windows, `start_win.bat` makes a portable folder; see section 6b. On macOS, `start_macos.command` makes an app; see section 6c. For other Linux systems, `tools/release_linux.sh` makes one folder that holds everything. |
 
@@ -294,7 +295,9 @@ Bypassed effects cost no CPU. Delay and reverb tails keep ringing after the note
 - **The computer keyboard and the on-screen piano play the selected track.** A key lets go even if it is released in a text field or another window.
 - **Remembered between launches:** text size, theme, window size, open sections, mixer height, audio and MIDI device, each controller's map, sample rate and buffer, and how the mix and each track are recorded.
 - **Badges:** a part that exists once per note has "×N" beside its title when the track plays N notes, N > 1. Effects and LFOs never have one.
-- **Tracks come first,** in a section that folds. Each track has the number (click to select), preset, Save Preset, More…, Notes, mute, solo, Export Track, Rec, Loop, length, a picture of the loop and ×. Folded, the header still tells how many tracks there are and which one is shown.
+- **Tracks come first,** in a section that folds. Each track has two rows. The upper one has the track's name and a note, both text that the user types. The lower one has the number (click to select), preset, Save Preset, More…, Notes, mute, solo, Export Track, Rec, Loop, length, a picture of the loop and ×. Folded, the header still tells how many tracks there are and which one is shown.
+- **A track's name stands in for its preset's** in the mixer, the song, the Tracks header, the sound editor, messages and the names of files. Without one, or with nothing but spaces, the preset's name is used there. Name and note belong to the track: they stay when another preset is loaded, move with the track, and are never part of a preset. A name has at most 60 bytes and a note 300. Pointing at a track in the mixer shows its note.
+- **The top bar keeps its height while someone plays.** The last note is shown beside the sound card's state only where there is room for it.
 - **The mixer stays at the bottom:** an upright fader with a meter, pan, mute and solo per track. In a low or narrow window, or when *Tall mixer* is off, it is a row of sliders. The recorder for the full mix is beside the faders, or below them when there is no room.
 - **Nothing sounds at the start.** The transport stands still until Play, unless a preset was named on the command line.
 - **Play in the top bar drives everything:** all loops, all sequencers that are on, and the click. **Play on the sequencer card** is for that sequencer: it switches it on and starts it at step 1, or joins what is playing already. Its Stop leaves other loops and sequencers playing.

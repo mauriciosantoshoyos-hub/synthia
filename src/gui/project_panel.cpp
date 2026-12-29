@@ -122,7 +122,7 @@ void importTrack(PanelState& state, AudioEngine& engine, PresetStore& presets, c
     const int added = engine.tracks().selectedIndex();
     state.clearedSteps[static_cast<std::size_t>(added)].clear();
     state.editedCheck = 0.0;
-    say(state, "Added “" + presets.current(added) + "” as track " + std::to_string(added + 1) + "." + missingTakes(track->track, takes), 8.0);
+    say(state, "Added “" + presets.shownName(engine, added) + "” as track " + std::to_string(added + 1) + "." + missingTakes(track->track, takes), 8.0);
 }
 
 void savePopup(const Style& s, PanelState& state, AudioEngine& engine, const PresetStore& presets, const Controllers& controllers) {
@@ -291,7 +291,7 @@ void followExports(PanelState& state, AudioEngine& engine, PresetStore& presets,
 
 void exportTrack(PanelState& state, AudioEngine& engine, const PresetStore& presets, int track) {
     const UiPrefs& p = state.prefs;
-    const fs::path folder = newExportFolder(tracksIn(p), std::time(nullptr), presets.current(track));
+    const fs::path folder = newExportFolder(tracksIn(p), std::time(nullptr), presets.shownName(engine, track));
     ExportPlan plan = planTrack(engine, presets, track, folder, p.exportSound, p.exportBits);
     if (!writeTrack(engine, presets, track, plan)) {
         say(state, "The track couldn't be saved in " + shortPath(folder) + ". Is there room, and may you write there?", 12.0);

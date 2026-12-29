@@ -939,3 +939,43 @@ TEST_CASE("the editor fits into every window, its controls differ, and it change
     }
     for (const char* id : {"edit", "edit.picture", "edit.tools"}) CHECK(findHelp(id));
 }
+
+namespace {
+/// Click into the first text field of the panel, which is the name of the first track.
+ImGuiID findTextField(Panel& p) {
+    for (float y = 40; y < 400; y += 9) {
+        const ImGuiID id = p.point(60, y);
+        if (!id) continue;
+        const ImGuiWindow* w = GImGui->HoveredWindow;
+        if (!w || std::string(w->Name).find("track") == std::string::npos) continue;
+        p.click();
+        return ImGui::GetIO().WantTextInput ? id : 0;
+    }
+    return 0;
+}
+}  // namespace
+
+TEST_CASE("a track is named and noted in the row above its controls, and typing plays nothing") {
+    for (const float width : {500.f, 1500.f}) {
+        Panel p(width, 1200);
+        p.frame();
+        REQUIRE(findTextField(p));
+        const bool playing = p.engine->clock().playing();
+        ImGui::GetIO().AddInputCharactersUTF8("Süd bass");
+        p.frame();
+        typeKey(p, ImGuiKey_Space);
+        typeKey(p, ImGuiKey_Z);
+        CHECK(p.engine->lastNote() < 0);
+        CHECK(p.engine->clock().playing() == playing);
+        typeKey(p, ImGuiKey_Tab);
+        p.frame();
+        ImGui::GetIO().AddInputCharactersUTF8("louder");
+        p.frame();
+        typeKey(p, ImGuiKey_Enter);
+        const TrackLabel& label = p.engine->tracks().track(0).label();
+        CHECK(label.name == "Süd bass");
+        CHECK(label.remark == "louder");
+        CHECK_FALSE(ImGui::GetIO().WantTextInput);
+    }
+    for (const char* id : {"track.name", "track.note"}) CHECK(findHelp(id));
+}

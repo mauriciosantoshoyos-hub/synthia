@@ -164,16 +164,16 @@ fs::path newExportFolder(const fs::path& parent, int64_t seconds, const std::str
 ExportPlan planProject(AudioEngine& eng, const PresetStore& presets, const fs::path& folder, bool sound, int bits) {
     TrackSet all{};
     std::fill_n(all.begin(), eng.tracks().trackCount(), true);
-    ExportPlan p{folder, dumpSetup(eng), collectTakes(eng), eng.sampleRate(), bouncePasses(eng, all, sound), {{}, presets.names(), folder / "mix", sound, bits}};
+    ExportPlan p{folder, dumpSetup(eng), collectTakes(eng), eng.sampleRate(), bouncePasses(eng, all, sound), {{}, presets.shownNames(eng), folder / "mix", sound, bits}};
     for (int v = 0; v < kMaxTracks; ++v)
-        p.files.tracks[static_cast<std::size_t>(v)] = folder / "tracks" / (std::to_string(v + 1) + "-" + plainName(presets.current(v)));
+        p.files.tracks[static_cast<std::size_t>(v)] = folder / "tracks" / (std::to_string(v + 1) + "-" + plainName(presets.shownName(eng, v)));
     return p;
 }
 
 ExportPlan planTrack(AudioEngine& eng, const PresetStore& presets, int track, const fs::path& folder, bool sound, int bits) {
     TrackSet one{};
     one[static_cast<std::size_t>(track)] = true;
-    ExportPlan p{folder, dumpSetup(eng), collectTakes(eng), eng.sampleRate(), bouncePasses(eng, one, false), {{}, presets.names(), {}, sound, bits}};
+    ExportPlan p{folder, dumpSetup(eng), collectTakes(eng), eng.sampleRate(), bouncePasses(eng, one, false), {{}, presets.shownNames(eng), {}, sound, bits}};
     p.files.tracks[static_cast<std::size_t>(track)] = folder / folder.filename();
     return p;
 }

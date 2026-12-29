@@ -236,7 +236,7 @@ void followRecorder(PanelState& state, AudioEngine& engine, const PresetStore& p
         // A mic track always records takes. Save Project and Export Track turn them into files.
         const bool mic = engine.tracks().track(v).mic().on();
         engine.tracks().track(v).looper().setFilling(r.loop || mic);
-        const std::pair<RecordFormat, std::string> now{mic ? RecordFormat{} : r.file, "track " + std::to_string(v + 1) + " " + presets.current(v)};
+        const std::pair<RecordFormat, std::string> now{mic ? RecordFormat{} : r.file, "track " + std::to_string(v + 1) + " " + presets.shownName(engine, v)};
         if (now == state.sentFormats[k]) continue;
         tape->setTrackFormat(v, now.first, now.second);
         state.sentFormats[k] = now;

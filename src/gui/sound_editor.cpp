@@ -499,7 +499,8 @@ void bottomRow(const Style& s, Editor& ed, const Session& v, const Subject& it, 
 }
 
 std::string titleOf(const Editor& ed, AudioEngine& engine) {
-    if (ed.track >= 0) return "Edit the take of track " + std::to_string(ed.track + 1) + ", loop " + loopName(ed.slot);
+    const std::string own = ed.track >= 0 ? engine.tracks().track(ed.track).label().name : "";
+    if (ed.track >= 0) return "Edit the take of track " + std::to_string(ed.track + 1) + (own.empty() ? "" : " (" + own + ")") + ", loop " + loopName(ed.slot);
     const std::string name = engine.recorder() ? engine.recorder()->chosen().stem().string() : "";
     return "Edit the recording " + name;
 }

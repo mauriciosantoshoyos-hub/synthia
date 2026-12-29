@@ -258,6 +258,26 @@ void loadKind(Track& v, const json& j) {
     v.mic().setHears(false);
 }
 
+/// Text from a file, made fit for a field with one line.
+std::string line(const json& text, std::size_t most) {
+    if (!text.is_string()) return {};
+    std::string s = text.get<std::string>();
+    std::replace_if(s.begin(), s.end(), [](unsigned char c) { return c < 0x20; }, ' ');
+    if (s.size() <= most) return s;
+    // A letter may take several bytes. Those behind its first one begin with the bits 10.
+    std::size_t end = most;
+    while (end > 0 && (static_cast<unsigned char>(s[end]) & 0xC0) == 0x80) --end;
+    s.resize(end);
+    return s;
+}
+
+/// The user's words about a track. "name" is that of its preset in all files, so these are called differently.
+void dumpLabel(json& j, const Track& v) {
+    if (!v.label().name.empty()) j["title"] = v.label().name;
+    if (!v.label().remark.empty()) j["remark"] = v.label().remark;
+}
+void loadLabel(Track& v, const json& j) { v.label() = {line(member(j, "title"), TrackLabel::kNameMost), line(member(j, "remark"), TrackLabel::kRemarkMost)}; }
+
 void applyJson(AudioEngine& eng, const json& j, const Takes& takes) {
     TrackManager& tracks = eng.tracks();
     tracks.setTrackCount(integer(member(j, "voices"), 2, 1, kMaxTracks));
@@ -279,6 +299,7 @@ void applyJson(AudioEngine& eng, const json& j, const Takes& takes) {
         tracks.track(i).notes().setParam(NoteSettings::PNotes, 1.f);  // files from before there were chords don't say
         loadTrack(tracks.track(i), item(member(j, "voice"), i));
         loadKind(tracks.track(i), item(member(j, "voice"), i));
+        loadLabel(tracks.track(i), item(member(j, "voice"), i));
         loadLoop(tracks.track(i), member(item(member(j, "voice"), i), "loop"), takes);
     }
 }
@@ -368,6 +389,7 @@ std::string dumpSetup(AudioEngine& eng, const std::string& name, const TrackName
         tracks.back()["name"] = names[static_cast<std::size_t>(i)];
         tracks.back()["loop"] = dumpLoop(vm.track(i));
         dumpKind(tracks.back(), vm.track(i));
+        dumpLabel(tracks.back(), vm.track(i));
         mutes.push_back(vm.mixer().muted(i));
         solos.push_back(vm.mixer().soloed(i));
         levels.push_back(vm.mixer().trackLevelDb(i));
@@ -428,6 +450,7 @@ std::string dumpWholeTrack(AudioEngine& eng, int track, const std::string& prese
     j["name"] = presetName;
     j["loop"] = dumpLoop(v);
     dumpKind(j, v);
+    dumpLabel(j, v);
     j["level"] = mix.trackLevelDb(track);
     j["pan"] = mix.trackPan(track);
     j["lane"] = dumpLane(eng.song().lane(track));
@@ -442,6 +465,7 @@ bool applyWholeTrack(AudioEngine& eng, int track, const std::string& jsonText, c
     v.notes().setParam(NoteSettings::PNotes, 1.f);
     loadTrack(v, j);
     loadKind(v, j);
+    loadLabel(v, j);
     loadLoop(v, member(j, "loop"), takes);
     mix.setTrackLevelDb(track, number(member(j, "level"), 0.f));
     mix.setTrackPan(track, number(member(j, "pan"), 0.f));
@@ -702,6 +726,7 @@ void PresetStore::addTrack(AudioEngine& eng, bool mic) {
         loadLoop(v, json::object(), {});
         eng.song().lane(track).set({});
         v.mic().setOn(mic);
+        v.label() = {};
         slot(track) = Slot{};
         load(eng, track, mic && find(PresetKind::Sound, kFirstMicPreset) ? kFirstMicPreset : kInit, true);
         // A phrase needs more than the two bars of a riff. In a song, one take can go from its beginning to its end.
@@ -712,6 +737,17 @@ void PresetStore::addTrack(AudioEngine& eng, bool mic) {
     }
     vm.setTrackCount(track + 1);
     vm.setSelected(track);
+}
+
+std::string PresetStore::shownName(AudioEngine& eng, int track) const {
+    const std::string& own = eng.tracks().track(track).label().name;
+    return own.find_first_not_of(' ') == std::string::npos ? current(track) : own;
+}
+
+TrackNames PresetStore::shownNames(AudioEngine& eng) const {
+    TrackNames out;
+    for (int v = 0; v < kMaxTracks; ++v) out[static_cast<std::size_t>(v)] = shownName(eng, v);
+    return out;
 }
 
 TrackNames PresetStore::names() const {
@@ -760,11 +796,12 @@ void PresetStore::removeTrack(AudioEngine& eng, int track) {
         bool muted, soloed;
         SongBlocks lane;
         Slot slot;
+        TrackLabel label;
     };
     const Takes all = collectTakes(eng);
     const auto take = [&](int i) {
         return Parts{dumpTrack(vm.track(i)), dumpLoop(vm.track(i)), vm.track(i).mic().on(), vm.track(i).mic().hears(), all, mix.trackLevelDb(i), mix.trackPan(i),
-                     mix.muted(i), mix.soloed(i), eng.song().lane(i).blocks(), slot(i)};
+                     mix.muted(i), mix.soloed(i), eng.song().lane(i).blocks(), slot(i), vm.track(i).label()};
     };
     const auto put = [&](int i, const Parts& t) {
         loadTrack(vm.track(i), t.track);
@@ -777,6 +814,7 @@ void PresetStore::removeTrack(AudioEngine& eng, int track) {
         mix.setSoloed(i, t.soloed);
         eng.song().lane(i).set(t.lane);
         slot(i) = t.slot;
+        vm.track(i).label() = t.label;
     };
     // The tracks behind it move up. The removed one goes last, so adding a track brings it back.
     const Parts removed = take(track);

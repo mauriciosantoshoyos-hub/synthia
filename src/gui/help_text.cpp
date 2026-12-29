@@ -20,6 +20,11 @@ constexpr auto kTopics = std::to_array<HelpTopic>({
     // --- Tracks ---
     {"track", "Track",
      "One instrument: a sound, a sequencer, an arpeggiator and a loop of its own. The panel below shows the track whose number is lit."},
+    {"track.name", "Track name",
+     "What you call this track, like “Verse bass”. The mixer, the song and the names of exported files use it. Without one, the track goes by its preset.\n\n"
+     "The name is saved with setups, projects and exported tracks. It stays when you choose another preset."},
+    {"track.note", "Track note",
+     "A note to yourself: what the track is for, or what is still to do. It is saved like the name. Point at the track in the mixer to read it there too."},
     {"select", "Track number", "Click it to show this track below and to play it from your keyboard. The strip at its foot shows how loud it is."},
     {"preset", "Preset",
      "The sound of this track. The arrows step through the list, and the name opens it. A preset changes only the sound: your pattern, "

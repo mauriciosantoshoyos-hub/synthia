@@ -30,6 +30,22 @@ void muteAndSolo(const Style& s, FinalMixer& mix, int track, ImVec2 size, bool u
     mappable(s, idOf(track, "mixer.solo"));
 }
 
+/// What the user calls the track, and a note about it. In narrow windows both get smaller, so that they stay beside each other.
+void labelRow(const Style& s, TrackLabel& label, float width) {
+    const float gap = 0.4f * s.px, nameW = std::min(15.f * s.px, 0.38f * width);
+    ImGui::PushFont(s.bold);
+    textField("##title", "Name this track", label.name, nameW, TrackLabel::kNameMost);
+    ImGui::PopFont();
+    if (!ImGui::IsItemActive()) hint("What you call this track. Without a name, it goes by its preset.");
+    explain(s, "track.name");
+    ImGui::SameLine(0, gap);
+    textField("##remark", "Add a note", label.remark, width - nameW - gap, TrackLabel::kRemarkMost);
+    // A long note doesn't fit into its field.
+    const bool cut = ImGui::CalcTextSize(label.remark.c_str()).x > width - nameW - gap - 2 * ImGui::GetStyle().FramePadding.x;
+    if (!ImGui::IsItemActive()) hint(cut ? label.remark : "A note to yourself about this track.");
+    explain(s, "track.note");
+}
+
 /// The number of a track, which selects it. A strip at its foot shows how loud it is.
 void selectButton(const Style& s, AudioEngine& engine, int track, ImVec2 size) {
     TrackManager& tracks = engine.tracks();
@@ -161,6 +177,7 @@ void drawTrack(const Style& s, PanelState& state, AudioEngine& engine, PresetSto
     const bool pictureBelow = spare < least && line - loopRow < 3.f * s.px;
     const float pictureW = spare >= least ? spare : pictureBelow ? line : line - loopRow;
 
+    labelRow(s, all.label(), line);
     selectButton(s, engine, track, square);
     flow(presetW);
     ImGui::BeginGroup();
@@ -371,9 +388,9 @@ void drawStrips(const Style& s, PanelState& state, AudioEngine& engine, const Pr
         ImGui::PushID(v);
         ImGui::SetCursorScreenPos(p);
         if (ImGui::InvisibleButton("name", ImVec2(width, kNameH * s.px))) tracks.setSelected(v);
-        hint("Track " + std::to_string(v + 1) + ": “" + presets.current(v) + "”. Click to select it.");
+        hint("Track " + std::to_string(v + 1) + ": “" + presets.shownName(engine, v) + "”. Click to select it." + (tracks.track(v).label().remark.empty() ? "" : "\n\n" + tracks.track(v).label().remark));
         explain(s, "select");
-        const ImVec2 side = stripFrame(s, p, width, tracks.selectedIndex() == v, std::to_string(v + 1), presets.current(v),
+        const ImVec2 side = stripFrame(s, p, width, tracks.selectedIndex() == v, std::to_string(v + 1), presets.shownName(engine, v),
                                        levelOf(mix, v), meterOf(tracks.track(v).peak()));
         explain(s, "mixer", p, ImVec2(p.x + width, p.y + (kNameH + kFaderH + 1.75f) * s.px));
         ImGui::SetCursorScreenPos(ImVec2(side.x + 0.1f * s.px, side.y));

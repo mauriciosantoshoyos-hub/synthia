@@ -487,3 +487,61 @@ TEST_CASE("another preset changes the sound and leaves the pattern alone") {
     CHECK(load("Pluck") == bass);
     CHECK(v.seq().on());
 }
+
+TEST_CASE("a track's name and note are saved with setups and tracks, and presets have nothing to do with them") {
+    TempDir dir("labels");
+    PresetStore s(SYNTH_PRESET_DIR, dir.path());
+    auto e = makeEngine();
+    s.clear(*e);
+    const auto label = [&](int v) -> TrackLabel& { return e->tracks().track(v).label(); };
+    CHECK(s.shownName(*e, 0) == "Init");
+    label(0) = {"  ", ""};
+    CHECK(s.shownName(*e, 0) == "Init");  // spaces alone can't be seen
+    label(0) = {"Verse bass", "Too loud in bar 9"};
+    CHECK(s.shownName(*e, 0) == "Verse bass");
+    REQUIRE(s.load(*e, 0, "Acid 303") == PresetResult::Ok);
+    CHECK(label(0).name == "Verse bass");
+    CHECK(s.current(0) == "Acid 303");
+    CHECK_FALSE(s.edited(*e, 0));
+    CHECK(dumpPreset(e->tracks().track(0)).find("Verse bass") == std::string::npos);
+    REQUIRE(s.saveSetup(*e, "Mine", false) == PresetResult::Ok);
+
+    // An exported track brings them along, as another track.
+    REQUIRE(s.importTrack(*e, dumpWholeTrack(*e, 0, s.current(0))));
+    CHECK(label(1).name == "Verse bass");
+    CHECK(label(1).remark == "Too loud in bar 9");
+    CHECK(s.current(1) == "Acid 303");
+
+    // Starting over clears them, and what was there can be brought back.
+    s.clear(*e);
+    CHECK(label(0).name.empty());
+    CHECK(label(1).remark.empty());
+    s.restoreTracks(*e);
+    CHECK(label(1).name == "Verse bass");
+    s.clear(*e);
+    REQUIRE(s.loadSetup(*e, "Mine") == PresetResult::Ok);
+    CHECK(label(0).remark == "Too loud in bar 9");
+    CHECK(s.current(0) == "Acid 303");
+
+    // A track of another kind is a new one.
+    e->tracks().setTrackCount(1);
+    label(1) = {"Old", "old"};
+    s.addTrack(*e, true);
+    CHECK(label(1).name.empty());
+}
+
+TEST_CASE("names and notes from a file are made to fit") {
+    auto e = makeEngine();
+    const std::string letters = [] {
+        std::string out = "x";
+        for (int i = 0; i < 400; ++i) out += "ü";
+        return out;
+    }();
+    REQUIRE(applySetup(*e, R"({"voices":3,"voice":[{"title":7,"remark":["a"]},{"title":"a\nb","remark":")" + letters + R"("},{"title":")" + letters + R"("}]})"));
+    CHECK(e->tracks().track(0).label().name.empty());
+    CHECK(e->tracks().track(0).label().remark.empty());
+    CHECK(e->tracks().track(1).label().name == "a b");
+    // No letter is cut in half: "x" and as many letters of two bytes as fit.
+    CHECK(e->tracks().track(2).label().name == letters.substr(0, TrackLabel::kNameMost - 1));
+    CHECK(e->tracks().track(1).label().remark == letters.substr(0, TrackLabel::kRemarkMost - 1));
+}

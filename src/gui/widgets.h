@@ -147,7 +147,8 @@ float badgeWidth(const Style& s, int copies);
 
 /// @brief A field for longer texts, such as folders. Returns whether it changed.
 /// @param empty Shown while there is no text.
-bool textField(const char* id, const char* empty, std::string& text, float width);
+/// @param most  How many bytes the text can have.
+bool textField(const char* id, const char* empty, std::string& text, float width, std::size_t most = 1023);
 void endCard();
 /// @brief Put the next widget on the title row, at the right edge.
 void titleRight(float widthPx);

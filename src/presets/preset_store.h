@@ -96,6 +96,10 @@ public:
 
     /// Name of the preset that a track plays.
     const std::string& current(int track) const { return slot(track).name; }
+    /// @brief Return what to call a track: the name that the user gave it, or else its preset's.
+    std::string shownName(AudioEngine& eng, int track) const;
+    /// @brief Return that for all tracks.
+    TrackNames shownNames(AudioEngine& eng) const;
     /// Its place in sounds(), or 0.
     int index(int track) const;
     /// @brief Load a preset into a track. What the track plays stays: a pattern or arpeggio that the user made,

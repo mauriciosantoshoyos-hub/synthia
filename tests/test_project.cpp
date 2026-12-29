@@ -349,3 +349,18 @@ TEST_CASE("a track that is too loud for its file is reported, and a float file h
         if (bits == 32) CHECK(peak(samplesOf(fs::path(plan.files.tracks[1]).concat(".wav"))) > 1.f);
     }
 }
+
+TEST_CASE("exported files and the tracks in them have the names that the user gave the tracks") {
+    Studio s("named");
+    s.engine->tracks().track(0).label() = {"Verse / bass", "first try"};
+    const ExportPlan plan = planProject(*s.engine, s.presets, s.dir.path() / "p", true, 24);
+    CHECK(plan.files.tracks[0].filename() == "1-Verse-bass");
+    REQUIRE(writeProject(*s.engine, s.presets, "P", plan, "{}", {}));
+    const auto project = readProject(s.dir.path() / "p");
+    REQUIRE(project);
+    s.presets.clear(*s.engine);
+    REQUIRE(openProject(*s.engine, s.presets, *project));
+    CHECK(s.engine->tracks().track(0).label().name == "Verse / bass");
+    CHECK(s.engine->tracks().track(0).label().remark == "first try");
+    CHECK(s.presets.current(0) == "House Piano");
+}

@@ -352,7 +352,7 @@ void drawSong(const Style& s, PanelState& state, AudioEngine& engine, const Pres
         explain(s, "select");
         const float y = p.y + (kLaneH * s.px - s.small->FontSize) * 0.5f;
         textAt(s.bold, ImVec2(p.x + 0.2f * s.px, p.y + (kLaneH * s.px - s.bold->FontSize) * 0.5f), s.px, 0.f, packColor(selected ? s.theme.accent : s.theme.text), std::to_string(v + 1));
-        textAt(s.small, ImVec2(p.x + 1.3f * s.px, y), nameW - 1.8f * s.px, 0.f, packColor(s.theme.text), presets.current(v));
+        textAt(s.small, ImVec2(p.x + 1.3f * s.px, y), nameW - 1.8f * s.px, 0.f, packColor(s.theme.text), presets.shownName(engine, v));
         ImGui::PopID();
     }
 

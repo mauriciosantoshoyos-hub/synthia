@@ -19,9 +19,11 @@
 #include <algorithm>
 #include <array>
 #include <bitset>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <span>
+#include <string>
 
 namespace synth {
 
@@ -43,6 +45,14 @@ class TrackOutput final : public ParamOwner {
 public:
     enum Param { PLevel, PCount };
     TrackOutput();
+};
+
+/// @brief What the user calls a track and wrote down about it. It has no effect on the sound.
+struct TrackLabel {
+    /// The most bytes that each can have. Letters with accents take two or more.
+    static constexpr std::size_t kNameMost = 60, kRemarkMost = 300;
+    std::string name{};    // empty while the user hasn't given one
+    std::string remark{};  // "note" in the panel; in the code, notes are what a track plays
 };
 
 /// @brief One complete synth with its own note sources, sound and stereo effects.
@@ -102,6 +112,9 @@ public:
     /// The microphone, for tracks whose sound comes from there and not from the oscillator.
     MicPart& mic() { return mic_; }
     const MicPart& mic() const { return mic_; }
+    /// @brief The user's own words about the track. Only the thread of the panel may use them.
+    TrackLabel& label() { return label_; }
+    const TrackLabel& label() const { return label_; }
     /// @brief Return whether a loop has anything in it: notes, or a take on a mic track.
     bool loopFilled(int slot) const { return mic_.on() ? mic_.takes().get(slot) != nullptr : looper_.size(slot) > 0; }
     /// @brief Erase a loop. A take can be brought back.
@@ -264,6 +277,7 @@ private:
     TrackOutput output_;
     Looper looper_;
     MicPart mic_;
+    TrackLabel label_;
     bool micWasOn_ = false;
     NoteSettings notes_;
 
