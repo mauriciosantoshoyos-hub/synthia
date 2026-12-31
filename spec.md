@@ -276,7 +276,7 @@ Bypassed effects cost no CPU. Delay and reverb tails keep ringing after the note
 | Module | Parameters |
 |---|---|
 | Track output (display only) | Scope, spectrum and level meter of the selected track, before the final mixer; no controls |
-| Final mixer | For each active track: level −inf to +6 dB (default 0; −60 dB and below is silence) and pan L–R (equal power, −3 dB in the middle); mute and solo (while any track in use is soloed, only soloed tracks are heard; mute wins over solo); master level −inf to +6 dB; a limiter on the master output that never lets the peak past 0.98 and leaves everything below it untouched (with a "limiting" light) |
+| Final mixer | For each active track: level −inf to +6 dB (default 0; −60 dB and below is silence) and pan L–R (equal power, −3 dB in the middle); mute and solo (while any track in use is soloed, only soloed tracks are heard; mute wins over solo); master level −inf to +6 dB; a mute for everything that comes out, which a recording in the making doesn't notice and which is never saved, so that no music opens in silence; a limiter on the master output that never lets the peak past 0.98 and leaves everything below it untouched (with a "limiting" light) |
 | Recorder: full mix | Record and play back. Always a WAV file: everything is baked in, the click is left out. Play, stop, back to the start, and a click on the picture to go somewhere. It can be edited (Sound editor, above). Playing a recording stops the transport, and starting to record stops playback. A recording made at another sample rate is converted. |
 | Recorder: each track | A track's Rec records into any of: its loop (default), a MIDI file, a WAV file. The WAV is the track's finished sound before the mixer, so level, pan, mute and solo don't matter. The MIDI file holds the notes that were heard, including those of the sequencer, the loop and the arpeggiator, with pitch bend, mod wheel and tempo. Without the loop, Rec leaves the transport alone. A MIDI file can be loaded into any track's loop (up to 64 bars and 2048 notes), which plays it with that track's sound. |
 | Recorder: the song | Plays the song from bar 1, once, and records the full mix. It ends by itself when the output has been silent for 0.3 s after the last bar, or after 20 s. |
@@ -316,9 +316,10 @@ Bypassed effects cost no CPU. Delay and reverb tails keep ringing after the note
 
 A section below the song. It answers two questions about the full mix: which frequencies are missing, and which track is where.
 
-- **What it hears:** the full mix as it is recorded, so without the click, or a recording that is being played. Each track is heard after its level, pan, mute, solo and the master. While nothing plays, the last picture stays. After a second of silence, a new sound starts a new average.
+- **What it hears:** the full mix as it is recorded, so without the click, or a recording that is being played. Each track is heard after its level, pan and the master. While nothing plays, the last picture stays. After a second of silence, a new sound starts a new average.
+- **What can't be heard isn't shown.** Each lane begins with a box, which is the same switch as the track's mute: whichever is clicked, both change. The box of the full mix is the same as the master's mute, and empties the whole picture. A track that is silent because of a solo isn't shown either, but its box stays on. Muted tracks are still followed, so that they are back at once.
 - **Waveforms:** the last 10 seconds. The mix is on top, left above the line and right below it, at its true level. Below it is a lane for each track, all at the same scale. A click selects the track.
-- **Frequencies:** a bar for each of the 31 bands. Its height is the average power over about 5 seconds, and its parts show how much of it comes from which track. A line shows the last third of a second. Both sides are measured on their own, so that they can't cancel each other out.
+- **Frequencies:** a bar for each of the 31 bands. Its height is the average power of all tracks that are heard, added up, over about 5 seconds. Its parts show how much of it comes from which track. A line shows the last third of a second. Both sides are measured on their own, so that they can't cancel each other out.
 - **The usual level** is a band across the picture. Its shape follows Pestana et al., *Spectral characteristics of popular commercial recordings 1950-2010* (AES 135, 2013): −5 dB per octave from 100 Hz to 4 kHz, which is −2 dB per octave for bands of a third of an octave, steeper above, and a steep end below 60 Hz. The paper has no numbers for both ends, so the steepness there and the width of the band (±9 dB below 60 Hz, ±6 dB, ±8 dB above 5.6 kHz) are our own estimates.
 - **It is moved to the loudness of the mix** by the median of the differences of all bands that have sound. So one loud bass doesn't make everything else look like a gap.
 - **Ranges:** each says *fine*, *quiet* (softer than the usual level allows), *empty* (another 9 dB softer) or *strong* (louder). A click explains what one hears there, how to fill or tame it, and which tracks sound there.
@@ -368,7 +369,7 @@ A map says what a controller has and what each control does. It is a JSON file, 
 | `voice1.select` | Select it (not with `selected`) |
 | `voice1.<group>.<parameter>` | Any parameter, with the names used in preset files, such as `selected.filters.lp.cutoff` or `selected.notes.count` |
 | `mix.record`, `mix.play` | Record the full mix, and play the recording |
-| `master.level`, `transport.play`, `transport.tempo`, `transport.click`, `transport.panic`, `voices.add`, `voices.remove` | For all tracks |
+| `master.level`, `master.mute`, `transport.play`, `transport.tempo`, `transport.click`, `transport.panic`, `voices.add`, `voices.remove` | For all tracks |
 
 ---
 

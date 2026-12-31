@@ -103,6 +103,8 @@ ControlTargets::ControlTargets(AudioEngine& engine) : engine_(engine) {
     targets_["song.record"] = {Target::Kind::Switch, "Record the song", "red", false, [e] { return e->recordingSong() ? 1.f : 0.f; },
                                [e](float x) { if ((x >= 0.5f) != e->recordingSong()) e->recordSong(x >= 0.5f); },
                                [e] { e->recordSong(!e->recordingSong()); }, [e] { return e->recordingSong() ? Light::On : Light::Off; }};
+    targets_["master.mute"] = {Target::Kind::Switch, "Mute the full mix", "amber", false, [e] { return e->muted() ? 1.f : 0.f; },
+                               [e](float x) { e->setMuted(x >= 0.5f); }, [e] { e->setMuted(!e->muted()); }, [e] { return e->muted() ? Light::On : Light::Off; }};
     targets_["voices.add"] = {Target::Kind::Action, "Add a track", "white", true, {}, {}, {},
                               [e] { return e->tracks().trackCount() < kMaxTracks ? Light::Off : Light::Dark; }};
     targets_["voices.add.mic"] = {Target::Kind::Action, "Add a mic track", "white", true, {}, {}, {},

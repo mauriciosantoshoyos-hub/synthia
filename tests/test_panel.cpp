@@ -1041,3 +1041,54 @@ TEST_CASE("a click on a track's color offers others") {
     }
     CHECK(seen.size() == kTrackColors.size());
 }
+
+TEST_CASE("the boxes in the visualizer and the mutes of the mixer are the same switches") {
+    Panel p(1500, 1600);
+    p.presets.clear(*p.engine);
+    p.presets.addTrack(*p.engine, false);
+    p.state.prefs.showTracks = p.state.prefs.showNotes = p.state.prefs.showSound = p.state.prefs.showEffects = p.state.prefs.showSong = false;
+    p.frame();
+    FinalMixer& mix = p.engine->tracks().mixer();
+    // Every control with one of these names, from top to bottom: the visualizer is above the mixer.
+    const auto spots = [&](const char* name) {
+        std::vector<ImVec2> out;
+        std::set<ImGuiID> seen;
+        for (float y = 60; y < 1600; y += 7)
+            for (float x = 14; x < 1100; x += 12) {
+                const ImGuiID id = p.point(x, y);
+                if (!id || seen.count(id) || !GImGui->HoveredWindow) continue;
+                for (const ImGuiID parent : {GImGui->HoveredWindow->GetID("master"), GImGui->HoveredWindow->GetID("full mix"), GImGui->HoveredWindow->GetID(0), GImGui->HoveredWindow->GetID(1)})
+                    if (ImHashStr(name, 0, parent) == id) {
+                        seen.insert(id);
+                        out.emplace_back(x, y);
+                    }
+            }
+        return out;
+    };
+    const std::vector<ImVec2> boxes = spots("switch"), mutes = spots("M");
+    REQUIRE(boxes.size() == 3);  // the full mix and two tracks
+    REQUIRE(mutes.size() == 3);  // two tracks and the master
+    const auto click = [&](ImVec2 at) {
+        p.point(at.x, at.y);
+        p.click();
+        p.frame();
+    };
+    click(boxes[2]);
+    CHECK(mix.muted(1));
+    CHECK_FALSE(mix.muted(0));
+    CHECK_FALSE(p.state.mixPicture.audible(1));
+    click(mutes[1]);
+    CHECK_FALSE(mix.muted(1));
+    CHECK(p.state.mixPicture.audible(1));
+    click(mutes[0]);
+    CHECK(mix.muted(0));
+    CHECK_FALSE(p.state.mixPicture.audible(0));
+    click(boxes[1]);
+    CHECK_FALSE(mix.muted(0));
+    click(boxes[0]);
+    CHECK(p.engine->muted());
+    CHECK_FALSE(p.state.mixPicture.audible(0));
+    click(mutes[2]);
+    CHECK_FALSE(p.engine->muted());
+    CHECK(p.state.mixPicture.audible(0));
+}

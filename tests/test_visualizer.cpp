@@ -152,11 +152,34 @@ TEST_CASE("the visualizer follows the mix, tells the tracks apart, and stands st
     CHECK(m.columns().back().mix[0] > 0.01f);
 
     // A muted track leaves the picture, although it plays on.
-    e->tracks().mixer().setMuted(1, true);
+    FinalMixer& mix = e->tracks().mixer();
+    const float before = m.average()[static_cast<std::size_t>(high)];
+    mix.setMuted(1, true);
+    m.follow(*e);
+    CHECK_FALSE(m.audible(1));
+    CHECK(m.average()[static_cast<std::size_t>(high)] < before - 30.f);
+    CHECK(m.share(1, high) == 0.f);
     run(*e, m, 14.f);
-    CHECK(m.average()[static_cast<std::size_t>(high)] < m.average()[static_cast<std::size_t>(low)] - 10.f);
+    CHECK(m.average()[static_cast<std::size_t>(high)] < before - 30.f);
     CHECK(m.columns().size() == MixPicture::kColumns);
     CHECK(m.columns().back().tracks[1] == 0.f);
+
+    // It is back at once. A solo of another track does the same as a mute.
+    mix.setMuted(1, false);
+    m.follow(*e);
+    CHECK(m.average()[static_cast<std::size_t>(high)] == doctest::Approx(before).epsilon(0.05));
+    mix.setSoloed(0, true);
+    m.follow(*e);
+    CHECK_FALSE(m.audible(1));
+    mix.setSoloed(0, false);
+    e->setMuted(true);
+    m.follow(*e);
+    CHECK_FALSE(m.balance().heard);
+    CHECK_FALSE(m.audible(MixPicture::kTape));
+    e->setMuted(false);
+    mix.setMuted(1, true);
+    m.follow(*e);
+    CHECK(m.balance().heard);
 
     // A pause in the music is part of it. After the end, the last picture stays.
     run(*e, m, 0.1f, {noteOffEvent(0, 45), noteOffEvent(1, 93)});

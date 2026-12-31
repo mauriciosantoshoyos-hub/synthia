@@ -90,7 +90,10 @@ public:
 
     /// Newest last. While nothing plays, it stands still.
     const std::deque<Column>& columns() const { return columns_; }
-    /// Average level of each band over the last seconds with sound, in decibels.
+    /// @brief Report whether a part can be heard. What is muted isn't in the picture either.
+    bool audible(int part) const { return audible_[static_cast<std::size_t>(part)]; }
+    /// Average level of each band over the last seconds with sound, in decibels. This and all below are about what can be
+    /// heard. A muted track is still followed, so that it is back at once.
     const Bands& average() const { return averageDb_; }
     /// Level of each band just now.
     const Bands& now() const { return nowDb_; }
@@ -107,6 +110,7 @@ private:
 
     void add(const MixFrame& frame, const std::array<FinalMixer::Gains, kMaxTracks>& gains, bool tape, bool live);
     void look(float sampleRate);
+    void sumUp();
     void lookAtTrack(float sampleRate);
 
     Fourier fourier_{kWindow};
@@ -120,8 +124,9 @@ private:
     Column column_{};
     std::size_t inColumn_ = 0, columnSize_ = 960;
     std::deque<Column> columns_{};
-    Bands average_{}, averageDb_{}, nowDb_{};
-    std::array<Bands, kParts> parts_{};          // average power
+    std::array<Bands, kParts> parts_{}, partsNow_{};  // power, on average and just now
+    std::array<bool, kParts> audible_{};
+    Bands averageDb_{}, nowDb_{};
     Balance balance_{};
 };
 

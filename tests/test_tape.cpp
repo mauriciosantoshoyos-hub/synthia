@@ -589,3 +589,30 @@ TEST_CASE("edits are never lost: another recording, a new one, and the end of th
     for (const Recording& r : listRecordings(folder.path(), ".wav"))
         CHECK(WavReader::open(r.path)->frames() == (r.name.find("-edited") != std::string::npos ? 4800 : 9600));
 }
+
+TEST_CASE("the full mix can be muted without a click, and a recording doesn't notice") {
+    Studio s;
+    s.engine->tracks().track(0).osc().setParam(Oscillator::PWave, 0.f);
+    const auto before = s.run(4800, {noteOnEvent(0, 57, 100)});
+    s.tape.recordMix(true);
+    s.engine->setMuted(true);
+    const auto fading = s.run(4800);
+    s.engine->metronome().setOn(true);
+    // It fades within some milliseconds, and from then on there is nothing, not even the metronome.
+    CHECK(peak(fading) > 0.f);
+    CHECK(biggestStep(leftOf(fading)) < 1.5f * biggestStep(leftOf(before)));
+    s.engine->takeOutputPeak();
+    CHECK(peak(s.run(48000)) == 0.f);
+    CHECK(s.engine->takeOutputPeak() == 0.f);
+    s.engine->setMuted(false);
+    CHECK(peak(s.run(4800)) > 0.01f);
+    s.tape.recordMix(false);
+    s.run(256);
+    REQUIRE(s.files(".wav").size() == 1);
+    const std::vector<float> kept = readWav(s.files(".wav")[0].path);
+    REQUIRE(kept.size() == 2 * 57600);
+    CHECK(peak({kept.begin() + 40000, kept.begin() + 60000}) > 0.01f);
+
+    // No setup opens in silence.
+    CHECK(dumpSetup(*s.engine).find("muted") == std::string::npos);
+}

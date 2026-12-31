@@ -34,6 +34,7 @@ void AudioEngine::prepare(float sampleRate, int blockSize) {
     tracks_.prepare(sampleRate, kMaxBlock);
     if (Recorder* r = recorder_) r->prepare(sampleRate);
     mic_.prepare(blockSize_);
+    outputGain_.prepare(sampleRate);
     reset();
 }
 
@@ -43,6 +44,7 @@ void AudioEngine::reset() {
     panelMidi_.clear();
     deviceMidi_.clear();
     scope_.clear();
+    outputGain_.reset();
     peak_ = 0.f;
     load_ = 0.f;
     panic_ = false;
@@ -220,6 +222,13 @@ void AudioEngine::processChunk(float* out, int frames, const MidiEvent* events, 
     } else {
         metronome_.process(out, frames, ctx_);
     }
+    outputGain_.set(muted_ ? 0.f : 1.f);
+    if (outputGain_.current != 1.f || !outputGain_.settled())
+        for (int i = 0; i < frames; ++i) {
+            const float g = outputGain_.next();
+            out[2 * i] *= g;
+            out[2 * i + 1] *= g;
+        }
     if (listens) meter_.process(out, micBlock_.data(), frames, ctx_.sampleRate);
 
     float peak = peak_;

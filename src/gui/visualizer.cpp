@@ -79,45 +79,77 @@ void lane(const Style& s, ImVec2 a, ImVec2 b, const std::deque<MixPicture::Colum
     }
 }
 
-/// The mix on top, and below it what each track puts into it.
+/// A box with a check mark in the color of a lane, and its name. Clicking either one turns the sound on or off.
+/// @param heard Whether it sounds. A track that is on may be silent because of a solo.
+/// @return Whether it was clicked.
+bool laneSwitch(const Style& s, ImVec2 p, ImVec2 size, bool on, bool heard, ImU32 ink, const std::string& number, const std::string& name) {
+    ImGui::SetCursorScreenPos(p);
+    const bool clicked = ImGui::InvisibleButton("switch", size);
+    const bool hot = ImGui::IsItemHovered();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const float side = std::min(size.y, 1.25f * s.px), y = p.y + (size.y - side) * 0.5f, line = std::max(1.f, 0.1f * s.px);
+    const ImVec2 a(p.x + 0.1f * s.px, y), b(a.x + side, y + side);
+    if (on) {
+        dl->AddRectFilled(a, b, ink, 0.25f * s.px);
+        const std::array<ImVec2, 3> check{ImVec2(a.x + 0.24f * side, a.y + 0.52f * side), ImVec2(a.x + 0.43f * side, a.y + 0.71f * side), ImVec2(a.x + 0.77f * side, a.y + 0.3f * side)};
+        dl->AddPolyline(check.data(), 3, packColor(s.theme.graph), 0, std::max(1.5f, 0.15f * s.px));
+    }
+    if (!on || hot) dl->AddRect(a, b, hot ? packColor(s.theme.text) : ink, 0.25f * s.px, 0, line);
+    const float x = b.x + 0.4f * s.px, numberW = number.empty() ? 0.f : 0.9f * s.px;
+    const ImU32 text = packColor(heard ? s.theme.text : s.theme.muted);
+    textAt(s.bold, ImVec2(x, p.y + (size.y - s.bold->FontSize) * 0.5f), numberW, 0.f, text, number);
+    textAt(s.small, ImVec2(x + numberW, p.y + (size.y - s.small->FontSize) * 0.5f), p.x + size.x - x - numberW - 0.2f * s.px, 0.f, text, name);
+    return clicked;
+}
+
+/// The mix on top, and below it what each track puts into it. What can't be heard isn't drawn.
 void waveforms(const Style& s, PanelState& state, AudioEngine& engine, const PresetStore& presets, ImVec2 size) {
     const MixPicture& picture = state.mixPicture;
     const std::deque<MixPicture::Column>& columns = picture.columns();
     const int count = engine.tracks().trackCount();
-    const float gap = 0.2f * s.px, labelW = std::min(7.5f * s.px, size.x * 0.3f);
+    const float gap = 0.2f * s.px, labelW = std::min(8.5f * s.px, size.x * 0.35f);
     const float mixH = size.y * (count > 4 ? 0.3f : 0.4f);
     const float laneH = std::min((size.y - mixH) / static_cast<float>(count) - gap, 2.6f * s.px);
     const ImVec2 o = ImGui::GetCursorScreenPos();
     const float x = o.x + labelW, right = o.x + size.x;
-    const auto label = [&](float y, float h, const std::string& number, const std::string& text, ImU32 ink) {
-        ImDrawList* dl = ImGui::GetWindowDrawList();
-        dl->AddRectFilled(ImVec2(o.x, y), ImVec2(o.x + 0.3f * s.px, y + h), ink, 0.1f * s.px);
-        const float numberW = number.empty() ? 0.f : 0.9f * s.px;
-        textAt(s.bold, ImVec2(o.x + 0.55f * s.px, y + (h - s.bold->FontSize) * 0.5f), numberW, 0.f, packColor(s.theme.text), number);
-        textAt(s.small, ImVec2(o.x + 0.55f * s.px + numberW, y + (h - s.small->FontSize) * 0.5f), labelW - 0.8f * s.px - numberW, 0.f, packColor(s.theme.text), text);
-    };
-    label(o.y, mixH, "", "Full mix", packColor(s.theme.text));
-    lane(s, ImVec2(x, o.y), ImVec2(right, o.y + mixH), columns, packColor(s.theme.text, 0.8f), 1.f, [](const auto& c) { return c.mix[0]; }, [](const auto& c) { return c.mix[1]; });
-    ImGui::Dummy(ImVec2(size.x, mixH));
+    static const std::deque<MixPicture::Column> nothing;
+    ImGui::PushID("full mix");
+    if (laneSwitch(s, o, ImVec2(labelW, mixH), !engine.muted(), !engine.muted(), packColor(s.theme.text), "", "Full mix")) engine.setMuted(!engine.muted());
+    hint(engine.muted() ? "Everything is muted. Click to hear and see it again." : "Click to mute everything. A recording still gets the full mix.");
+    mappable(s, "master.mute");
+    explain(s, "visual.switch");
+    ImGui::PopID();
+    lane(s, ImVec2(x, o.y), ImVec2(right, o.y + mixH), engine.muted() ? nothing : columns, packColor(s.theme.text, 0.8f), 1.f, [](const auto& c) { return c.mix[0]; }, [](const auto& c) { return c.mix[1]; });
+    ImGui::SetCursorScreenPos(ImVec2(x, o.y));
+    ImGui::Dummy(ImVec2(right - x, mixH));
     hint("The last " + std::to_string(static_cast<int>(MixPicture::kSeconds)) + " seconds: left above the line, right below it. Where it touches the edges, the limiter turns the mix down.");
     explain(s, "visual.wave");
 
     // All tracks at the same scale, so that they can be compared.
     float loudest = 0.05f;
-    for (const MixPicture::Column& c : columns) loudest = std::max(loudest, *std::max_element(c.tracks.begin(), c.tracks.end()));
+    for (const MixPicture::Column& c : columns)
+        for (int v = 0; v < count; ++v)
+            if (picture.audible(v)) loudest = std::max(loudest, c.tracks[static_cast<std::size_t>(v)]);
+    FinalMixer& mix = engine.tracks().mixer();
     for (int v = 0; v < count; ++v) {
         const float y = o.y + mixH + gap + static_cast<float>(v) * (laneH + gap);
         const ImU32 ink = packColor(trackColor(s, engine, v));
+        const std::string number = std::to_string(v + 1), name = presets.shownName(engine, v);
+        const bool muted = mix.muted(v), heard = picture.audible(v);
         ImGui::PushID(v);
-        ImGui::SetCursorScreenPos(ImVec2(o.x, y));
-        if (ImGui::InvisibleButton("lane", ImVec2(size.x, laneH))) engine.tracks().setSelected(v);
-        ImGui::PopID();
-        hint("What track " + std::to_string(v + 1) + " (" + presets.shownName(engine, v) + ") puts into the mix. Click to select it.");
+        if (laneSwitch(s, ImVec2(o.x, y), ImVec2(labelW, laneH), !muted, heard, ink, number, name)) mix.setMuted(v, !muted);
+        hint(muted ? "Track " + number + " (" + name + ") is muted. Click to hear and see it again."
+                   : std::string(heard || engine.muted() ? "" : "Silent, because another track has its solo on.\n") + "Click to mute track " + number + " (" + name + "). It leaves the picture too.");
+        mappable(s, "voice" + number + ".mixer.mute");
+        explain(s, "visual.switch");
+        ImGui::SetCursorScreenPos(ImVec2(x, y));
+        if (ImGui::InvisibleButton("lane", ImVec2(right - x, laneH))) engine.tracks().setSelected(v);
+        hint("What track " + number + " (" + name + ") puts into the mix. Click to select it.");
         explain(s, "visual.wave");
-        label(y, laneH, std::to_string(v + 1), presets.shownName(engine, v), ink);
+        ImGui::PopID();
         const std::size_t k = static_cast<std::size_t>(v);
         const auto level = [k](const MixPicture::Column& c) { return c.tracks[k]; };
-        lane(s, ImVec2(x, y), ImVec2(right, y + laneH), columns, ink, 1.f / loudest, level, level);
+        lane(s, ImVec2(x, y), ImVec2(right, y + laneH), heard ? columns : nothing, ink, 1.f / loudest, level, level);
     }
     ImGui::SetCursorScreenPos(o);
     ImGui::Dummy(size);
@@ -328,7 +360,13 @@ void advice(const Style& s, PanelState& state, AudioEngine& engine, const Preset
     const Balance& balance = picture.balance();
     ImGui::PushTextWrapPos(0.f);
     if (state.toneRange < 0 || state.toneRange >= kRanges) {
-        ImGui::TextUnformatted(balanceText(balance).c_str());
+        // Without this, one would look for the reason in vain.
+        const FinalMixer& mix = engine.tracks().mixer();
+        bool all = true;
+        for (int v = 0; v < engine.tracks().trackCount(); ++v) all = all && mix.muted(v);
+        ImGui::TextUnformatted(engine.muted() ? "The full mix is off. Click its box to hear and see it again."
+                               : all && !balance.heard ? "All tracks are off. Click the box of one to hear and see it again."
+                                                       : balanceText(balance).c_str());
         ImGui::PopTextWrapPos();
         return;
     }

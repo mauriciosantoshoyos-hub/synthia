@@ -249,6 +249,7 @@ constexpr auto kTopics = std::to_array<HelpTopic>({
     {"mixer.pan", "Pan", "Where the track sits between left and right."},
     {"master", "Master", "The level of everything together. After it, a limiter keeps the sum from clipping."},
     {"master.level", "Master fader", "The level of everything together."},
+    {"master.mute", "Mute everything (M)", "Silences all that you hear, also the click and a recording that is played. A recording that you are making still gets the full mix. It is off again when you start Synthia."},
     {"limit", "Limit", "Lights up while the limiter turns the mix down so that it doesn't clip. If it is lit all the time, turn the tracks down a little."},
     {"mix.tape", "Full mix recorder", "Records everything you hear into one WAV file, with all sounds and effects baked in, and plays it back. The click is left out."},
     {"mix.record", "Record the mix", "Starts or stops a recording of everything you hear."},
@@ -260,6 +261,10 @@ constexpr auto kTopics = std::to_array<HelpTopic>({
      "It is a help, not a rule: a quiet piece for piano has every right to leave the deep bass empty."},
     {"visual.wave", "Waveforms",
      "The last ten seconds. The full mix is on top: left above the line, right below it. Below it is what each track puts into the mix, after its fader. All tracks have the same scale, so you see which one is loud, and where all of them play at once or pause."},
+    {"visual.switch", "What is on",
+     "The box in front of a track mutes it, so that you neither hear nor see it. It is the same switch as its M: click one, and the other one follows. "
+     "Try what your music is without a track, and watch which gap it leaves.\n\n"
+     "The box of the full mix does that for everything at once. A recording that you are making isn't touched by it."},
     {"visual.spectrum", "Frequencies",
      "Low sounds are on the left, high ones on the right. The height of a bar is how loud these frequencies were on average, over about the last five seconds. Its colors tell which tracks they come from.\n\n"
      "The grey band is the usual level in finished songs, moved to the loudness of yours. Stripes mark a gap: there is much less than usual. The line shows this very moment. Rest the mouse on a bar to read more.\n\n"

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "core/smoother.h"
 #include "engine/metronome.h"
 #include "engine/midi_event.h"
 #include "engine/ring_buffer.h"
@@ -140,6 +141,10 @@ public:
 
     /// The selected track's output, for the panel's scope and spectrum.
     RingBuffer<float, kScopeCap>& scope() { return scope_; }
+    /// @brief Silence everything that comes out, also the click and a recording that is played. A recording that is being
+    /// made still gets the full mix. This isn't part of a setup, so that no piece of music opens in silence.
+    void setMuted(bool on) { muted_ = on; }
+    bool muted() const { return muted_; }
     /// @brief Say whether somebody takes frames from mixTap(). Until then it stays empty and costs nothing.
     void watchMix(bool on) { mixWatched_ = on; }
     /// The full mix without the click, for the visualizer.
@@ -173,6 +178,8 @@ private:
     RingBuffer<float, kScopeCap> scope_{};
     RingBuffer<MixFrame, kScopeCap> mixTap_{};
     Shared<bool> mixWatched_{false};
+    Shared<bool> muted_{false};
+    Smoother outputGain_{};  // fades in and out for muted_
     std::array<MidiEvent, kMaxEvents> events_{};  // this block's messages in time order
     Shared<float> sampleRate_{48000.f};
     Shared<int> blockSize_{256};

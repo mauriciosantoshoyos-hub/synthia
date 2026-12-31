@@ -33,6 +33,13 @@ void muteAndSolo(const Style& s, FinalMixer& mix, int track, ImVec2 size, bool u
     mappable(s, idOf(track, "mixer.solo"));
 }
 
+/// The same for everything together.
+void muteAll(const Style& s, AudioEngine& engine, ImVec2 size) {
+    if (litButton(s, "M", engine.muted(), s.theme.record, s.theme.onRecord, size)) engine.setMuted(!engine.muted());
+    hint(engine.muted() ? "Everything is muted. Click to hear it again." : "Mute everything. A recording still gets the full mix.");
+    mappable(s, "master.mute");
+}
+
 ImVec4 fromRgb(Rgb c) { return ImGui::ColorConvertU32ToFloat4(IM_COL32((c >> 16) & 255u, (c >> 8) & 255u, c & 255u, 255)); }
 
 /// The track's color. A click opens a choice of others.
@@ -467,8 +474,10 @@ void drawStrips(const Style& s, PanelState& state, AudioEngine& engine, const Pr
     ImGui::PushID("master");
     const ImVec2 side = stripFrame(s, p, 7.4f * s.px, false, "", "Master", masterOf(mix), meterOf(state.outputLevel));
     explain(s, "master", p, ImVec2(p.x + 7.4f * s.px, p.y + (kNameH + kFaderH + 1.75f) * s.px));
-    ImGui::SetCursorScreenPos(ImVec2(side.x, side.y + 1.8f * s.px));
+    ImGui::SetCursorScreenPos(ImVec2(side.x, side.y + 0.1f * s.px));
     limitLight(s, mix.limiting());
+    ImGui::SetCursorScreenPos(ImVec2(side.x, side.y + 1.9f * s.px));
+    muteAll(s, engine, s.size(1.8f, 1.55f));
     ImGui::PopID();
     ImGui::SetCursorScreenPos(o);
     ImGui::Dummy(ImVec2(1, (kNameH + kFaderH + 1.75f) * s.px));
@@ -477,7 +486,7 @@ void drawStrips(const Style& s, PanelState& state, AudioEngine& engine, const Pr
 void drawSliders(const Style& s, PanelState& state, AudioEngine& engine) {
     FinalMixer& mix = engine.tracks().mixer();
     const int count = engine.tracks().trackCount();
-    const float gap = ImGui::GetStyle().ItemSpacing.x, knobW = 1.9f * s.px, masterW = 15.f * s.px;
+    const float gap = ImGui::GetStyle().ItemSpacing.x, knobW = 1.9f * s.px, masterW = 16.5f * s.px;
     const float room = ImGui::GetContentRegionAvail().x - masterW - gap;
     const int columns = std::clamp(static_cast<int>(room / (9.f * s.px)), 1, count);
     const float stripW = std::min(13.f * s.px, room / static_cast<float>(columns) - gap);
@@ -496,7 +505,9 @@ void drawSliders(const Style& s, PanelState& state, AudioEngine& engine) {
     }
     flow(masterW);
     ImGui::PushID("master");
-    slider(s, masterOf(mix), masterW - 4.6f * s.px, "Master:  " + decibelText(mix.masterDb()), meterOf(state.outputLevel));
+    slider(s, masterOf(mix), masterW - 6.8f * s.px, "Master:  " + (engine.muted() ? "muted" : decibelText(mix.masterDb())), meterOf(state.outputLevel));
+    ImGui::SameLine(0, 0.3f * s.px);
+    muteAll(s, engine, ImVec2(1.9f * s.px, ImGui::GetItemRectSize().y));
     ImGui::PopID();
     ImGui::SameLine(0, 0.4f * s.px);
     limitLight(s, mix.limiting());

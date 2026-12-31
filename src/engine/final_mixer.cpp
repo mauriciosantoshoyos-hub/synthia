@@ -33,8 +33,8 @@ bool FinalMixer::audible(int v, int trackCount) const {
     return !muted(v) && (!anySolo || soloed(v) || v >= trackCount);
 }
 
-FinalMixer::Gains FinalMixer::gains(int v, int inUse) const {
-    const float g = audible(v, inUse) ? mixGain(masterDb_) * mixGain(levelDb_[v]) : 0.f;
+FinalMixer::Gains FinalMixer::gains(int v) const {
+    const float g = mixGain(masterDb_) * mixGain(levelDb_[v]);
     const float pan = pan_[v];
     return {g * std::sqrt(0.5f * (1.f - pan)), g * std::sqrt(0.5f * (1.f + pan))};  // equal power: -3 dB each side at the center
 }
@@ -42,7 +42,7 @@ FinalMixer::Gains FinalMixer::gains(int v, int inUse) const {
 void FinalMixer::mix(float* out, const float* const* left, const float* const* right, int frames, int trackCount,
                      int inUse, const float* tape) {
     for (int v = 0; v < trackCount; ++v) {
-        const Gains g = gains(v, inUse);
+        const Gains g = audible(v, inUse) ? gains(v) : Gains{};
         gainL_[v].set(g.left);
         gainR_[v].set(g.right);
     }

@@ -159,10 +159,9 @@ void MixPicture::clear() {
     due_ = kMaxTracks;
     column_ = {};
     columns_.clear();
-    average_ = {};
     averageDb_.fill(kBandFloor);
     nowDb_.fill(kBandFloor);
-    parts_ = {};
+    parts_ = partsNow_ = {};
     balance_ = {};
 }
 
@@ -170,8 +169,14 @@ void MixPicture::follow(AudioEngine& engine) {
     const float rate = engine.sampleRate();
     columnSize_ = static_cast<std::size_t>(rate * kSeconds / static_cast<float>(kColumns));
     // The tracks come from before the mixer, so what the mixer does to them is made up for here.
+    const FinalMixer& mixer = engine.tracks().mixer();
+    const int count = engine.tracks().trackCount();
     std::array<FinalMixer::Gains, kMaxTracks> gains{};
-    for (int v = 0; v < kMaxTracks; ++v) gains[static_cast<std::size_t>(v)] = engine.tracks().mixer().gains(v, engine.tracks().trackCount());
+    for (int v = 0; v < kMaxTracks; ++v) {
+        gains[static_cast<std::size_t>(v)] = mixer.gains(v);
+        audible_[static_cast<std::size_t>(v)] = !engine.muted() && v < count && mixer.audible(v, count);
+    }
+    audible_[kTape] = !engine.muted();
     const bool tape = engine.recorder() && engine.recorder()->playing();
     const bool live = tape || engine.clock().playing();
     MixFrame f;
@@ -181,6 +186,22 @@ void MixPicture::follow(AudioEngine& engine) {
     }
     // One track in each frame. All of them at once would make the panel stutter.
     lookAtTrack(rate);
+    sumUp();
+}
+
+void MixPicture::sumUp() {
+    // From the parts and not from the mix itself, because a click on a switch should show at once what it does.
+    for (std::size_t b = 0; b < kBands; ++b) {
+        float average = 0.f, now = 0.f;
+        for (std::size_t i = 0; i < kParts; ++i) {
+            if (!audible_[i]) continue;
+            average += parts_[i][b];
+            now += partsNow_[i][b];
+        }
+        averageDb_[b] = powerDb(average);
+        nowDb_[b] = powerDb(now);
+    }
+    balance_ = judge(averageDb_);
 }
 
 void MixPicture::add(const MixFrame& f, const std::array<FinalMixer::Gains, kMaxTracks>& gains, bool tape, bool live) {
@@ -205,7 +226,7 @@ void MixPicture::add(const MixFrame& f, const std::array<FinalMixer::Gains, kMax
         const float l = f.tracks[v][0] * gains[v].left, r = f.tracks[v][1] * gains[v].right;
         keep(recent_[v][0], l);
         keep(recent_[v][1], r);
-        column_.tracks[v] = std::max({column_.tracks[v], std::fabs(l), std::fabs(r)});
+        if (audible_[v]) column_.tracks[v] = std::max({column_.tracks[v], std::fabs(l), std::fabs(r)});
     }
     ++fresh_;
     taped_ += tape ? 1 : 0;
@@ -223,21 +244,15 @@ void MixPicture::look(float sampleRate) {
     const float passed = static_cast<float>(fresh_) / sampleRate;
     fresh_ = taped_ = 0;
     if (silent) {
-        nowDb_.fill(kBandFloor);
+        partsNow_ = {};
         return;
     }
-    const Pair& all = recent_[kMaxTracks];
-    const Bands mix = bandPowers(fourier_, all[0], all[1], sampleRate);
     // In the beginning, every look counts the same. Later, the last seconds do.
     weight_ = std::max(1.f / static_cast<float>(++looks_), 1.f - std::exp(-passed / kAverageSeconds));
-    average_ = blend(average_, mix, weight_);
-    parts_[kTape] = blend(parts_[kTape], tape ? mix : Bands{}, weight_);
+    const Pair& all = recent_[kMaxTracks];
+    partsNow_[kTape] = tape ? bandPowers(fourier_, all[0], all[1], sampleRate) : Bands{};
+    parts_[kTape] = blend(parts_[kTape], partsNow_[kTape], weight_);
     due_ = 0;
-    for (std::size_t b = 0; b < kBands; ++b) {
-        nowDb_[b] = powerDb(mix[b]);
-        averageDb_[b] = powerDb(average_[b]);
-    }
-    balance_ = judge(averageDb_);
 }
 
 void MixPicture::lookAtTrack(float sampleRate) {
@@ -247,22 +262,19 @@ void MixPicture::lookAtTrack(float sampleRate) {
         const auto from = side.end() - static_cast<std::ptrdiff_t>(std::min(kWindow, side.size()));
         return std::any_of(from, side.end(), [](float x) { return std::fabs(x) > 0.01f * kSilence; });
     };
-    const Bands now = sounds(own[0]) || sounds(own[1]) ? bandPowers(fourier_, own[0], own[1], sampleRate) : Bands{};
-    parts_[due_] = blend(parts_[due_], now, weight_);
+    partsNow_[due_] = sounds(own[0]) || sounds(own[1]) ? bandPowers(fourier_, own[0], own[1], sampleRate) : Bands{};
+    parts_[due_] = blend(parts_[due_], partsNow_[due_], weight_);
     ++due_;
 }
 
 float MixPicture::share(int part, int band) const {
-    const std::size_t b = static_cast<std::size_t>(band);
-    float all = 0.f;
-    for (const Bands& p : parts_) all += p[b];
-    return all > 0.f ? parts_[static_cast<std::size_t>(part)][b] / all : 0.f;
+    return shareOfRange(part, {"", band, band, "", "", ""});
 }
 
 float MixPicture::shareOfRange(int part, const ToneRange& range) const {
     float all = 0.f, own = 0.f;
     for (int i = 0; i < kParts; ++i)
-        for (int b = range.first; b <= range.last; ++b) {
+        for (int b = range.first; audible(i) && b <= range.last; ++b) {
             const float power = parts_[static_cast<std::size_t>(i)][static_cast<std::size_t>(b)];
             all += power;
             own += i == part ? power : 0.f;
