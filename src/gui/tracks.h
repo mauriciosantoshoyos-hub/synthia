@@ -6,6 +6,9 @@
 
 namespace synth::ui {
 
+/// @brief Return a track's color as it is drawn: moved a little if it would be hard to see on this theme.
+ImVec4 trackColor(const Style& s, AudioEngine& engine, int track);
+
 /// @brief One track per track: its preset, recording, loop, mute and solo, and a button to add a track.
 void drawTracks(const Style& s, PanelState& state, AudioEngine& engine, PresetStore& presets);
 

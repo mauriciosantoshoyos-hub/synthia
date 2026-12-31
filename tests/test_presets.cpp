@@ -5,7 +5,10 @@
 #include "plugin/plugin_params.h"
 #include "presets/preset_store.h"
 
+#include <array>
+#include <optional>
 #include <set>
+#include <span>
 #include <utility>
 
 using namespace synth;
@@ -544,4 +547,54 @@ TEST_CASE("names and notes from a file are made to fit") {
     // No letter is cut in half: "x" and as many letters of two bytes as fit.
     CHECK(e->tracks().track(2).label().name == letters.substr(0, TrackLabel::kNameMost - 1));
     CHECK(e->tracks().track(1).label().remark == letters.substr(0, TrackLabel::kRemarkMost - 1));
+}
+
+TEST_CASE("every track has a color of its own, until the user says otherwise") {
+    TempDir dir("colors");
+    PresetStore s(SYNTH_PRESET_DIR, dir.path());
+    auto e = makeEngine();
+    const auto color = [&](int v) -> std::optional<Rgb>& { return e->tracks().track(v).label().color; };
+    const auto allDiffer = [&] {
+        std::set<Rgb> seen;
+        for (int v = 0; v < e->tracks().trackCount(); ++v) seen.insert(color(v).value());
+        return static_cast<int>(seen.size()) == e->tracks().trackCount();
+    };
+    s.clear(*e);
+    while (e->tracks().trackCount() < kMaxTracks) s.addTrack(*e, e->tracks().trackCount() % 2 == 0);
+    CHECK(allDiffer());
+
+    // It moves with its track, and one that is added again doesn't get a color that was taken meanwhile.
+    const Rgb third = color(2).value(), second = color(1).value();
+    s.removeTrack(*e, 1);
+    CHECK(color(1) == third);
+    color(0) = second;
+    s.addTrack(*e, false);
+    CHECK(allDiffer());
+
+    // Setups keep what the user chose, even twice the same. Older ones have no colors.
+    color(3) = 0x123456;
+    color(4) = 0x123456;
+    REQUIRE(s.saveSetup(*e, "Mine", false) == PresetResult::Ok);
+    s.clear(*e);
+    REQUIRE(s.loadSetup(*e, "Mine") == PresetResult::Ok);
+    CHECK(color(3) == Rgb{0x123456});
+    CHECK(color(4) == Rgb{0x123456});
+    REQUIRE(s.loadSetup(*e, "House Groove") == PresetResult::Ok);
+    CHECK(e->tracks().trackCount() == 5);
+    CHECK(allDiffer());
+    REQUIRE(applySetup(*e, R"({"voices":3,"voice":[{},{"color":"#2F80E4"},{"color":"red"}]})"));
+    CHECK(color(1) == kTrackColors[0]);
+    CHECK(allDiffer());
+    CHECK(dumpPreset(e->tracks().track(0)).find("\"color\"") == std::string::npos);
+}
+
+TEST_CASE("colors are written and read as text, and new ones can be told apart") {
+    CHECK(colorText(0x00A0FF) == "#00a0ff");
+    CHECK(parseColor("#00A0ff") == Rgb{0x00A0FF});
+    for (const char* bad : {"", "#", "00a0ff", "#00a0f", "#00a0fff", "#00a0fg", "#-1a0ff"}) CHECK_FALSE(parseColor(bad));
+    CHECK(spareColor({}) == kTrackColors[0]);
+    CHECK(spareColor(std::array<Rgb, 1>{kTrackColors[0]}) == kTrackColors[1]);
+    // One that only looks like the first counts as taken.
+    CHECK(spareColor(std::array<Rgb, 1>{kTrackColors[0] + 0x050505}) == kTrackColors[1]);
+    CHECK(spareColor(std::span(kTrackColors).first(7)) == kTrackColors[7]);
 }

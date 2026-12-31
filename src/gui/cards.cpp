@@ -5,6 +5,7 @@
 #include "core/param_text.h"
 #include "gui/analysis.h"
 #include "gui/keys.h"
+#include "gui/tracks.h"
 
 #include <algorithm>
 #include <array>
@@ -792,7 +793,7 @@ void drawMicSound(const Style& s, PanelState& state, AudioEngine& engine, Track&
     endCard();
     beginCard(s, "take", o, l.oscillator, CardKind::Source, ("Take " + std::string(loopName(v.looper().slot()))).c_str(), v.loopFilled(v.looper().slot()));
     explainWindow(s, "mic.take");
-    takePicture(s, engine, v, ImGui::GetContentRegionAvail());
+    takePicture(s, engine, v, trackColor(s, engine, engine.tracks().selectedIndex()), ImGui::GetContentRegionAvail());
     endCard();
     filterGroup(s, o, l, v.filters(), 1);
     beginCard(s, "amp", o, l.amp, CardKind::Level, "Amp");

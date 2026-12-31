@@ -15,6 +15,7 @@
 #include "notes/song.h"
 #include "notes/sequencer.h"
 #include "track/note_copy.h"
+#include "track/track_color.h"
 
 #include <algorithm>
 #include <array>
@@ -22,6 +23,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <span>
 #include <string>
 
@@ -47,12 +49,13 @@ public:
     TrackOutput();
 };
 
-/// @brief What the user calls a track and wrote down about it. It has no effect on the sound.
+/// @brief What the user calls a track and wrote down about it, and its color. It has no effect on the sound.
 struct TrackLabel {
     /// The most bytes that each can have. Letters with accents take two or more.
     static constexpr std::size_t kNameMost = 60, kRemarkMost = 300;
     std::string name{};    // empty while the user hasn't given one
     std::string remark{};  // "note" in the panel; in the code, notes are what a track plays
+    std::optional<Rgb> color{};  // every track has one, except for a moment while it is loaded
 };
 
 /// @brief One complete synth with its own note sources, sound and stereo effects.

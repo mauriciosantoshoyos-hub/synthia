@@ -41,6 +41,12 @@ public:
     }
     bool muted(int v) const { return valid(v) && muted_[v]; }
     bool soloed(int v) const { return valid(v) && soloed_[v]; }
+    struct Gains {
+        float left = 0.f, right = 0.f;
+    };
+    /// @brief Return how much of track `v` gets into the mix, from all of level, pan, mute, solo and the master.
+    /// @param inUse As for mix().
+    Gains gains(int v, int inUse) const;
     /// @brief Report whether track `v` of `trackCount` gets through mute and solo.
     bool audible(int v, int trackCount) const;
     float trackLevelDb(int v) const { return valid(v) ? levelDb_[v].get() : 0.f; }

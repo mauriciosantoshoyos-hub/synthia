@@ -22,7 +22,7 @@ struct Part {
 constexpr float kPartH = 1.7f;
 constexpr float kNoteTop = 6.f, kNoteBottom = 19.f;     // the frame around what every note has for itself
 constexpr float kAllTop = 26.4f, kAllBottom = 30.4f;    // the frame around what all tracks share
-constexpr float kPictureH = 38.f;
+constexpr float kPictureH = 40.1f;
 
 constexpr auto kParts = std::to_array<Part>({
     {"piano", "Keys", 0.f, 0.f, 0.3f, CardKind::Note},
@@ -53,6 +53,7 @@ constexpr auto kParts = std::to_array<Part>({
     {"settings", "Settings", 0.f, 36.2f, 0.3f, CardKind::Note},
     {"project", "Projects", 0.35f, 36.2f, 0.3f, CardKind::Note},
     {"mic", "Microphone", 0.7f, 36.2f, 0.3f, CardKind::Note},
+    {"visual", "Visualizer", 0.f, 38.3f, 0.3f, CardKind::Note},
 });
 
 struct Line {
@@ -171,6 +172,7 @@ void unfold(UiPrefs& prefs, std::string_view part) {
     constexpr std::array<std::string_view, 4> kInTracks{"track", "preset", "loop", "notes.count"};
     if (std::find(kInTracks.begin(), kInTracks.end(), part) != kInTracks.end()) prefs.showTracks = true;
     else if (part == "song") prefs.showSong = true;
+    else if (part == "visual") prefs.showVisualizer = true;
     else if (part == "seq" || part == "arp") prefs.showNotes = true;
     else prefs.showSound = true;
 }

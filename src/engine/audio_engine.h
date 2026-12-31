@@ -17,6 +17,12 @@
 
 namespace synth {
 
+/// @brief One moment of the full mix, and of each track before the mixer. Everything is a pair of left and right.
+struct MixFrame {
+    std::array<float, 2> mix{};
+    std::array<std::array<float, 2>, kMaxTracks> tracks{};
+};
+
 /// @brief The whole instrument, without any audio, MIDI or window library.
 ///
 /// Threads: one thread renders with process(). The panel changes parameters (each one is a lock-free
@@ -134,6 +140,10 @@ public:
 
     /// The selected track's output, for the panel's scope and spectrum.
     RingBuffer<float, kScopeCap>& scope() { return scope_; }
+    /// @brief Say whether somebody takes frames from mixTap(). Until then it stays empty and costs nothing.
+    void watchMix(bool on) { mixWatched_ = on; }
+    /// The full mix without the click, for the visualizer.
+    RingBuffer<MixFrame, kScopeCap>& mixTap() { return mixTap_; }
     /// @brief Return the loudest output sample since the last call.
     float takeOutputPeak() { return peak_.exchange(0.f); }
     /// Share of the available time that rendering takes, 0..1.
@@ -146,6 +156,7 @@ private:
     int followCountIn(int frames);
     int untilSongEnds(int frames);
     void followSongRecording(const float* out, int frames);
+    void tapMix(const float* out, int frames);
     void processChunk(float* out, int frames, const MidiEvent* events, int eventCount);
 
     int collect(const MidiEvent* events, int eventCount, int frames, double blockTime);
@@ -160,6 +171,8 @@ private:
     RingBuffer<MidiEvent, 256> panelMidi_{};
     RingBuffer<MidiEvent, 1024> deviceMidi_{};
     RingBuffer<float, kScopeCap> scope_{};
+    RingBuffer<MixFrame, kScopeCap> mixTap_{};
+    Shared<bool> mixWatched_{false};
     std::array<MidiEvent, kMaxEvents> events_{};  // this block's messages in time order
     Shared<float> sampleRate_{48000.f};
     Shared<int> blockSize_{256};

@@ -22,6 +22,7 @@ TEST_CASE("preferences survive saving, and bad files give defaults") {
     p.audioDevice = "USB \"Audio\"";
     p.bufferSize = 512;
     p.showEffects = false;
+    p.showVisualizer = false;
     p.mixRecording = {true, false, 16, "~/takes"};
     p.trackRecording[2] = {false, {true, true, 32, "/x/y"}};
     p.controllerMaps = {{"Some port", "Some map"}};

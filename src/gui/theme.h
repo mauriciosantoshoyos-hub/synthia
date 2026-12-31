@@ -39,6 +39,10 @@ float contrastRatio(ImVec4 a, ImVec4 b);
 /// @param em Height of the text in pixels. Everything scales with it.
 void applyStyle(const Theme& theme, float em);
 
+/// @brief Return a color that stands out from a background, by moving it toward white or black as far as needed.
+/// @param least The contrastRatio() that it must have.
+ImVec4 standOut(ImVec4 color, ImVec4 background, float least);
+
 ImU32 packColor(ImVec4 c, float alpha = 1.f);
 
 }  // namespace synth

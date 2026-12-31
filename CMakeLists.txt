@@ -68,6 +68,7 @@ add_library(synth_core STATIC
   src/tape/recorder.cpp
   src/tape/wav_file.cpp
   src/track/track.cpp
+  src/track/track_color.cpp
   src/track/track_manager.cpp
 )
 set_target_properties(synth_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
@@ -95,6 +96,7 @@ add_library(synth_panel STATIC
   src/gui/mapping_bar.cpp
   src/gui/preset_menus.cpp
   src/gui/mic_panel.cpp
+  src/gui/mix_picture.cpp
   src/gui/prefs.cpp
   src/gui/project_panel.cpp
   src/gui/song_panel.cpp
@@ -102,6 +104,7 @@ add_library(synth_panel STATIC
   src/gui/tape_panel.cpp
   src/gui/theme.cpp
   src/gui/tracks.cpp
+  src/gui/visualizer.cpp
   src/gui/widgets.cpp
 )
 target_link_libraries(synth_panel PUBLIC synth_core synth_imgui PRIVATE synth_warnings)
@@ -151,6 +154,7 @@ add_executable(synth_tests
   tests/test_prefs.cpp
   tests/test_presets.cpp
   tests/test_project.cpp
+  tests/test_visualizer.cpp
 )
 if(ALSA_FOUND)
   target_sources(synth_tests PRIVATE tests/test_midi.cpp)

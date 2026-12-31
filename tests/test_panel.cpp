@@ -979,3 +979,65 @@ TEST_CASE("a track is named and noted in the row above its controls, and typing 
     }
     for (const char* id : {"track.name", "track.note"}) CHECK(findHelp(id));
 }
+
+TEST_CASE("the visualizer is on the panel, explains its ranges, and costs nothing while it is folded") {
+    for (const float width : {500.f, 1500.f}) {
+        CAPTURE(width);
+        Panel p(width, 1600);
+        p.presets.clear(*p.engine);
+        p.state.prefs.showTracks = p.state.prefs.showNotes = p.state.prefs.showSound = p.state.prefs.showEffects = p.state.prefs.showSong = false;
+        p.frame();
+        render(*p.engine, 48000 / 8, {noteOnEvent(0, 48, 100)});
+        for (int i = 0; i < 12; ++i) {
+            p.frame();
+            render(*p.engine, 800);
+        }
+        CHECK(p.state.mixPicture.balance().heard);
+        CHECK(p.state.toneRange == -1);
+        // A click on a range explains it, a second one goes back.
+        const ImGuiID mids = [&] {
+            for (float y = 60; y < 900; y += 9)
+                for (float x = 20; x < width; x += 25) {
+                    const ImGuiID id = p.point(x, y);
+                    if (!id) continue;
+                    if (GImGui->HoveredWindow && GImGui->HoveredWindow->GetID("Mids") == id) return id;
+                }
+            return ImGuiID{0};
+        }();
+        REQUIRE(mids);
+        p.click();
+        CHECK(p.state.toneRange == 3);
+        p.click();
+        CHECK(p.state.toneRange == -1);
+
+        p.state.prefs.showVisualizer = false;
+        p.frame();
+        render(*p.engine, 4800);
+        MixFrame f;
+        CHECK_FALSE(p.engine->mixTap().pop(f));
+    }
+}
+
+TEST_CASE("a click on a track's color offers others") {
+    Panel p(1500, 1200);
+    p.presets.clear(*p.engine);
+    p.frame();
+    const auto color = [&] { return p.engine->tracks().track(0).label().color; };
+    CHECK(color() == kTrackColors[0]);
+    // It is the first control of the track.
+    ImGuiID found = 0;
+    for (float y = 60; y < 300 && !found; y += 5)
+        if (p.point(28, y) && GImGui->HoveredWindow && GImGui->HoveredWindow->GetID("color") == p.point(28, y)) found = p.point(28, y);
+    REQUIRE(found);
+    p.click();
+    REQUIRE(GImGui->OpenPopupStack.Size == 1);
+    const ImRect menu = GImGui->OpenPopupStack.back().Window->Rect();
+    // Go along the row of colors.
+    std::set<Rgb> seen;
+    for (float x = menu.Min.x + 14; x < menu.Max.x; x += 12) {
+        p.point(x, menu.Min.y + 45);
+        p.click();
+        seen.insert(color().value());
+    }
+    CHECK(seen.size() == kTrackColors.size());
+}

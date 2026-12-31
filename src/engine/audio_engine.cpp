@@ -186,6 +186,15 @@ void AudioEngine::followSongRecording(const float* out, int frames) {
     recordingSong_ = false;
 }
 
+/// Hand the block to the visualizer. When nobody takes it, the queue is full and the rest is dropped.
+void AudioEngine::tapMix(const float* out, int frames) {
+    for (int i = 0; i < frames; ++i) {
+        MixFrame f{{out[2 * i], out[2 * i + 1]}, {}};
+        for (int v = 0; v < kMaxTracks; ++v) f.tracks[static_cast<std::size_t>(v)] = {tracks_.left(v)[i], tracks_.right(v)[i]};
+        if (!mixTap_.push(f)) return;
+    }
+}
+
 void AudioEngine::processChunk(float* out, int frames, const MidiEvent* events, int eventCount) {
     const BeatSpan span = clock_.advance(frames, ctx_.sampleRate);
     ctx_.bpm = clock_.bpm();
@@ -201,6 +210,7 @@ void AudioEngine::processChunk(float* out, int frames, const MidiEvent* events, 
     Recorder* const recorder = recorder_.load(std::memory_order_acquire);
     tracks_.process(out, frames, ctx_, events, eventCount, recorder ? recorder->playBlock(frames) : nullptr);
     if (recorder) recorder->recordBlock(out, frames, ctx_.bpm, tracks_);  // without the click
+    if (mixWatched_) tapMix(out, frames);
     followSongRecording(out, frames);
     if (countBeat_ >= 0.0) {
         Context bar = ctx_;

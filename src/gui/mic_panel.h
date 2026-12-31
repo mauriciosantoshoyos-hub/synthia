@@ -26,7 +26,8 @@ void hearButton(const Style& s, MicPart& mic, const std::string& target, ImVec2 
 /// of the take stays empty.
 void waveform(const Take& take, ImVec2 a, ImVec2 b, double from, double to, ImU32 ink);
 /// @brief Draw a mic track's chosen take where other tracks show their notes.
-void takePicture(const Style& s, AudioEngine& engine, Track& track, ImVec2 size);
+/// @param color For a take that plays.
+void takePicture(const Style& s, AudioEngine& engine, Track& track, ImVec4 color, ImVec2 size);
 /// @brief Return a take's length, such as "0:16".
 std::string takeTime(const Take& take);
 

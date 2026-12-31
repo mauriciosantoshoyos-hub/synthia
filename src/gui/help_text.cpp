@@ -25,6 +25,8 @@ constexpr auto kTopics = std::to_array<HelpTopic>({
      "The name is saved with setups, projects and exported tracks. It stays when you choose another preset."},
     {"track.note", "Track note",
      "A note to yourself: what the track is for, or what is still to do. It is saved like the name. Point at the track in the mixer to read it there too."},
+    {"track.color", "Track color",
+     "Shows which track is which, in the mixer, the song and the visualizer. Every track gets a color that no other one has. Click it to choose any color you like. It is saved like the name."},
     {"select", "Track number", "Click it to show this track below and to play it from your keyboard. The strip at its foot shows how loud it is."},
     {"preset", "Preset",
      "The sound of this track. The arrows step through the list, and the name opens it. A preset changes only the sound: your pattern, "
@@ -252,6 +254,18 @@ constexpr auto kTopics = std::to_array<HelpTopic>({
     {"mix.record", "Record the mix", "Starts or stops a recording of everything you hear."},
     {"mix.play", "Play the recording", "Plays the recording that is chosen below. Loops and sequencers stop while it plays."},
     {"mix.files", "Files and quality", "Earlier recordings, rename and delete, and the quality and folder for new ones."},
+    {"visual", "Visualizer",
+     "Shows the full mix: how loud it was in the last seconds, and which frequencies it covers. Use it to find out which part of your music is too full, and where nothing is.\n\n"
+     "It listens all the time, also to a recording of the mix that you play. When the music stops, the picture stays. The grey band shows what finished songs usually have. "
+     "It is a help, not a rule: a quiet piece for piano has every right to leave the deep bass empty."},
+    {"visual.wave", "Waveforms",
+     "The last ten seconds. The full mix is on top: left above the line, right below it. Below it is what each track puts into the mix, after its fader. All tracks have the same scale, so you see which one is loud, and where all of them play at once or pause."},
+    {"visual.spectrum", "Frequencies",
+     "Low sounds are on the left, high ones on the right. The height of a bar is how loud these frequencies were on average, over about the last five seconds. Its colors tell which tracks they come from.\n\n"
+     "The grey band is the usual level in finished songs, moved to the loudness of yours. Stripes mark a gap: there is much less than usual. The line shows this very moment. Rest the mouse on a bar to read more.\n\n"
+     "Two tracks with tall parts in the same bar get into each other's way. Let one of them have the place, with a filter or the EQ of the other."},
+    {"visual.ranges", "Ranges",
+     "The parts of what we can hear, as musicians call them. Below each name stands how your mix compares: fine, quiet, empty or strong. Click one to read what you hear there, what to do about it, and which tracks play there."},
     {"piano", "Piano",
      "Click a key to play the selected track. Further down the key is louder. The letters show which keys of your computer keyboard play it. Lit keys are the notes that sound now.\n\n+ and − move the letters by an octave."},
 

@@ -5,6 +5,7 @@
 #include "gui/keys.h"
 #include "gui/mic_panel.h"
 #include "gui/sound_editor.h"
+#include "gui/tracks.h"
 #include "gui/preset_menus.h"
 
 #include <algorithm>
@@ -351,8 +352,9 @@ void drawSong(const Style& s, PanelState& state, AudioEngine& engine, const Pres
         hint("Show track " + std::to_string(v + 1) + " below.");
         explain(s, "select");
         const float y = p.y + (kLaneH * s.px - s.small->FontSize) * 0.5f;
-        textAt(s.bold, ImVec2(p.x + 0.2f * s.px, p.y + (kLaneH * s.px - s.bold->FontSize) * 0.5f), s.px, 0.f, packColor(selected ? s.theme.accent : s.theme.text), std::to_string(v + 1));
-        textAt(s.small, ImVec2(p.x + 1.3f * s.px, y), nameW - 1.8f * s.px, 0.f, packColor(s.theme.text), presets.shownName(engine, v));
+        ImGui::GetWindowDrawList()->AddRectFilled(p, ImVec2(p.x + 0.3f * s.px, p.y + kLaneH * s.px), packColor(trackColor(s, engine, v)), 0.1f * s.px);
+        textAt(s.bold, ImVec2(p.x + 0.55f * s.px, p.y + (kLaneH * s.px - s.bold->FontSize) * 0.5f), s.px, 0.f, packColor(selected ? s.theme.accent : s.theme.text), std::to_string(v + 1));
+        textAt(s.small, ImVec2(p.x + 1.6f * s.px, y), nameW - 2.1f * s.px, 0.f, packColor(s.theme.text), presets.shownName(engine, v));
         ImGui::PopID();
     }
 

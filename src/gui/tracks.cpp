@@ -10,7 +10,10 @@
 #include "gui/tape_panel.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <optional>
+#include <vector>
 
 namespace synth::ui {
 namespace {
@@ -30,9 +33,60 @@ void muteAndSolo(const Style& s, FinalMixer& mix, int track, ImVec2 size, bool u
     mappable(s, idOf(track, "mixer.solo"));
 }
 
-/// What the user calls the track, and a note about it. In narrow windows both get smaller, so that they stay beside each other.
-void labelRow(const Style& s, TrackLabel& label, float width) {
-    const float gap = 0.4f * s.px, nameW = std::min(15.f * s.px, 0.38f * width);
+ImVec4 fromRgb(Rgb c) { return ImGui::ColorConvertU32ToFloat4(IM_COL32((c >> 16) & 255u, (c >> 8) & 255u, c & 255u, 255)); }
+
+/// The track's color. A click opens a choice of others.
+void colorButton(const Style& s, AudioEngine& engine, int track, ImVec2 size) {
+    TrackManager& tracks = engine.tracks();
+    std::optional<Rgb>& own = tracks.track(track).label().color;
+    const ImVec2 p = ImGui::GetCursorScreenPos(), q(p.x + size.x, p.y + size.y);
+    if (ImGui::InvisibleButton("color", size)) ImGui::OpenPopup("track color");
+    const bool hot = ImGui::IsItemHovered();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    dl->AddRectFilled(p, q, packColor(trackColor(s, engine, track)), 0.3f * s.px);
+    if (hot) dl->AddRect(p, q, packColor(s.theme.text), 0.3f * s.px, 0, std::max(1.5f, 0.1f * s.px));
+    hint("The color of this track, in the mixer, the song and the visualizer. Click to choose another one.");
+    explain(s, "track.color");
+    ImGui::SetNextWindowPos(ImVec2(p.x, q.y + 0.3f * s.px), ImGuiCond_Appearing);
+    if (!ImGui::BeginPopup("track color")) return;
+    const float swatch = 1.7f * s.px, space = 0.3f * s.px;
+    ImGui::TextDisabled("Color of track %d", track + 1);
+    for (std::size_t i = 0; i < kTrackColors.size(); ++i) {
+        ImGui::PushID(static_cast<int>(i));
+        if (i) ImGui::SameLine(0, space);
+        const ImVec2 a = ImGui::GetCursorScreenPos(), b(a.x + swatch, a.y + swatch);
+        if (ImGui::InvisibleButton("swatch", ImVec2(swatch, swatch))) own = kTrackColors[i];
+        ImDrawList* menu = ImGui::GetWindowDrawList();
+        menu->AddRectFilled(a, b, packColor(fromRgb(kTrackColors[i])), 0.3f * s.px);
+        if (own == kTrackColors[i] || ImGui::IsItemHovered()) menu->AddRect(a, b, packColor(s.theme.text), 0.3f * s.px, 0, std::max(1.5f, 0.12f * s.px));
+        ImGui::PopID();
+    }
+    const float width = 8 * swatch + 7 * space;
+    const ImVec4 now = fromRgb(own.value_or(kTrackColors[static_cast<std::size_t>(track)]));
+    std::array<float, 3> rgb{now.x, now.y, now.z};
+    ImGui::SetNextItemWidth(width);
+    if (ImGui::ColorPicker3("##any", rgb.data(), ImGuiColorEditFlags_NoSidePreview | ImGuiColorEditFlags_NoSmallPreview | ImGuiColorEditFlags_NoOptions | ImGuiColorEditFlags_DisplayHex)) {
+        const auto part = [&](std::size_t i) { return static_cast<Rgb>(std::lround(255.f * clampf(rgb[i], 0.f, 1.f))); };
+        own = part(0) << 16 | part(1) << 8 | part(2);
+    }
+    if (button(s, "One that no other track has")) {
+        std::vector<Rgb> others;
+        for (int v = 0; v < tracks.trackCount(); ++v)
+            if (const auto c = tracks.track(v).label().color; c && v != track) others.push_back(*c);
+        own = spareColor(others);
+    }
+    ImGui::EndPopup();
+}
+
+/// The color of the track, what the user calls it, and a note about it. In narrow windows the texts get smaller, so that
+/// they stay beside each other.
+void labelRow(const Style& s, AudioEngine& engine, int track, float width) {
+    TrackLabel& label = engine.tracks().track(track).label();
+    const float square = em::kRow * s.px, gap = 0.4f * s.px;
+    colorButton(s, engine, track, ImVec2(square, square));
+    ImGui::SameLine(0, gap);
+    width -= square + gap;
+    const float nameW = std::min(15.f * s.px, 0.38f * width);
     ImGui::PushFont(s.bold);
     textField("##title", "Name this track", label.name, nameW, TrackLabel::kNameMost);
     ImGui::PopFont();
@@ -111,7 +165,7 @@ void loopLength(const Style& s, Looper& loop, float width, bool snaps) {
 }
 
 /// The notes of the loop, high ones at the top, with a line where it plays.
-void loopPicture(const Style& s, const Looper& loop, ImVec2 size) {
+void loopPicture(const Style& s, const Looper& loop, ImVec4 color, ImVec2 size) {
     const Theme& t = s.theme;
     const ImVec2 p = ImGui::GetCursorScreenPos();
     ImGui::Dummy(size);
@@ -135,7 +189,7 @@ void loopPicture(const Style& s, const Looper& loop, ImVec2 size) {
     const int spare = std::max(0, 12 - (high - low));
     const float bottom = static_cast<float>(low - spare / 2), range = static_cast<float>(high - low + spare);
     const float pad = 0.2f * s.px, bar = std::max(2.f, 0.2f * s.px);
-    const ImU32 ink = packColor(loop.on() ? t.signal : t.muted);
+    const ImU32 ink = packColor(loop.on() ? color : t.muted);
     for (const LoopNote& n : notes) {
         const float y = q.y - pad - bar - (size.y - 2 * pad - bar) * (static_cast<float>(n.note) - bottom) / range;
         const float from = size.x * static_cast<float>(n.start) / ticks;
@@ -177,7 +231,7 @@ void drawTrack(const Style& s, PanelState& state, AudioEngine& engine, PresetSto
     const bool pictureBelow = spare < least && line - loopRow < 3.f * s.px;
     const float pictureW = spare >= least ? spare : pictureBelow ? line : line - loopRow;
 
-    labelRow(s, all.label(), line);
+    labelRow(s, engine, track, line);
     selectButton(s, engine, track, square);
     flow(presetW);
     ImGui::BeginGroup();
@@ -229,7 +283,7 @@ void drawTrack(const Style& s, PanelState& state, AudioEngine& engine, PresetSto
     const auto picture = [&] {
         if (mic) {
             const bool can = all.loopFilled(loop.slot()) && !loop.recording();
-            takePicture(s, engine, all, ImVec2(pictureBelow ? pictureW - editW - gap : pictureW, row));
+            takePicture(s, engine, all, trackColor(s, engine, track), ImVec2(pictureBelow ? pictureW - editW - gap : pictureW, row));
             if (can && ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) editTake(state, track, loop.slot());
             hint("What you sang, over " + std::string(kLoopBarNames[loop.choice(Looper::PBars)]) + ". Double-click to edit it.\n\nA take keeps its speed: at another tempo it no longer fits, so set the tempo first.");
             explain(s, "mic.take");
@@ -241,7 +295,7 @@ void drawTrack(const Style& s, PanelState& state, AudioEngine& engine, PresetSto
             explain(s, "edit");
             return;
         }
-        loopPicture(s, loop, ImVec2(pictureW, row));
+        loopPicture(s, loop, trackColor(s, engine, track), ImVec2(pictureW, row));
         hint(loop.size() == 0 ? "Press Rec and play. What you played repeats from the next round on."
                               : std::to_string(loop.size()) + (loop.size() == 1 ? " note" : " notes") + " in the loop.");
         explain(s, "loop.picture");
@@ -271,6 +325,11 @@ void drawTrack(const Style& s, PanelState& state, AudioEngine& engine, PresetSto
 }
 
 }  // namespace
+
+ImVec4 trackColor(const Style& s, AudioEngine& engine, int track) {
+    const Rgb own = engine.tracks().track(track).label().color.value_or(kTrackColors[static_cast<std::size_t>(track) % kTrackColors.size()]);
+    return standOut(fromRgb(own), s.theme.graph, 1.8f);
+}
 
 void addTrack(PanelState& state, AudioEngine& engine, PresetStore& presets, bool mic) {
     presets.addTrack(engine, mic);
@@ -392,6 +451,7 @@ void drawStrips(const Style& s, PanelState& state, AudioEngine& engine, const Pr
         explain(s, "select");
         const ImVec2 side = stripFrame(s, p, width, tracks.selectedIndex() == v, std::to_string(v + 1), presets.shownName(engine, v),
                                        levelOf(mix, v), meterOf(tracks.track(v).peak()));
+        ImGui::GetWindowDrawList()->AddRectFilled(p, ImVec2(p.x + width, p.y + 0.25f * s.px), packColor(trackColor(s, engine, v)), 0.12f * s.px);
         explain(s, "mixer", p, ImVec2(p.x + width, p.y + (kNameH + kFaderH + 1.75f) * s.px));
         ImGui::SetCursorScreenPos(ImVec2(side.x + 0.1f * s.px, side.y));
         miniKnob(s, panOf(mix, v));
@@ -428,6 +488,8 @@ void drawSliders(const Style& s, PanelState& state, AudioEngine& engine) {
                (stripW > 10.5f * s.px ? "Track " : "") + std::to_string(i + 1) + ":  " +
                    (mix.audible(i, count) ? decibelText(mix.trackLevelDb(i)) : "muted"),
                meterOf(engine.tracks().track(i).peak()));
+        const ImVec2 low(ImGui::GetItemRectMin().x, ImGui::GetItemRectMax().y);
+        ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(low.x, low.y - 0.2f * s.px), ImVec2(ImGui::GetItemRectMax().x, low.y), packColor(trackColor(s, engine, i)), 0.1f * s.px);
         ImGui::SameLine(0, 0.3f * s.px);
         miniKnob(s, panOf(mix, i));
         ImGui::PopID();

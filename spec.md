@@ -13,6 +13,7 @@ The same words are used in this spec, the code and the panel.
 | Term | Meaning |
 |---|---|
 | **Track** | One complete synth with its own settings, note sources, effects and loop, and its row in the Tracks section. There are up to eight. Plays one note at a time, or several. |
+| **Track color** | The color that stands for a track in the mixer, the song and the visualizer. |
 | **Track name, track note** | What the user calls a track, and a remark about it. Both are optional. The code says `TrackLabel` and `remark`, because its notes are those that a track plays. |
 | **Notes** | How many notes a track plays at once, 1–8. A setting of the track, not of its preset. |
 | **Note copy** | Everything that one sounding note needs for itself: oscillator, noise, mixer, filters, envelope and amp. A track has as many as its Notes setting says. `NoteCopy` in the code. |
@@ -29,6 +30,10 @@ The same words are used in this spec, the code and the panel.
 | **Swing** | How late every second step comes, as a share of a step. 33% is a triplet feel. |
 | **Transport** | The shared play/stop state. Loops, sequencers and the click follow it. |
 | **Loop** | Notes that a track recorded and repeats, 1 to 64 bars. A track has eight, called A to H. One is chosen: the track's row shows it, and Rec fills it. `Looper` in the code. |
+| **Band** | A third of an octave. The visualizer splits what we can hear into 31 of them, from 20 Hz to 20 kHz. |
+| **Range** | A part of what we can hear that musicians have a name for: Deep bass, Bass, Low mids, Mids, Presence, Highs. |
+| **Usual level** | How loud a band is in finished songs, compared with the others. |
+| **Gap** | Bands that are much softer than usual. |
 | **Song** | A timeline that says which track plays which loop, and when. |
 | **Lane** | A track's line on the timeline. |
 | **Block** (on a lane) | A piece of the song: one loop, or the sequencer, for a number of bars. `SongBlock` in the code. |
@@ -91,7 +96,7 @@ The same words are used in this spec, the code and the panel.
 | Plugins | DPF (DISTRHO Plugin Framework, ISC) | Phase 8. Builds VST3, CLAP and LV2 from one plugin class. |
 | GUI | Dear ImGui on SDL2 + OpenGL 3 (standalone); on DPF's OpenGL window (plugins) | Immediate-mode, redraws every frame. Knobs, graphs and the scope are our own, in `gui/widgets`. |
 | Font | Inter, built into the program | The same text on every system. |
-| Presets | JSON with `nlohmann/json` | One file per preset or setup. A step's further rows are its `chord`. The files keep their old key `voice` for a track. In setups, projects and exported tracks, a track's `name` is that of its preset; the user's own name and note are its `title` and `remark`, which are left out while empty. |
+| Presets | JSON with `nlohmann/json` | One file per preset or setup. A step's further rows are its `chord`. The files keep their old key `voice` for a track. In setups, projects and exported tracks, a track's `name` is that of its preset; the user's own name and note are its `title` and `remark`, which are left out while empty, and its `color` is written like `#2f80e4`. |
 | Tests | doctest | |
 | Packaging and dev environment | Guix: `guix.scm` package definition | `guix shell -D -f guix.scm` gives the development environment; `guix build -f guix.scm` builds and tests the package. Use Guix's own packages for SDL2, Mesa, ALSA and X11; the small libraries are vendored in `third_party/`. See section 6a. On Windows, `start_win.bat` makes a portable folder; see section 6b. On macOS, `start_macos.command` makes an app; see section 6c. For other Linux systems, `tools/release_linux.sh` makes one folder that holds everything. |
 
@@ -142,7 +147,7 @@ Arp / Sequencer ──► note + gate
 - **A fault stays small.** If a track ever produces an invalid number, that block is silent and the track starts afresh.
 - **Mono, then stereo.** Oscillator → noise → mixer → filters → amp run in **mono**. At the start of the effects chain the signal is copied to two channels, and every effect is stereo in, stereo out. Each track therefore outputs **stereo**, and the final mixer pans and sums stereo tracks.
 - **No allocation, locks or system calls in the audio callback.** Preallocate every buffer (delay lines, reverb) at startup for the largest buffer size and sample rate. The GUI and MIDI threads each send notes through their own single-producer, single-consumer lock-free ring buffer that the callback drains at the start of each block.
-- **Visual data flows back** the same way: the audio thread writes scope samples and levels into a lock-free ring buffer; the GUI reads it each frame.
+- **Visual data flows back** the same way: the audio thread writes scope samples and levels into a lock-free ring buffer; the GUI reads it each frame. The visualizer has a second one, with the mix and every track, which is only filled while its section is open.
 - **All playing state lives in the Track.** No globals. Oscillator phase, filter memory, envelope stage and effect buffers belong to the track instance.
 - **Parameters are smoothed** (one-pole, about 5 ms) to avoid clicks when knobs move. Switches fade in and out the same way.
 - **One `Module` interface.** Each module implements `process(AudioBlock& io, const Context&)`, `reset()` and `prepare(sampleRate, maxBlock)`. `AudioBlock` holds 1 or 2 channel pointers and a frame count: sound-path modules take mono blocks, effects take stereo blocks. Each module exposes a table of `ParamInfo` (id, name, min, max, default, unit, curve, automatable), so the GUI, presets and plugin parameters are generated from it.
@@ -295,8 +300,9 @@ Bypassed effects cost no CPU. Delay and reverb tails keep ringing after the note
 - **The computer keyboard and the on-screen piano play the selected track.** A key lets go even if it is released in a text field or another window.
 - **Remembered between launches:** text size, theme, window size, open sections, mixer height, audio and MIDI device, each controller's map, sample rate and buffer, and how the mix and each track are recorded.
 - **Badges:** a part that exists once per note has "×N" beside its title when the track plays N notes, N > 1. Effects and LFOs never have one.
-- **Tracks come first,** in a section that folds. Each track has two rows. The upper one has the track's name and a note, both text that the user types. The lower one has the number (click to select), preset, Save Preset, More…, Notes, mute, solo, Export Track, Rec, Loop, length, a picture of the loop and ×. Folded, the header still tells how many tracks there are and which one is shown.
+- **Tracks come first,** in a section that folds. Each track has two rows. The upper one has the track's color, its name and a note. The lower one has the number (click to select), preset, Save Preset, More…, Notes, mute, solo, Export Track, Rec, Loop, length, a picture of the loop and ×. Folded, the header still tells how many tracks there are and which one is shown.
 - **A track's name stands in for its preset's** in the mixer, the song, the Tracks header, the sound editor, messages and the names of files. Without one, or with nothing but spaces, the preset's name is used there. Name and note belong to the track: they stay when another preset is loaded, move with the track, and are never part of a preset. A name has at most 60 bytes and a note 300. Pointing at a track in the mixer shows its note.
+- **Every track has its own color.** A new, imported or returning track gets the first of eight colors that no other track has, or one much like it. Those were checked for color-blind people and against both themes. The user can pick any color, also one that is used already, and that choice is kept. A color that would be hard to see on the theme is drawn a little darker or lighter. It is part of the track in the same way as the name. Text never has a track's color, and its number or name is always beside it.
 - **The top bar keeps its height while someone plays.** The last note is shown beside the sound card's state only where there is room for it.
 - **The mixer stays at the bottom:** an upright fader with a meter, pan, mute and solo per track. In a low or narrow window, or when *Tall mixer* is off, it is a row of sliders. The recorder for the full mix is beside the faders, or below them when there is no room.
 - **Nothing sounds at the start.** The transport stands still until Play, unless a preset was named on the command line.
@@ -305,6 +311,19 @@ Bypassed effects cost no CPU. Delay and reverb tails keep ringing after the note
 - **Mapping mode** outlines everything that can be assigned and marks what is. Nothing on the panel can be changed by accident meanwhile. A track's sound controls are assigned for the selected track unless *Track N only* is chosen; those on tracks and in the mixer are for their own track.
 - **Help mode** (Help, or F1) keeps the panel in view and opens a side panel. A click on anything explains it and changes nothing. The side panel shows the text, the range and default of a setting, the part it belongs to, and a diagram of a track and all that is around it. The part that is explained is lit in the diagram. A click on the diagram explains that part and scrolls the panel to it. Every target has a topic (tested). Sound goes on, and keys still play.
 - **Problems are shown in the top bar** in plain words: no sound card, a preset that can't be saved, and so on.
+
+### Visualizer
+
+A section below the song. It answers two questions about the full mix: which frequencies are missing, and which track is where.
+
+- **What it hears:** the full mix as it is recorded, so without the click, or a recording that is being played. Each track is heard after its level, pan, mute, solo and the master. While nothing plays, the last picture stays. After a second of silence, a new sound starts a new average.
+- **Waveforms:** the last 10 seconds. The mix is on top, left above the line and right below it, at its true level. Below it is a lane for each track, all at the same scale. A click selects the track.
+- **Frequencies:** a bar for each of the 31 bands. Its height is the average power over about 5 seconds, and its parts show how much of it comes from which track. A line shows the last third of a second. Both sides are measured on their own, so that they can't cancel each other out.
+- **The usual level** is a band across the picture. Its shape follows Pestana et al., *Spectral characteristics of popular commercial recordings 1950-2010* (AES 135, 2013): −5 dB per octave from 100 Hz to 4 kHz, which is −2 dB per octave for bands of a third of an octave, steeper above, and a steep end below 60 Hz. The paper has no numbers for both ends, so the steepness there and the width of the band (±9 dB below 60 Hz, ±6 dB, ±8 dB above 5.6 kHz) are our own estimates.
+- **It is moved to the loudness of the mix** by the median of the differences of all bands that have sound. So one loud bass doesn't make everything else look like a gap.
+- **Ranges:** each says *fine*, *quiet* (softer than the usual level allows), *empty* (another 9 dB softer) or *strong* (louder). A click explains what one hears there, how to fill or tame it, and which tracks sound there.
+- **It is a help, not a rule,** and the help text says so.
+- **It must not disturb:** the audio thread only copies samples into a queue. The panel looks at one track per frame, and it does nothing while the section is folded.
 
 ### Controller maps
 
@@ -412,8 +431,8 @@ synthia/
     mic/        the microphone, takes, and what a mic track plays
     presets/    preset files and the preset store
     project/    projects and exported tracks, and rendering them into files
-    gui/        layout, theme, analysis and prefs (no window needed, so they are tested);
-                widgets, cards, tracks, tape panel, song panel, sound editor, mapping bar, help and app (drawing)
+    gui/        layout, theme, analysis, mix picture and prefs (no window needed, so they are tested);
+                widgets, cards, tracks, tape panel, song panel, visualizer, sound editor, mapping bar, help and app (drawing)
     standalone/ main, audio output, display scale, synth-render
     plugin/     DPF front end, host parameters
   third_party/  doctest, imgui, inter (license), nlohmann

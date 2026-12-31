@@ -275,8 +275,26 @@ std::string line(const json& text, std::size_t most) {
 void dumpLabel(json& j, const Track& v) {
     if (!v.label().name.empty()) j["title"] = v.label().name;
     if (!v.label().remark.empty()) j["remark"] = v.label().remark;
+    if (v.label().color) j["color"] = colorText(*v.label().color);
 }
-void loadLabel(Track& v, const json& j) { v.label() = {line(member(j, "title"), TrackLabel::kNameMost), line(member(j, "remark"), TrackLabel::kRemarkMost)}; }
+void loadLabel(Track& v, const json& j) {
+    v.label() = {line(member(j, "title"), TrackLabel::kNameMost), line(member(j, "remark"), TrackLabel::kRemarkMost), parseColor(line(member(j, "color"), 7))};
+}
+
+/// The colors of the first `count` tracks, but one.
+std::vector<Rgb> otherColors(TrackManager& tracks, int count, int but) {
+    std::vector<Rgb> out;
+    for (int i = 0; i < count; ++i)
+        if (const auto c = tracks.track(i).label().color; c && i != but) out.push_back(*c);
+    return out;
+}
+
+/// Give a track that is new here a color, if it has none or another track has the same.
+void giveNewColor(TrackManager& tracks, int track) {
+    const std::vector<Rgb> others = otherColors(tracks, tracks.trackCount(), track);
+    std::optional<Rgb>& own = tracks.track(track).label().color;
+    if (!own || std::find(others.begin(), others.end(), *own) != others.end()) own = spareColor(others);
+}
 
 void applyJson(AudioEngine& eng, const json& j, const Takes& takes) {
     TrackManager& tracks = eng.tracks();
@@ -302,6 +320,9 @@ void applyJson(AudioEngine& eng, const json& j, const Takes& takes) {
         loadLabel(tracks.track(i), item(member(j, "voice"), i));
         loadLoop(tracks.track(i), member(item(member(j, "voice"), i), "loop"), takes);
     }
+    // Files from before there were colors have none. Two tracks with the same one were made so by the user.
+    for (int i = 0; i < kMaxTracks; ++i)
+        if (std::optional<Rgb>& own = tracks.track(i).label().color; !own) own = spareColor(otherColors(tracks, kMaxTracks, i));
 }
 
 /// What the lists need to know about a file.
@@ -711,6 +732,7 @@ bool PresetStore::importTrack(AudioEngine& eng, const std::string& text, const T
     s.clean = dumpPreset(eng.tracks().track(track));
     s.notes = textOf(dumpNotes(eng.tracks().track(track)));
     slot(track) = s;
+    giveNewColor(eng.tracks(), track);
     eng.tracks().setTrackCount(track + 1);
     eng.tracks().setSelected(track);
     return true;
@@ -735,6 +757,7 @@ void PresetStore::addTrack(AudioEngine& eng, bool mic) {
         while (mic && bars < kLoopBarCount - 1 && kLoopBars[bars] < song) ++bars;
         if (mic) v.looper().setParam(Looper::PBars, static_cast<float>(bars));
     }
+    giveNewColor(vm, track);
     vm.setTrackCount(track + 1);
     vm.setSelected(track);
 }

@@ -13,6 +13,7 @@
 #include "gui/sound_editor.h"
 #include "gui/tape_panel.h"
 #include "gui/tracks.h"
+#include "gui/visualizer.h"
 #include "gui/widgets.h"
 #include "imgui_internal.h"  // ClosePopupToLevel: ImGui has no public way to close a menu from outside it
 
@@ -458,6 +459,8 @@ void drawPanel(PanelState& state, AudioEngine& engine, PresetStore& presets, Con
     }
     for (float x = 0.f; engine.scope().pop(x);) state.scope.push_back(x);
     while (state.scope.size() > kScopeLength) state.scope.pop_front();
+    engine.watchMix(state.prefs.showVisualizer);
+    state.mixPicture.follow(engine);
     playFromKeyboard(state, engine);
 
     ImGui::SetNextWindowPos(ImVec2(0, 0));
@@ -518,6 +521,8 @@ void drawPanel(PanelState& state, AudioEngine& engine, PresetStore& presets, Con
     // Everything above is about one track. The song is about all of them, so it comes after that.
     if (sectionHeader(s, "Song", ui::songNote(engine), state.prefs.showSong))
         content(false, [&] { ui::drawSong(s, state, engine, presets); });
+    if (sectionHeader(s, "Visualizer", ui::visualizerNote(state), state.prefs.showVisualizer))
+        content(false, [&] { ui::drawVisualizer(s, state, engine, presets); });
     ImGui::EndChild();
 
     bar(s, "bottom", [&] {

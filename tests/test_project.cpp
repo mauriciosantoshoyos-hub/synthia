@@ -157,6 +157,9 @@ TEST_CASE("an exported track joins another project with its sound, loops, patter
     REQUIRE(openTrack(*other.engine, other.presets, *read));
     CHECK(other.engine->tracks().trackCount() == 3);
     CHECK(other.engine->tracks().selectedIndex() == 2);
+    // Only its color is another one, because a track here has the same.
+    CHECK(other.engine->tracks().track(2).label().color == kTrackColors[2]);
+    other.engine->tracks().track(2).label().color = kTrackColors[0];
     CHECK(dumpWholeTrack(*other.engine, 2, "House Piano") == track);
     CHECK(other.presets.current(2) == "House Piano");
     CHECK(dumpWholeTrack(*other.engine, 0, "x") == first);

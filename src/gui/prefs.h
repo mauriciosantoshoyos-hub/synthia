@@ -27,6 +27,7 @@ struct UiPrefs {
     bool showNotes = true;    // arpeggiator and sequencer section
     bool showSound = true;    // signal flow section
     bool showEffects = true;  // effect controls section
+    bool showVisualizer = true;
     std::string audioDevice;  // empty = system default
     int sampleRate = 48000;
     int bufferSize = 256;

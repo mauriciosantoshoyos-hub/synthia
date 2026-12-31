@@ -4,6 +4,7 @@
 #include "control/controllers.h"
 #include "edit/sound_edit.h"
 #include "engine/audio_engine.h"
+#include "gui/mix_picture.h"
 #include "gui/prefs.h"
 #include "gui/theme.h"
 #include "presets/preset_store.h"
@@ -153,6 +154,11 @@ struct PanelState {
     std::map<int, PlayingKey> typedKeys;    // by ImGuiKey
     std::optional<PlayingKey> mouseKey;
     std::deque<float> scope;      // recent output of the selected track
+    MixPicture mixPicture;        // what the visualizer shows
+    Bands shownNow{};             // its line for "right now", which moves smoothly
+    float shownOffset = 0.f;      // and where it draws the level of finished songs
+    bool mixHeard = false;        // whether there was sound in the last frame
+    int toneRange = -1;           // the range that it explains, or -1 for all
     float outputLevel = 0.f;      // peak that falls slowly, for the master meter
     float micLevel = 0.f;         // and for the microphone
     MicInfo mic;                  // from the host, for this frame

@@ -148,7 +148,7 @@ void waveform(const Take& take, ImVec2 a, ImVec2 b, double from, double to, ImU3
     }
 }
 
-void takePicture(const Style& s, AudioEngine& engine, Track& track, ImVec2 size) {
+void takePicture(const Style& s, AudioEngine& engine, Track& track, ImVec4 color, ImVec2 size) {
     const Theme& t = s.theme;
     Looper& loop = track.looper();
     const ImVec2 p = ImGui::GetCursorScreenPos(), q(p.x + size.x, p.y + size.y);
@@ -166,7 +166,7 @@ void takePicture(const Style& s, AudioEngine& engine, Track& track, ImVec2 size)
     if (take) {
         // The loop's length in the take, because one of them may have been changed since.
         const double whole = loop.beats() * 60.0 / static_cast<double>(engine.clock().bpm()) * static_cast<double>(take->rate()) / take->frames();
-        waveform(*take, ImVec2(p.x, p.y + 0.1f * s.px), ImVec2(q.x, q.y - 0.1f * s.px), 0.0, whole, packColor(recording ? t.record : loop.on() || engine.song().on() ? t.signal : t.muted, 0.85f));
+        waveform(*take, ImVec2(p.x, p.y + 0.1f * s.px), ImVec2(q.x, q.y - 0.1f * s.px), 0.0, whole, packColor(recording ? t.record : loop.on() || engine.song().on() ? color : t.muted, 0.85f));
         if (std::fabs(take->bpm() - engine.clock().bpm()) >= 0.5f) text = "Sung at " + std::to_string(std::lround(take->bpm())) + " BPM";
     }
     if (engine.countIn() > 0 && recording) text = "Get ready… " + std::to_string(engine.countIn());

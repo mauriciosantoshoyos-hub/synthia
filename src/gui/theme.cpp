@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "gui/theme.h"
 
+#include "core/dsp.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -70,6 +72,13 @@ Theme makeTheme(bool dark) { return dark ? kDark : kLight; }
 float contrastRatio(ImVec4 a, ImVec4 b) {
     const float x = luminance(a), y = luminance(b);
     return (std::max(x, y) + 0.05f) / (std::min(x, y) + 0.05f);
+}
+
+ImVec4 standOut(ImVec4 color, ImVec4 background, float least) {
+    const float to = luminance(background) > 0.18f ? 0.f : 1.f;
+    for (int i = 0; i < 20 && contrastRatio(color, background) < least; ++i)
+        color = {lerp(color.x, to, 0.1f), lerp(color.y, to, 0.1f), lerp(color.z, to, 0.1f), color.w};
+    return color;
 }
 
 ImU32 packColor(ImVec4 c, float alpha) { return ImGui::ColorConvertFloat4ToU32(faded(c, c.w * alpha)); }

@@ -1,10 +1,26 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <complex>
+#include <cstddef>
 #include <span>
 #include <vector>
 
 namespace synth {
+
+using Complex = std::complex<float>;
+
+/// @brief A fast Fourier transform of one size, which must be a power of two.
+class Fourier {
+public:
+    explicit Fourier(std::size_t size);
+    std::size_t size() const { return size_; }
+    std::vector<Complex> operator()(std::vector<Complex> x) const;
+
+private:
+    std::size_t size_;
+    std::vector<Complex> turns_{};
+};
 
 /// @brief Cut a window out of recent audio that starts where the wave rises through zero.
 ///

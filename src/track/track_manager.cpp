@@ -7,7 +7,10 @@
 namespace synth {
 
 TrackManager::TrackManager() {
-    for (int v = 0; v < kMaxTracks; ++v) track(v).seed(22222u + 7919u * static_cast<uint32_t>(v));
+    for (int v = 0; v < kMaxTracks; ++v) {
+        track(v).seed(22222u + 7919u * static_cast<uint32_t>(v));
+        track(v).label().color = kTrackColors[static_cast<std::size_t>(v)];
+    }
     noteOf_.fill(-1);
 }
 
