@@ -2,6 +2,7 @@
 #include "gui/project_panel.h"
 
 #include "core/files.h"
+#include "gui/leave.h"
 #include "gui/preset_menus.h"
 #include "gui/tape_panel.h"
 #include "tape/recorder.h"
@@ -73,7 +74,7 @@ NamedTexts mapsToSave(const Controllers& controllers) {
     return out;
 }
 
-void saveProject(PanelState& state, AudioEngine& engine, const PresetStore& presets, const Controllers& controllers, const std::string& name) {
+void saveProject(PanelState& state, AudioEngine& engine, PresetStore& presets, const Controllers& controllers, const std::string& name) {
     const UiPrefs& p = state.prefs;
     ExportPlan plan = planProject(engine, presets, newExportFolder(projectsIn(p), std::time(nullptr), name), p.exportSound, p.exportBits);
     if (!writeProject(engine, presets, name, plan, dumpUiPrefs(p), mapsToSave(controllers))) {
@@ -83,6 +84,7 @@ void saveProject(PanelState& state, AudioEngine& engine, const PresetStore& pres
     const std::string note = silentTracks(plan.passes, engine.tracks().trackCount());
     say(state, "Saved “" + name + "” in " + shortPath(plan.folder) + "." + note, 10.0);
     if (!plan.passes.empty()) state.exports.waiting.emplace_back(std::move(plan), note);
+    projectSaved(state, engine, presets);
 }
 
 void importProject(PanelState& state, AudioEngine& engine, PresetStore& presets, Controllers& controllers, const fs::path& path) {
@@ -125,7 +127,7 @@ void importTrack(PanelState& state, AudioEngine& engine, PresetStore& presets, c
     say(state, "Added “" + presets.shownName(engine, added) + "” as track " + std::to_string(added + 1) + "." + missingTakes(track->track, takes), 8.0);
 }
 
-void savePopup(const Style& s, PanelState& state, AudioEngine& engine, const PresetStore& presets, const Controllers& controllers) {
+void savePopup(const Style& s, PanelState& state, AudioEngine& engine, PresetStore& presets, const Controllers& controllers) {
     if (!ImGui::BeginPopup("Save Project")) return;
     PanelState::Exports& x = state.exports;
     UiPrefs& p = state.prefs;
@@ -226,7 +228,12 @@ void importPopup(const Style& s, PanelState& state, AudioEngine& engine, PresetS
 
 void drawProjects(const Style& s, PanelState& state, AudioEngine& engine, PresetStore& presets, Controllers& controllers) {
     PanelState::Exports& x = state.exports;
-    if (button(s, "Save Project")) {
+    drawNewProject(s, state, engine, presets);
+    flow(buttonWidth("Save Project"));
+    PanelState::Leaving& leaving = state.leaving;
+    const bool saveFirst = leaving.step == PanelState::Leaving::Step::Save && !leaving.shown;
+    if (button(s, "Save Project") || saveFirst) {
+        leaving.shown = leaving.shown || saveFirst;
         if (x.name.empty()) x.name = presets.currentSetup();
         ImGui::OpenPopup("Save Project");
     }
@@ -234,6 +241,8 @@ void drawProjects(const Style& s, PanelState& state, AudioEngine& engine, Preset
     explain(s, "project.save");
     placeBelowButton(s);
     savePopup(s, state, engine, presets, controllers);
+    // Without saving, nothing goes on by itself either.
+    if (leaving.step == PanelState::Leaving::Step::Save && !ImGui::IsPopupOpen("Save Project")) leaving = {};
     flow(buttonWidth("Import Project"));
     if (button(s, "Import Project")) {
         x.found = listProjects(projectsIn(state.prefs));

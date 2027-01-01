@@ -220,10 +220,17 @@ int run(const std::string& presetName) {
     Uint64 last = SDL_GetPerformanceCounter();
     double changedAt = 0.0;
     for (bool running = true; running;) {
-        bool reopenAudio = false, reopenMic = false;
+        bool reopenAudio = false, reopenMic = false, byWindow = false;
         for (SDL_Event ev; SDL_PollEvent(&ev);) {
             ImGui_ImplSDL2_ProcessEvent(&ev);
-            if (ev.type == SDL_QUIT) running = false;
+            if (ev.type == SDL_WINDOWEVENT && ev.window.event == SDL_WINDOWEVENT_CLOSE) byWindow = true;
+            // SDL says it twice when the last window is closed. By itself, this is the system that wants the program to end.
+            // On macOS, it is also what Quit in the menu does.
+#ifdef __APPLE__
+            if (ev.type == SDL_QUIT) byWindow = true;
+#else
+            if (ev.type == SDL_QUIT && !byWindow) running = false;
+#endif
             if (ev.type == SDL_DROPFILE && ev.drop.file) {
                 panel.droppedPath = ev.drop.file;
                 SDL_free(ev.drop.file);
@@ -241,6 +248,11 @@ int run(const std::string& presetName) {
             }
         }
 
+        if (byWindow) {
+            panel.closeAsked = true;
+            // There may be a question to answer.
+            if (SDL_GetWindowFlags(window.get()) & SDL_WINDOW_MINIMIZED) SDL_RestoreWindow(window.get());
+        }
         if (!panel.openFolder.empty()) {
             std::error_code ec;
             std::filesystem::create_directories(panel.openFolder, ec);
@@ -305,6 +317,7 @@ int run(const std::string& presetName) {
         ImGui_ImplSDL2_NewFrame();
         ImGui::NewFrame();
         drawPanel(panel, *engine, presets, controllers, host, theme, fonts);
+        if (panel.quit) running = false;
         ImGui::Render();
         int w = 0, h = 0;
         SDL_GL_GetDrawableSize(window.get(), &w, &h);

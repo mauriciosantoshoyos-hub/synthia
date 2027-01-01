@@ -12,7 +12,9 @@
 #include "helpers.h"
 #include "imgui_internal.h"
 
+#include <chrono>
 #include <set>
+#include <thread>
 
 using namespace synth;
 using namespace test;
@@ -407,6 +409,7 @@ TEST_CASE("in help mode, a click explains and changes nothing") {
     p.frame();
     p.state.help = true;
     p.frame();
+    p.presets.markSaved(*p.engine);  // Close works in help mode too, and would ask
     const std::string before = dumpSetup(*p.engine);
     const bool playing = p.engine->clock().playing();
     std::set<std::string> explained;
@@ -1091,4 +1094,109 @@ TEST_CASE("the boxes in the visualizer and the mutes of the mixer are the same s
     click(mutes[2]);
     CHECK_FALSE(p.engine->muted());
     CHECK(p.state.mixPicture.audible(0));
+}
+
+TEST_CASE("New Project asks only when something would be lost") {
+    for (const float width : {500.f, 1500.f}) {
+        CAPTURE(width);
+        Panel p(width, 900);
+        p.presets.clear(*p.engine);
+        p.frame();
+        const std::string fresh = dumpSetup(*p.engine);
+        REQUIRE(press(p, {"New Project"}));
+        CHECK(GImGui->OpenPopupStack.Size == 0);
+        CHECK(p.state.message == "This is a new project.");
+
+        const auto work = [&] {
+            p.engine->tracks().track(0).looper().setNotes({{0, kLoopTicks, 60, 100}});
+            p.engine->tracks().mixer().setTrackLevelDb(0, -20.f);
+            p.engine->clock().setPlaying(true);
+            p.engine->setMuted(true);
+            return dumpSetup(*p.engine);
+        };
+        const std::string worked = work();
+        REQUIRE(press(p, {"New Project"}));
+        REQUIRE(GImGui->OpenPopupStack.Size == 1);
+        CHECK(dumpSetup(*p.engine) == worked);
+        REQUIRE(press(p, {"Cancel"}));
+        CHECK(GImGui->OpenPopupStack.Size == 0);
+        CHECK(dumpSetup(*p.engine) == worked);
+
+        // Escape is the same as Cancel, and leaves no question behind.
+        REQUIRE(press(p, {"New Project"}));
+        typeKey(p, ImGuiKey_Escape);
+        p.frame();
+        CHECK(GImGui->OpenPopupStack.Size == 0);
+        CHECK(p.state.leaving.step == PanelState::Leaving::Step::None);
+        CHECK(dumpSetup(*p.engine) == worked);
+
+        REQUIRE(press(p, {"New Project"}));
+        REQUIRE(press(p, {"Don't save"}));
+        CHECK(GImGui->OpenPopupStack.Size == 0);
+        CHECK(dumpSetup(*p.engine) == fresh);
+        CHECK_FALSE(p.engine->clock().playing());
+        CHECK_FALSE(p.engine->muted());
+        CHECK_FALSE(p.state.quit);
+        p.presets.restoreTracks(*p.engine);
+        CHECK(dumpSetup(*p.engine) == worked);
+
+        // Saving first: without a saved project, nothing is cleared.
+        REQUIRE(press(p, {"New Project"}));
+        REQUIRE(press(p, {"Save first"}));
+        REQUIRE(GImGui->OpenPopupStack.Size == 1);
+        p.closePopups();
+        CHECK(p.state.leaving.step == PanelState::Leaving::Step::None);
+        CHECK(dumpSetup(*p.engine) == worked);
+        const auto before = listProjects(userRecordingDir() / "Projects").size();
+        REQUIRE(press(p, {"New Project"}));
+        REQUIRE(press(p, {"Save first"}));
+        typeKey(p, ImGuiKey_Enter);
+        p.frame();
+        CHECK(listProjects(userRecordingDir() / "Projects").size() == before + 1);
+        CHECK(dumpSetup(*p.engine) == fresh);
+        CHECK(p.state.exports.name.empty());
+        waitForFiles(p);
+    }
+}
+
+TEST_CASE("Close ends Synthia, but neither unsaved work nor half-written files are lost by accident") {
+    Panel p(1300, 900);
+    p.presets.clear(*p.engine);
+    p.frame();
+    // The window's own button asks the same as the one in the corner.
+    p.engine->tracks().track(0).looper().setParam(Looper::PBars, 0.f);
+    p.engine->tracks().track(0).looper().setNotes({{0, kLoopTicks, 60, 100}});
+    p.state.closeAsked = true;
+    p.frame();
+    CHECK_FALSE(p.state.quit);
+    CHECK(GImGui->OpenPopupStack.Size == 1);
+    p.state.closeAsked = true;  // impatient
+    p.frame();
+    CHECK_FALSE(p.state.quit);
+    CHECK(GImGui->OpenPopupStack.Size == 1);
+    REQUIRE(press(p, {"Cancel"}));
+    CHECK_FALSE(p.state.quit);
+
+    REQUIRE(press(p, {"Close"}));
+    REQUIRE(press(p, {"Save first"}));
+    typeKey(p, ImGuiKey_Enter);
+    for (int i = 0; i < 2000 && !p.state.quit; ++i) {
+        p.frame();
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    CHECK(p.state.quit);
+    CHECK_FALSE(p.state.exports.job);
+    const auto projects = listProjects(userRecordingDir() / "Projects");
+    REQUIRE_FALSE(projects.empty());
+
+    // Saved already: it just closes.
+    p.state.quit = false;
+    REQUIRE(press(p, {"Close"}));
+    CHECK(p.state.quit);
+    p.state.quit = false;
+    p.engine->clock().setBpm(77.f);
+    REQUIRE(press(p, {"Close"}));
+    CHECK_FALSE(p.state.quit);
+    REQUIRE(press(p, {"Don't save"}));
+    CHECK(p.state.quit);
 }

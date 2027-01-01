@@ -11,7 +11,7 @@ namespace synth::ui {
 enum class Icon {
     None, Save, Folder, Sliders, Metronome, Gear, Pads, Question, Warning, Dots, Export, Import, Piano, Microphone, Loop, Headphones, Pencil, Trash,
     Undo, Redo, Steps, Fit, Refresh, Check, Moon, Sun, Keep, Scissors, Silence, Copy, Paste, Quieter, Louder, Loudest, FadeIn, FadeOut, Reverse,
-    Earlier, Later, Magnet, ZoomIn, ZoomOut, Count
+    Earlier, Later, Magnet, ZoomIn, ZoomOut, NewPage, Close, Count
 };
 
 /// @brief Return the sign that belongs to a button's label, so that a word has the same sign everywhere.

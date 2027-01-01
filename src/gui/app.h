@@ -53,6 +53,9 @@ struct PlayingKey {
     int note = 0;
 };
 
+/// @brief What the user wants to do that would take away what is open.
+enum class Leave { Nothing, NewProject, Close };
+
 /// @brief Everything the panel remembers between frames.
 ///
 /// The host reads `prefs` after each frame. A changed device, buffer, font or theme there is the
@@ -143,6 +146,16 @@ struct PanelState {
         std::map<std::pair<int, int>, Session> sessions;  // by track and loop
     };
     SoundEditor soundEditor;
+    /// On the way to a new project, or out of Synthia.
+    struct Leaving {
+        enum class Step { None, Ask, Save, Write };  // ask whether to save, save, and write the sound files
+        Leave what = Leave::Nothing;
+        Step step = Step::None;
+        bool shown = false;  // whether the menu or question of this step was opened
+    };
+    Leaving leaving;
+    bool closeAsked = false;      // the window is to be closed; set by the host
+    bool quit = false;            // set by the panel when the host may end
     std::string droppedPath;      // a file or folder that was dropped on the window; set by the host
     std::vector<Recording> recordings;       // in the mix's folder
     bool tapeReady = false;                  // the newest recording was put in at the start

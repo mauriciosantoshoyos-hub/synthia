@@ -5,6 +5,7 @@
 #include "gui/cards.h"
 #include "gui/help_panel.h"
 #include "gui/keys.h"
+#include "gui/leave.h"
 #include "gui/mapping_bar.h"
 #include "gui/song_panel.h"
 #include "gui/mic_panel.h"
@@ -354,6 +355,9 @@ void drawTopBar(const Style& s, PanelState& state, AudioEngine& engine, PresetSt
                 const HostInfo& host) {
     // Settings and text size keep working in mapping mode; what a controller can do is outlined instead.
     const Style plain{s.theme, s.px, s.bold, s.small};
+    // Close stays in the corner, where one looks for it. Everything else wraps to the left of it.
+    const float closeW = ui::buttonWidth("Close") + ImGui::GetStyle().ItemSpacing.x;
+    ImGui::BeginChild("tools", ImVec2(ImGui::GetContentRegionAvail().x - closeW, 0), ImGuiChildFlags_AutoResizeY, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     ImGui::PushFont(s.bold);
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted("Synthia");
@@ -402,6 +406,9 @@ void drawTopBar(const Style& s, PanelState& state, AudioEngine& engine, PresetSt
     ui::hint("Help: click anything to read about it (F1).");
     ui::drawExportProgress(s, state);
     drawStatus(s, state, engine, host);
+    ImGui::EndChild();
+    ImGui::SameLine();
+    ui::drawClose(plain, state, engine, presets);
 }
 
 /// A bar across the top of a section that folds it away. Returns whether the section is open.
@@ -451,6 +458,7 @@ void drawPanel(PanelState& state, AudioEngine& engine, PresetStore& presets, Con
     ui::followRecorder(state, engine, presets);
     ui::followSongRecording(state, engine);
     ui::followExports(state, engine, presets, controllers);
+    ui::followLeaving(state, engine, presets);
     state.mic = host.mic;
     ui::followMic(state, engine);
     if (ImGui::GetTime() >= state.editedCheck) {
@@ -540,6 +548,7 @@ void drawPanel(PanelState& state, AudioEngine& engine, PresetStore& presets, Con
     }
     ImGui::End();
     ui::drawSoundEditor(s, state, engine);
+    ui::drawLeaveQuestion(Style{theme, fonts.px, fonts.bold, fonts.small}, state, engine, presets);
     if (!helping) return;
     ui::finishHelp(s, state, help);
     ImGui::SetNextWindowPos(ImVec2(display.x - helpW, 0));

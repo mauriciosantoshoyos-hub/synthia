@@ -95,6 +95,7 @@ add_library(synth_panel STATIC
   src/gui/help_text.cpp
   src/gui/mapping_bar.cpp
   src/gui/preset_menus.cpp
+  src/gui/leave.cpp
   src/gui/mic_panel.cpp
   src/gui/mix_picture.cpp
   src/gui/prefs.cpp

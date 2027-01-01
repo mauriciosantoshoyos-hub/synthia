@@ -156,6 +156,10 @@ public:
     TrackNames names() const;
     /// Goes up whenever other tracks can be brought back than before. For an undo that must fit what it undoes.
     int replacements() const { return replacements_; }
+    /// @brief Report whether something changed since everything was loaded, started new or saved, so that it could be lost.
+    bool unsaved(AudioEngine& eng) const;
+    /// @brief Say that everything was saved elsewhere, as in a project.
+    void markSaved(AudioEngine& eng);
     /// Whether there are tracks to bring back from before the last of these.
     bool canRestoreTracks() const { return !before_.text.empty(); }
     /// @brief Bring them back. The tracks as they are now trade places with them.
@@ -195,6 +199,7 @@ private:
         std::string text;
         Slots slots{};
         Takes takes{};
+        std::string saved{};  // saved_ at that time
     };
     const Slot& slot(int track) const { return slots_[static_cast<std::size_t>(track)]; }
     Slot& slot(int track) { return slots_[static_cast<std::size_t>(track)]; }
@@ -209,6 +214,7 @@ private:
     Slots slots_{};
     std::string setup_;
     std::string cleanTracks_;  // all tracks right after they were replaced together
+    std::string saved_;        // all tracks as they were saved or loaded last
     Everything before_{};
     int replacements_ = 0;
 };

@@ -133,8 +133,8 @@ void nudge(const Pen& p, float side) {
 }  // namespace
 
 Icon iconFor(std::string_view label) {
-    static constexpr std::array<std::pair<std::string_view, Icon>, 56> kSigns{{
-        {"Save Project", Icon::Save}, {"Save Preset", Icon::Save}, {"Save", Icon::Save}, {"Save as a new recording", Icon::Save},
+    static constexpr std::array<std::pair<std::string_view, Icon>, 59> kSigns{{
+        {"New Project", Icon::NewPage}, {"Close", Icon::Close}, {"Save first", Icon::Save}, {"Save Project", Icon::Save}, {"Save Preset", Icon::Save}, {"Save", Icon::Save}, {"Save as a new recording", Icon::Save},
         {"Import Project", Icon::Folder}, {"Files and quality…", Icon::Folder}, {"Open it", Icon::Folder}, {"Open the folder", Icon::Folder},
         {"Setups…", Icon::Sliders}, {"Click", Icon::Metronome}, {"Settings", Icon::Gear}, {"Map controls", Icon::Pads}, {"Help", Icon::Question},
         {"Panic", Icon::Warning}, {"More…", Icon::Dots}, {"Export Track", Icon::Export}, {"Import Track…", Icon::Import}, {"Import", Icon::Import},
@@ -159,6 +159,15 @@ void drawIcon(ImDrawList* dl, Icon icon, ImVec2 center, float size, ImU32 color)
         p.path({{-0.85f, -0.85f}, {0.5f, -0.85f}, {0.85f, -0.5f}, {0.85f, 0.85f}, {-0.85f, 0.85f}}, true);
         p.block(-0.45f, -0.85f, 0.3f, -0.35f);
         p.box(-0.45f, 0.15f, 0.45f, 0.85f);
+        break;
+    case Icon::NewPage:
+        p.path({{0.25f, -0.9f}, {-0.7f, -0.9f}, {-0.7f, 0.9f}, {0.7f, 0.9f}, {0.7f, -0.45f}}, true);
+        p.path({{-0.35f, 0.2f}, {0.35f, 0.2f}});
+        p.path({{0.f, -0.15f}, {0.f, 0.55f}});
+        break;
+    case Icon::Close:
+        p.path({{-0.65f, -0.65f}, {0.65f, 0.65f}});
+        p.path({{0.65f, -0.65f}, {-0.65f, 0.65f}});
         break;
     case Icon::Folder:
         p.path({{-0.9f, 0.7f}, {-0.9f, -0.65f}, {-0.3f, -0.65f}, {-0.05f, -0.38f}, {0.9f, -0.38f}, {0.9f, 0.7f}}, true);

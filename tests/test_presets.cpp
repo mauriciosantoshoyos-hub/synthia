@@ -598,3 +598,36 @@ TEST_CASE("colors are written and read as text, and new ones can be told apart")
     CHECK(spareColor(std::array<Rgb, 1>{kTrackColors[0] + 0x050505}) == kTrackColors[1]);
     CHECK(spareColor(std::span(kTrackColors).first(7)) == kTrackColors[7]);
 }
+
+TEST_CASE("the store knows whether something would be lost") {
+    TempDir dir("unsaved");
+    PresetStore s(SYNTH_PRESET_DIR, dir.path());
+    auto e = makeEngine();
+    s.clear(*e);
+    CHECK_FALSE(s.unsaved(*e));
+    // Listening changes nothing.
+    REQUIRE(s.loadSetup(*e, "House Groove") == PresetResult::Ok);
+    e->clock().setPlaying(true);
+    render(*e, 48000 * 3, {noteOnEvent(0, 60, 100)});
+    e->tracks().setSelected(2);
+    CHECK_FALSE(s.unsaved(*e));
+
+    e->tracks().mixer().setTrackLevelDb(1, -9.f);
+    CHECK(s.unsaved(*e));
+    s.clear(*e);
+    CHECK_FALSE(s.unsaved(*e));
+    s.restoreTracks(*e);  // what comes back is still not saved
+    CHECK(s.unsaved(*e));
+    REQUIRE(s.saveSetup(*e, "Mine", false) == PresetResult::Ok);
+    CHECK_FALSE(s.unsaved(*e));
+    e->tracks().track(0).label().name = "Bass";
+    CHECK(s.unsaved(*e));
+    s.markSaved(*e);
+    CHECK_FALSE(s.unsaved(*e));
+    REQUIRE(s.load(*e, 0, "Acid 303") == PresetResult::Ok);
+    CHECK(s.unsaved(*e));
+    // A preset from the command line is nobody's work.
+    s.clear(*e);
+    REQUIRE(s.loadNamed(*e, "Acid 303") == PresetResult::Ok);
+    CHECK_FALSE(s.unsaved(*e));
+}

@@ -283,8 +283,8 @@ Bypassed effects cost no CPU. Delay and reverb tails keep ringing after the note
 | Recording format | For the mix and for each track on its own: 16-bit, 24-bit (default) or 32-bit float, and a folder (default `$XDG_MUSIC_DIR/Synthia` or `~/Music/Synthia`; on Windows, `Synthia` in the Music folder). The sample rate is the engine's. Names start with the time, such as `2026-12-24T081500-track-2-Pluck.wav`; no file is ever written over. |
 | Audio engine | Sample rate 44.1 or 48 kHz; buffer 64–1024 samples; shows latency (buffer ÷ rate); parallel rendering on or off; shows the share of the available time that rendering takes |
 | Presets | Each track has its own preset, shown on its track. Loading one changes only the selected track: never another track, the track count, the mixer or the tempo. Any track can be removed, and the ones after it move up. That changes no sound, and the track comes back as it was when a track is added again. Loops, Notes, mute and solo belong to the track and are saved in setups, not in presets. The preset list shows categories on the left and their presets on the right, stays open while sounds are tried, and has a "Your own" group. Also previous/next, Save, Save as (with a name and a category), Rename, change of category, Delete, and Init. Anything a file leaves out gets its default, so no preset depends on the one before. Factory presets are read-only; saving under the same name makes a user preset that takes its place until it is deleted. Save lights up while the track has unsaved changes. Loading another preset keeps them, and More… brings them back. **A preset changes the sound, not what the track plays:** a pattern or arpeggio that the user made stays, and so does any pattern when the new preset has none. Only otherwise does the preset bring its own; More… can load it at any time. "Start from scratch" and setups replace both. |
-| Setups | A menu of their own, because they replace all tracks, the mixer and the tempo. Load, Save, Rename, Delete, and starting over with one empty track. The tracks from before can be brought back. Files from older versions with more than one track are setups; those with one track are presets. |
-| Projects | **Save Project** and **Import Project** are first in the top bar. **Export Track** is on each track, and **Import Track** next to *Add a track*. See [Projects](#projects). |
+| Setups | A menu of their own, because they replace all tracks, the mixer and the tempo. Load, Save, Rename and Delete. The tracks from before can be brought back. Files from older versions with more than one track are setups; those with one track are presets. |
+| Projects | **New Project**, **Save Project** and **Import Project** are first in the top bar. **Export Track** is on each track, and **Import Track** next to *Add a track*. See [Projects](#projects). |
 | Messages | Shown in the top bar for some seconds. One that doesn't fit there floats below it and lets clicks through, so that nothing on the panel moves. |
 
 ### Panel
@@ -374,6 +374,13 @@ A map says what a controller has and what each control does. It is a JSON file, 
 ---
 
 ### Projects
+
+*New Project* stops the transport, and leaves one empty track, the default tempo, all faders at 0 dB and nothing muted. *Close*, in the upper right corner, ends Synthia, and so does the button of the window.
+
+- **Both ask whether to save first, but only if something changed** since the last time that everything was loaded, started new or saved, as a project or as a setup. Playing and selecting tracks is no change. The answers are *Save first*, *Don't save* and *Cancel*, which Escape does too. If saving is cancelled or fails, nothing is cleared or closed.
+- **Files are finished first.** While sound files are being written, Synthia stays open until they are done. Closing it once more does without the rest.
+- **A new project can be undone** with *Bring back the tracks you had before*, until Synthia ends.
+- **When the system ends the program,** as when logging out of Linux, there is no question.
 
 *Save Project* asks for a name and makes a new folder `~/Music/Synthia/Projects/<time>-<name>`. It never writes into an old one.
 

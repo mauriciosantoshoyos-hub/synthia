@@ -277,11 +277,15 @@ constexpr auto kTopics = std::to_array<HelpTopic>({
     // --- Top bar ---
     {"project", "Projects",
      "A project is a folder with one piece of music in it: everything that Synthia needs to go on with it, and MIDI and WAV files for other programs. Save Project makes one, and Import Project opens it."},
+    {"project.new", "New Project",
+     "Starts again with one empty track, without loops or a song, and with all faders at their normal level. If you have changes that aren't saved, Synthia asks whether to save them first. "
+     "“Bring back the tracks you had before” in Setups undoes it, until you close Synthia. Your presets, setups and saved projects stay as they are.\n\n"
+     "Close, in the upper right corner, asks the same question before Synthia ends."},
     {"project.save", "Save Project",
      "Puts everything into one new folder, named after the time and your song. The file project.json brings it all back: tracks, sounds, patterns, loops, the song and the mixer. "
      "The folder takes has what you sang. Next to it are a MIDI and a WAV file of each track, a WAV file of the full mix, your controller maps and your settings.\n\n"
      "If there is a song, the files hold the song. Otherwise they hold one round of the loops and patterns that are switched on. The WAV files are worked out in the background, "
-     "faster than they would play, and you can go on playing. A track can be louder than a 16- or 24-bit file can hold, so 32-bit float is the best choice for them. If you close Synthia before they are done, the rest of them is missing, but the project is safe."},
+     "faster than they would play, and you can go on playing. A track can be louder than a 16- or 24-bit file can hold, so 32-bit float is the best choice for them. If you close Synthia before they are done, it ends when they are. Close it a second time to do without the rest of them: the project is safe in any case."},
     {"project.import", "Import Project",
      "Opens a saved project. It replaces everything that is open, and “Bring back the tracks you had before” in the same menu undoes that. Presets and controller maps that you don't have are added; yours are never overwritten. "
      "Your sound card, folders, window and text size stay as they are.\n\nYou can also drop a project's folder on the window."},

@@ -288,10 +288,6 @@ void drawSetups(const Style& s, PanelState& state, AudioEngine& engine, PresetSt
     if (presets.canRestoreTracks() && ImGui::MenuItem("Bring back the tracks you had before", nullptr, false, true)) {
         bringTracksBack(state, engine, presets);
     }
-    if (ImGui::MenuItem("Start over with one empty track")) {
-        presets.clear(engine);
-        state.editedCheck = 0.0;
-    }
     ImGui::Separator();
     ImGui::TextUnformatted("Save all tracks as a setup");
     ImGui::PushID("save");

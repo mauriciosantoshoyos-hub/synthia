@@ -659,7 +659,10 @@ void PresetStore::recover(AudioEngine& eng, int track) {
 
 // --- All tracks --------------------------------------------------------------------------------
 
-PresetStore::Everything PresetStore::everything(AudioEngine& eng) const { return {setup_, dumpSetup(eng), slots_, collectTakes(eng)}; }
+PresetStore::Everything PresetStore::everything(AudioEngine& eng) const { return {setup_, dumpSetup(eng), slots_, collectTakes(eng), saved_}; }
+
+bool PresetStore::unsaved(AudioEngine& eng) const { return dumpSetup(eng) != saved_; }
+void PresetStore::markSaved(AudioEngine& eng) { saved_ = dumpSetup(eng); }
 
 /// Remember the tracks before they are replaced together. When nothing changed since the last time, what is
 /// remembered already is worth more.
@@ -671,7 +674,7 @@ void PresetStore::keepTracks(AudioEngine& eng) {
 }
 
 void PresetStore::tracksReplaced(AudioEngine& eng) {
-    cleanTracks_ = dumpSetup(eng);
+    cleanTracks_ = saved_ = dumpSetup(eng);
     for (int i = 0; i < kMaxTracks; ++i) {
         slot(i).clean = dumpPreset(eng.tracks().track(i));
         slot(i).notes = textOf(dumpNotes(eng.tracks().track(i)));
@@ -702,7 +705,7 @@ PresetResult PresetStore::saveSetup(AudioEngine& eng, const std::string& name, b
     if (!saveTakes(folder, takes) || !writeTextFile(path, dumpSetup(eng, name, names()))) return PresetResult::WriteFailed;
     dropOtherTakes(folder, takes);
     setup_ = name;
-    cleanTracks_ = dumpSetup(eng);
+    cleanTracks_ = saved_ = dumpSetup(eng);
     scan();
     return PresetResult::Ok;
 }
@@ -857,12 +860,16 @@ void PresetStore::restoreTracks(AudioEngine& eng) {
     slots_ = back.slots;
     setup_ = back.setup;
     cleanTracks_ = "changed";
+    saved_ = back.saved;
 }
 
 // --- Files -------------------------------------------------------------------------------------
 
 PresetResult PresetStore::loadNamed(AudioEngine& eng, const std::string& name) {
-    return find(PresetKind::Sound, name) ? load(eng, 0, name, true) : loadSetup(eng, name);
+    if (!find(PresetKind::Sound, name)) return loadSetup(eng, name);
+    const PresetResult r = load(eng, 0, name, true);
+    markSaved(eng);  // nobody has done anything yet
+    return r;
 }
 
 PresetResult PresetStore::setCategory(const std::string& name, int category) {
