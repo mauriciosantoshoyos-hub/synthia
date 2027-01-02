@@ -4,6 +4,8 @@
 
 A software synthesizer with one to eight tracks, for Linux, Windows and macOS. Each track has its own sound, effects, arpeggiator, sequencer and loop, and plays one to eight notes at once. What it does and why is in [spec.md](spec.md).
 
+**New here?** Read [the manual](docs/synthia-manual.pdf): every section in pictures, then a song from the first kick drum to Spotify.
+
 ![The panel](docs/panel.png)
 
 ## Run it with Guix
