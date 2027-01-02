@@ -167,10 +167,10 @@ TEST_CASE("the sequencer's Play button switches it on and starts at step 1, and 
     render(*p.engine, 40000);  // the transport runs from the start, so it is somewhere in the middle by now
     const auto press = [&] {
         for (const Spot& c : sweep(p, ImRect(300, 60, 1300, 260), 1.f)) {
-            const bool on = seq.on(), playing = p.engine->clock().playing();
+            const bool playing = p.engine->playingSequencer(0);
             p.point(c.x, c.y);
             if (std::string(GImGui->HoveredWindow ? GImGui->HoveredWindow->Name : "").find("seq") == std::string::npos) continue;
-            if (c.id != GImGui->HoveredWindow->GetID(on && playing ? "■ Stop##play" : "▶ Play##play")) continue;
+            if (c.id != GImGui->HoveredWindow->GetID(playing ? "■ Stop##play" : "▶ Play##play")) continue;
             p.click();
             return true;
         }
@@ -184,7 +184,8 @@ TEST_CASE("the sequencer's Play button switches it on and starts at step 1, and 
     // Stopping it leaves the loops alone, and stops the transport only when nothing else needs it.
     p.engine->tracks().track(0).looper().setParam(Looper::POn, 1.f);
     REQUIRE(press());
-    CHECK_FALSE(seq.on());
+    CHECK(seq.on());  // the Play at the top would play it again
+    CHECK_FALSE(p.engine->playingSequencer(0));
     CHECK(p.engine->clock().playing());
     p.engine->tracks().track(0).looper().setParam(Looper::POn, 0.f);
     REQUIRE(press());
@@ -300,7 +301,7 @@ TEST_CASE("the song is made with the mouse: place, move, stretch, copy and delet
     p.frame();
     const ImVec2 o = lanesAt();
     REQUIRE(o.x > 0);
-    const auto place = [&](float bar, int lane) { return ImVec2(o.x + bar * p.state.songBarW * 13.f, o.y + (1.5f + 2.3f * static_cast<float>(lane) + 1.f) * 13.f); };
+    const auto place = [&](float bar, int lane) { return ImVec2(o.x + (0.65f + bar * p.state.songBarW) * 13.f, o.y + (1.7f + 2.3f * static_cast<float>(lane) + 1.f) * 13.f); };
     const auto drag = [&](ImVec2 from, ImVec2 to) {
         p.point(from.x, from.y);
         ImGui::GetIO().AddMouseButtonEvent(0, true);
@@ -347,6 +348,209 @@ TEST_CASE("the song is made with the mouse: place, move, stretch, copy and delet
     p.engine->tracks().track(1).seq().setStep(0, {true, 60, 100, 0.5f});
     click(place(10.5f, 1));
     CHECK(blockAt(song.lane(1).blocks(), 10) == SongBlock{10, 1, kSongSequencer});
+}
+
+TEST_CASE("the song's marker, fades and keyframes are moved with the mouse") {
+    Panel p(1300, 1000);
+    p.engine->clock().setPlaying(false);
+    p.engine->tracks().setTrackCount(2);
+    p.state.prefs.showNotes = p.state.prefs.showSound = p.state.prefs.showEffects = false;
+    Song& song = p.engine->song();
+    song.lane(0).set({{2, 4, 0}});
+    song.setOn(true);
+    std::vector<float> out(512);
+    const auto run = [&](int frames) {  // the panel and the sound take turns
+        for (int i = 0; i < frames; ++i) {
+            p.engine->process(out.data(), 256, nullptr, 0);
+            p.frame();
+        }
+    };
+    run(3);
+    ImVec2 o(-1, -1);
+    for (ImGuiWindow* w : GImGui->Windows)
+        if (w->WasActive && std::string(w->Name).find("timeline") != std::string::npos) o = w->Pos;
+    REQUIRE(o.x > 0);
+    const auto x = [&](float bar) { return o.x + (0.65f + bar * p.state.songBarW) * 13.f; };
+    const auto drag = [&](ImVec2 from, ImVec2 to) {
+        p.point(from.x, from.y);
+        p.frame();
+        ImGui::GetIO().AddMouseButtonEvent(0, true);
+        p.frame();
+        for (int i = 1; i <= 4; ++i) p.point(from.x + (to.x - from.x) * static_cast<float>(i) / 4.f, from.y + (to.y - from.y) * static_cast<float>(i) / 4.f);
+        ImGui::GetIO().AddMouseButtonEvent(0, false);
+        p.frame();
+        p.frame();
+    };
+    const auto key = [&](ImGuiKey k) {
+        for (const bool down : {true, false}) {
+            ImGui::GetIO().AddKeyEvent(k, down);
+            p.frame();
+        }
+    };
+    // The marker: click the ruler, take it by its head, and use the arrow keys.
+    const float ruler = o.y + 8.f;
+    p.point(x(3.1f), ruler);
+    p.click();
+    CHECK(song.start() == 12.0);
+    CHECK(p.state.markerChosen);
+    drag(ImVec2(x(3.f) + 2.f, ruler), ImVec2(x(5.f) + 2.f, ruler));
+    CHECK(song.start() == 20.0);
+    key(ImGuiKey_LeftArrow);
+    CHECK(song.start() == 19.0);
+    ImGui::GetIO().AddKeyEvent(ImGuiMod_Shift, true);
+    key(ImGuiKey_RightArrow);
+    ImGui::GetIO().AddKeyEvent(ImGuiMod_Shift, false);
+    CHECK(song.start() == 20.0);
+    key(ImGuiKey_Home);
+    CHECK(song.start() == 0.0);
+    p.point(x(9.f), o.y + 60.f);
+    p.frame();
+    CHECK(song.lane(0).blocks().size() == 1);
+
+    // The dots of a block make its fades.
+    const float top = o.y + 1.7f * 13.f + 5.f;
+    p.point(x(4.f), top + 8.f);
+    drag(ImVec2(x(2.f) + 0.55f * 13.f, top), ImVec2(x(3.f), top + 20.f));
+    CHECK(song.lane(0).blocks()[0].shape.fadeIn == 16);
+    p.point(x(4.f), top + 8.f);
+    drag(ImVec2(x(6.f) - 1.2f * 13.f, top), ImVec2(x(5.f), top));
+    CHECK(song.lane(0).blocks()[0].shape.fadeOut == 16);
+    CHECK(song.lane(0).blocks()[0].start == 2);
+    drag(ImVec2(x(5.f), top), ImVec2(x(0.f), top));  // as far as the other one
+    CHECK(song.lane(0).blocks()[0].shape.fadeOut == 48);
+    CHECK_FALSE(p.state.markerChosen);
+
+    // Faders: a click makes a keyframe, a drag moves it, and a right-click takes it away.
+    p.state.songFaders = true;
+    run(3);
+    const auto lane = [&](int row, float up) { return o.y + (1.7f + 3.6f * static_cast<float>(row) + 3.4f * (1.f - up)) * 13.f; };
+    p.point(x(4.f), lane(0, 0.5f));
+    p.click();
+    REQUIRE(song.fader(0).keys().size() == 1);
+    CHECK(song.fader(0).keys()[0].at == 64);
+    const float db = song.fader(0).keys()[0].db;
+    CHECK(db > -30.f);
+    CHECK(db < -5.f);
+    drag(ImVec2(x(4.f), lane(0, 0.5f)), ImVec2(x(8.f), lane(0, 0.95f)));
+    REQUIRE(song.fader(0).keys().size() == 1);
+    CHECK(song.fader(0).keys()[0].at == 128);
+    CHECK(song.fader(0).keys()[0].db > 0.f);
+    p.point(x(2.f), lane(2, 0.3f));  // the full mix is below the last track
+    p.click();
+    CHECK(song.fader(kMasterFader).keys().size() == 1);
+    CHECK(song.fader(1).empty());
+    p.point(x(2.f), lane(2, 0.3f));
+    p.frame();
+    for (const bool down : {true, false}) {
+        ImGui::GetIO().AddMouseButtonEvent(1, down);
+        p.frame();
+    }
+    CHECK(song.fader(kMasterFader).empty());
+}
+
+TEST_CASE("fader moves become keyframes: with the song standing still, and while it plays") {
+    Panel p(1300, 900);
+    p.engine->clock().setPlaying(false);
+    p.engine->clock().setBpm(240.f);
+    p.engine->tracks().setTrackCount(2);
+    Song& song = p.engine->song();
+    FinalMixer& mix = p.engine->tracks().mixer();
+    song.lane(0).set({{0, 8, 0}});
+    song.setOn(true);
+    std::vector<float> out(512);
+    const auto run = [&](int frames) {
+        for (int i = 0; i < frames; ++i) {
+            p.engine->process(out.data(), 256, nullptr, 0);
+            p.frame();
+        }
+    };
+    run(4);
+    mix.setTrackLevelDb(0, -5.f);
+    run(4);
+    CHECK(song.fader(0).empty());  // not while this is off
+    song.setRecordsFaders(true);
+    run(4);
+    CHECK(song.fader(0).empty());
+    mix.setTrackLevelDb(0, -8.f);
+    run(2);
+    CHECK(song.fader(0).keys() == FaderKeys{{0, -8.f}});
+    p.engine->seekSong(8.0);
+    run(4);
+    CHECK(song.fader(0).keys().size() == 1);  // going somewhere isn't a move
+    mix.setTrackLevelDb(0, 0.f);
+    run(2);
+    CHECK(song.fader(0).keys() == FaderKeys{{0, -8.f}, {32, 0.f}});
+    // Adding and removing tracks moves levels too, and is none either.
+    p.presets.addTrack(*p.engine, false);
+    run(3);
+    p.presets.removeTrack(*p.engine, 1);
+    run(3);
+    CHECK(song.fader(1).empty());
+    CHECK(song.fader(0).keys().size() == 2);
+
+    p.engine->seekSong(0.0);
+    p.engine->playSong(true);
+    run(200);
+    for (int i = 0; i < 150; ++i) {
+        mix.setTrackLevelDb(1, -0.1f * static_cast<float>(i));
+        run(1);
+    }
+    run(300);
+    p.engine->stopSong();
+    run(4);
+    const FaderKeys keys = song.fader(1).keys();
+    REQUIRE(keys.size() >= 2);
+    CHECK(keys.size() < 8);
+    CHECK(keys.front().db == doctest::Approx(0.f));
+    CHECK(keys.back().db == doctest::Approx(-14.9f).epsilon(0.05));
+    CHECK(song.fader(0).keys().size() == 2);
+    // The diamond in the mixer makes one where the marker is, and takes it away again.
+    song.setRecordsFaders(false);
+    p.engine->seekSong(12.0);
+    run(3);
+    p.state.prefs.showSong = false;
+    bool found = false;
+    for (float y = 700; y < 900 && !found; y += 6)
+        for (float x = 20; x < 130 && !found; x += 6) {
+            const std::size_t before = song.fader(0).keys().size();
+            p.point(x, y);
+            if (!GImGui->HoveredId || !GImGui->HoveredWindow) continue;
+            p.click();
+            found = song.fader(0).keys().size() == before + 1;
+            if (found) CHECK(hasKey(song.fader(0).keys(), 48));
+            if (found) p.click();
+            if (found) CHECK_FALSE(hasKey(song.fader(0).keys(), 48));
+        }
+    CHECK(found);
+}
+
+TEST_CASE("sixteen tracks fit on the panel, folded or not, in wide and narrow windows") {
+    for (const ImVec2 size : {ImVec2(1900, 1100), ImVec2(1300, 900), ImVec2(900, 700), ImVec2(500, 800)}) {
+        CAPTURE(size.x);
+        Panel p(size.x, size.y);
+        p.engine->tracks().setTrackCount(kMaxTracks);
+        p.state.prefs.showNotes = p.state.prefs.showSound = p.state.prefs.showEffects = p.state.prefs.showSong = false;
+        for (const bool fold : {false, true}) {
+            p.state.prefs.foldTracks = fold;
+            for (const int track : {0, 9, 15}) {
+                p.engine->tracks().setSelected(track);
+                for (int i = 0; i < 4; ++i) p.frame();
+            }
+            // The mixer leaves room for the rest of the panel.
+            float page = 0.f;
+            for (const ImGuiWindow* w : GImGui->Windows)
+                if (w->WasActive && std::string(w->Name).starts_with("Synthia/page_") && std::string(w->Name).find('/', 9) == std::string::npos) page = w->Size.y;
+            CHECK(page > 0.3f * size.y);
+            CHECK(sweep(p, ImRect(0, size.y - 220.f, size.x, size.y), 1.4f).size() > 8);
+        }
+        p.state.prefs.showTracks = false;
+        p.state.prefs.showSong = p.state.prefs.showVisualizer = true;
+        for (const bool faders : {false, true}) {
+            p.state.songFaders = faders;
+            for (int i = 0; i < 3; ++i) p.frame();
+            sweep(p, ImRect(0, 60, size.x, size.y - 200.f), 1.6f);
+        }
+    }
 }
 
 TEST_CASE("a loop recorded in the song appears on its lane") {
@@ -472,14 +676,14 @@ TEST_CASE("mapping mode: a click on the panel and a move on the controller belon
     CHECK(p.controllers.mapper().handle({0xB0, 50, 9}, kPort));
     p.frame();
     CHECK(p.state.mapTarget.empty());
-    CHECK(p.controllers.controlsFor("voice2.loop.on") == "Fader 3");
+    CHECK(p.controllers.controlsFor("voice2.loop.on") == "Fader 3, Pad 3-2");  // the pad is for track 10 too
     CHECK(p.state.mapNote.find("Fader 3") != std::string::npos);
     CHECK(p.controllers.maps().find("Akai APC mini mk2")->own);
 
     p.state.mapTarget = "voice1.mixer.level";
     p.controllers.mapper().handle(noteOnEvent(0, 0, 100), kPort);
     p.frame();
-    CHECK(p.controllers.controlsFor("voice1.mixer.level") == "Pad 8-1");
+    CHECK(p.controllers.controlsFor("voice1.mixer.level") == "Pad 8-1, Fader 1");
     CHECK(p.state.mapNote.find("fader or knob") != std::string::npos);
 
     // A device without a map gets one, even if it was told to have none.
@@ -1035,13 +1239,14 @@ TEST_CASE("a click on a track's color offers others") {
     p.click();
     REQUIRE(GImGui->OpenPopupStack.Size == 1);
     const ImRect menu = GImGui->OpenPopupStack.back().Window->Rect();
-    // Go along the row of colors.
+    // Go along the two rows of colors.
     std::set<Rgb> seen;
-    for (float x = menu.Min.x + 14; x < menu.Max.x; x += 12) {
-        p.point(x, menu.Min.y + 45);
-        p.click();
-        seen.insert(color().value());
-    }
+    for (const float y : {35.f, 62.f})
+        for (float x = menu.Min.x + 14; x < menu.Max.x; x += 12) {
+            p.point(x, menu.Min.y + y);
+            p.click();
+            seen.insert(color().value());
+        }
     CHECK(seen.size() == kTrackColors.size());
 }
 

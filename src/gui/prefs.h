@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "engine/final_mixer.h"
 #include "tape/record_format.h"
 
 #include <array>
@@ -22,6 +23,7 @@ struct UiPrefs {
     int windowHeight = 960;
     bool showKeyboard = true;
     bool tallMixer = true;    // upright faders, if the window has room for them
+    bool foldTracks = false;  // only the selected track is shown in full
     bool showTracks = true;   // the tracks
     bool showSong = true;
     bool showNotes = true;    // arpeggiator and sequencer section
@@ -37,7 +39,7 @@ struct UiPrefs {
     int micDelayMs = -1;      // how much later a singer arrives than they heard the music; -1 = guess
     std::map<std::string, std::string> controllerMaps;  // see MapChoices
     RecordFormat mixRecording{true, false, 24, {}};
-    std::array<TrackRecording, 8> trackRecording{};  // by track
+    std::array<TrackRecording, kMaxTracks> trackRecording{};  // by track
     bool exportSound = true;  // whether projects and exported tracks get sound files, and with how many bits
     int exportBits = 32;     // tracks can be louder than other files can hold
     std::string exportFolder;  // where they go; empty for the usual place

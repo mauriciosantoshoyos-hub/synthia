@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "control/control_map.h"
 
+#include "control/track_id.h"
 #include "core/files.h"
 #include "nlohmann/json.hpp"
 
@@ -128,6 +129,26 @@ ControlMap unassigned(ControlMap map, const std::string& target) {
     return map;
 }
 
+ControlMap withBanks(ControlMap own, const ControlMap& factory) {
+    if (own.banks || !factory.banks) return own;
+    own.banks = true;
+    for (const auto& [control, a] : factory.assignments) {
+        const auto mine = own.assignments.find(control);
+        if (const auto slot = trackIn(a.target, "slot")) {
+            if (mine != own.assignments.end() && mine->second.target == trackId(slot->track, slot->rest)) mine->second.target = a.target;
+            continue;
+        }
+        if (a.target != "bank.switch" || mine != own.assignments.end()) continue;
+        const auto button = std::find_if(factory.controls.begin(), factory.controls.end(), [&](const DeviceControl& c) { return c.name == control; });
+        if (button == factory.controls.end()) continue;
+        const DeviceControl* known = own.find(button->input);
+        if (!known) own.controls.push_back(*button);
+        const std::string name = known ? known->name : button->name;
+        if (own.assignments.count(name) == 0) own.assignments[name] = a;
+    }
+    return own;
+}
+
 std::optional<ControlMap> parseControlMap(const std::string& jsonText, std::string& problem) {
     const json j = json::parse(jsonText, nullptr, false);
     if (!j.is_object()) {
@@ -154,6 +175,7 @@ std::optional<ControlMap> parseControlMap(const std::string& jsonText, std::stri
         }
     m.playsNotes = flag(j, "plays_notes", false);
     m.pickup = flag(j, "pickup", true);
+    m.banks = flag(j, "banks", false);
     if (const auto it = j.find("colors"); it != j.end() && it->is_object())
         for (const auto& [name, value] : it->items())
             if (value.is_number()) m.colors[name] = whole(*it, name.c_str(), 0, 0, 127);
@@ -183,6 +205,7 @@ std::string dumpControlMap(const ControlMap& m) {
     for (const auto& message : m.start) j["start"].push_back(dumpSysEx(message));
     j["plays_notes"] = m.playsNotes;
     j["pickup"] = m.pickup;
+    if (m.banks) j["banks"] = true;
     if (!m.colors.empty()) j["colors"] = m.colors;
     for (const auto& [name, style] : m.lights) j["lights"][name] = dumpStyle(style);
     j["map"] = json::object();
@@ -216,7 +239,10 @@ void MapStore::scan() {
             std::string problem = "it can't be read";
             const auto content = readTextFile(it->path());
             const auto map = content ? parseControlMap(*content, problem) : std::nullopt;
-            if (map) found[map->name] = {*map, own, it->path()};
+            if (map) {
+                const auto factory = own ? found.find(map->name) : found.end();
+                found[map->name] = {factory != found.end() && !factory->second.own ? withBanks(*map, factory->second.map) : *map, own, it->path()};
+            }
             else problems_.push_back(it->path().filename().string() + ": " + problem + ".");
         }
     }

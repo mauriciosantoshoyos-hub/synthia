@@ -417,6 +417,10 @@ TEST_CASE("plugin parameters are fixed, unique and have real ranges") {
         CHECK(hashes.insert(p.hash(i)).second);
         CHECK(p.info(i).min < p.info(i).max);
     }
+    // Tracks that came later stand behind everything that was there before, for hosts that count.
+    CHECK(p.id(p.count() / 2) == "master.level");
+    CHECK(p.id(p.count() / 2 - 1).starts_with("v7."));
+    CHECK(p.id(p.count() - 1).starts_with("v15."));
     for (const char* id : {"v0.lp.cutoff", "v0.lp.on", "v7.lfo1.rate", "v7.lfo2.rate", "v3.rv.mix", "v0.mix.level", "master.level"})
         CHECK(ids.count(id) == 1);
     int cutoff = 0;

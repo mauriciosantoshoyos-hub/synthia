@@ -59,6 +59,7 @@ struct ControlMap {
     std::vector<std::vector<uint8_t>> start;  // SysEx messages to send when the device is connected
     bool playsNotes = false;         // keys without an assignment play notes
     bool pickup = true;              // a fader waits until it reaches the value on the screen
+    bool banks = false;              // it was made since a controller can switch between tracks 1 to 8 and 9 to 16
     std::map<std::string, int> colors;
     std::map<std::string, LightStyle> lights;
     std::vector<DeviceControl> controls;
@@ -78,6 +79,11 @@ std::string inputName(const ControlInput& input);
 ControlMap assigned(ControlMap map, const ControlInput& input, const std::string& target);
 /// @brief Return `map` with nothing assigned to `target`.
 ControlMap unassigned(ControlMap map, const std::string& target);
+
+/// @brief Return the user's version of a factory map with the switch for tracks 9 to 16, if it is from before there was one.
+///
+/// What still does the same as in the old factory map for "track 3" now does it for "track 3 or 11". What the user changed stays.
+ControlMap withBanks(ControlMap own, const ControlMap& factory);
 
 /// @brief Read a map file.
 /// @param problem Receives what is wrong when nothing is returned.

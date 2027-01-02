@@ -111,7 +111,7 @@ void importProject(PanelState& state, AudioEngine& engine, PresetStore& presets,
 
 void importTrack(PanelState& state, AudioEngine& engine, PresetStore& presets, const fs::path& path) {
     if (engine.tracks().trackCount() >= kMaxTracks) {
-        say(state, "All eight tracks are in use. Remove one first.", 8.0);
+        say(state, "All " + std::to_string(kMaxTracks) + " tracks are in use. Remove one first.", 8.0);
         return;
     }
     const auto file = trackFile(path);
@@ -320,7 +320,7 @@ void drawTrackImport(const Style& s, PanelState& state, AudioEngine& engine, Pre
         ImGui::OpenPopup("Import Track");
     }
     ImGui::EndDisabled();
-    hint(full ? "All eight tracks are in use. Remove one first." : "Add a track that Export Track saved. The others stay as they are.");
+    hint(full ? "All " + std::to_string(kMaxTracks) + " tracks are in use. Remove one first." : "Add a track that Export Track saved. The others stay as they are.");
     explain(s, "track.import");
     placeBelowButton(s);
     if (!ImGui::BeginPopup("Import Track")) return;

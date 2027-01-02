@@ -15,8 +15,10 @@ using Rgb = uint32_t;
 /// @brief The colors that tracks get by themselves, in this order.
 ///
 /// They were checked for both themes: neighbors differ enough for color-blind people too, and each stands out from
-/// the background of the graphs. There are as many as tracks, so one is always free.
-constexpr std::array<Rgb, 8> kTrackColors{0x2F80E4, 0xE8692B, 0x0AA28A, 0xB8860B, 0xDC5A96, 0x1C8F2E, 0x8468EA, 0xE5484D};
+/// the background of the graphs. There are as many as tracks, so one is always free. The first eight are lighter
+/// than the others, because most projects need no more.
+constexpr std::array<Rgb, 16> kTrackColors{0x2F80E4, 0xE8692B, 0x0AA28A, 0xB8860B, 0xDC5A96, 0x1C8F2E, 0x8468EA, 0xE5484D,
+                                           0x7A5A96, 0x984800, 0xA01FD0, 0x00706F, 0x1F4DF0, 0x84786C, 0xDD40E6, 0xB80F5C};
 
 /// @brief Return the first of kTrackColors that can be told apart from all of `taken`, or else the one that differs most.
 Rgb spareColor(std::span<const Rgb> taken);

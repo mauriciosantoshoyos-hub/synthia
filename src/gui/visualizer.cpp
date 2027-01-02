@@ -95,7 +95,7 @@ bool laneSwitch(const Style& s, ImVec2 p, ImVec2 size, bool on, bool heard, ImU3
         dl->AddPolyline(check.data(), 3, packColor(s.theme.graph), 0, std::max(1.5f, 0.15f * s.px));
     }
     if (!on || hot) dl->AddRect(a, b, hot ? packColor(s.theme.text) : ink, 0.25f * s.px, 0, line);
-    const float x = b.x + 0.4f * s.px, numberW = number.empty() ? 0.f : 0.9f * s.px;
+    const float x = b.x + 0.4f * s.px, numberW = number.empty() ? 0.f : (number.size() > 1 ? 1.4f : 0.9f) * s.px;
     const ImU32 text = packColor(heard ? s.theme.text : s.theme.muted);
     textAt(s.bold, ImVec2(x, p.y + (size.y - s.bold->FontSize) * 0.5f), numberW, 0.f, text, number);
     textAt(s.small, ImVec2(x + numberW, p.y + (size.y - s.small->FontSize) * 0.5f), p.x + size.x - x - numberW - 0.2f * s.px, 0.f, text, name);
@@ -108,7 +108,7 @@ void waveforms(const Style& s, PanelState& state, AudioEngine& engine, const Pre
     const std::deque<MixPicture::Column>& columns = picture.columns();
     const int count = engine.tracks().trackCount();
     const float gap = 0.2f * s.px, labelW = std::min(8.5f * s.px, size.x * 0.35f);
-    const float mixH = size.y * (count > 4 ? 0.3f : 0.4f);
+    const float mixH = count > 8 ? 5.f * s.px : size.y * (count > 4 ? 0.3f : 0.4f);
     const float laneH = std::min((size.y - mixH) / static_cast<float>(count) - gap, 2.6f * s.px);
     const ImVec2 o = ImGui::GetCursorScreenPos();
     const float x = o.x + labelW, right = o.x + size.x;
@@ -406,7 +406,9 @@ void drawVisualizer(const Style& s, PanelState& state, AudioEngine& engine, cons
     const ImVec2 top = ImGui::GetCursorScreenPos();
     if (all > 66.f * s.px) {
         const float waves = std::floor(0.4f * all);
-        waveforms(s, state, engine, presets, ImVec2(waves, (kPlotH + kAxisH + kCellH) * s.px));
+        // Side by side they are equally high, until there are so many tracks that their lanes would be too thin to read.
+        const float lanes = 5.2f + 1.5f * static_cast<float>(engine.tracks().trackCount());
+        waveforms(s, state, engine, presets, ImVec2(waves, std::max(kPlotH + kAxisH + kCellH, lanes) * s.px));
         ImGui::SetCursorScreenPos(ImVec2(top.x + waves + gap, top.y));
         ImGui::BeginGroup();
         frequencies(s, state, engine, presets, all - waves - gap);

@@ -3,6 +3,7 @@
 
 #include "core/param_text.h"
 #include "gui/cards.h"
+#include "gui/fader_lanes.h"
 #include "gui/help_panel.h"
 #include "gui/keys.h"
 #include "gui/leave.h"
@@ -184,8 +185,8 @@ void drawTransport(const Style& s, AudioEngine& engine) {
     const bool playing = engine.clock().playing();
     ui::flow(6.f * s.px);
     if (ui::button(s, playing ? "■ Stop##all" : "▶ Play##all", playing, ImVec2(5.2f * s.px, 0))) engine.clock().setPlaying(!playing);
-    ui::hint(playing ? "Stop everything: the loops, the sequencers and the click (space bar)."
-                     : "Play everything together: the loops, the sequencers that are on, and the click (space bar).");
+    ui::hint(playing ? "Stop everything: the song, the loops, the sequencers and the click (space bar)."
+                     : "Play everything together: the song if it is on, or else the loops and sequencers that are on, and the click (space bar).");
     ui::mappable(s, "transport.play");
     ui::flow(8.f * s.px);
     ui::slider(s, {tempo, engine.clock().bpm(), [&](float v) { engine.clock().setBpm(v); }, "transport.tempo"}, 8.f * s.px,
@@ -457,6 +458,7 @@ void drawPanel(PanelState& state, AudioEngine& engine, PresetStore& presets, Con
     ui::followControllers(state, engine, presets, controllers);
     ui::followRecorder(state, engine, presets);
     ui::followSongRecording(state, engine);
+    ui::followFaderMoves(state, engine);
     ui::followExports(state, engine, presets, controllers);
     ui::followLeaving(state, engine, presets);
     state.mic = host.mic;
@@ -542,7 +544,7 @@ void drawPanel(PanelState& state, AudioEngine& engine, PresetStore& presets, Con
     ImGui::PopStyleVar();
     if (!mapping.clicked.empty()) {
         // Clicking a track's number also shows that track, or its controls couldn't be reached in this mode.
-        if (mapping.clicked.ends_with(".select")) engine.tracks().setSelected(mapping.clicked[5] - '1');
+        if (const auto id = trackIn(mapping.clicked); id && id->rest == "select") engine.tracks().setSelected(id->track);
         state.mapTarget = mapping.clicked;
         state.mapNote.clear();
     }

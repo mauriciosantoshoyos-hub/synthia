@@ -13,7 +13,7 @@ int difference(Rgb a, Rgb b) {
     const auto part = [&](int shift) { return static_cast<int>((a >> shift) & 255u) - static_cast<int>((b >> shift) & 255u); };
     return 2 * part(16) * part(16) + 4 * part(8) * part(8) + 3 * part(0) * part(0);
 }
-constexpr int kAlike = 9 * 40 * 40;  // about 40 of 255 in each part
+constexpr int kAlike = 9 * 28 * 28;  // about 28 of 255 in each part; no two of kTrackColors are as close
 
 }  // namespace
 

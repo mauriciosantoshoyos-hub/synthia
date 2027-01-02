@@ -23,7 +23,7 @@ bool exposed(const std::string& group, const ParamInfo& p) {
 }  // namespace
 
 PluginParams::PluginParams(AudioEngine& eng) : eng_(&eng) {
-    for (int v = 0; v < kMaxTracks; ++v) {
+    const auto addTrack = [&](int v) {
         const std::string prefix = "v" + std::to_string(v) + ".";
         const std::string label = "Track " + std::to_string(v + 1) + " ";
         eng.tracks().track(v).forEachGroup([&](const char* key, ParamOwner& m) {
@@ -39,9 +39,14 @@ PluginParams::PluginParams(AudioEngine& eng) : eng_(&eng) {
                           {"mix.level", "Level", kSilentDb, kMaxMixDb, 0, "dB"}, Kind::TrackLevel, nullptr, 0, v});
         slots_.push_back(
             {prefix + "mix.pan", label + "pan", {"mix.pan", "Pan", -1, 1, 0, ""}, Kind::TrackPan, nullptr, 0, v});
-    }
+    };
+    // Some hosts go by the place in the list, and projects were made when there were eight tracks. So the later ones
+    // come last, behind the master.
+    constexpr int kFirstTracks = 8;
+    for (int v = 0; v < kFirstTracks; ++v) addTrack(v);
     slots_.push_back({"master.level", "Master level", {"master.level", "Master", kSilentDb, kMaxMixDb, 0, "dB"},
                       Kind::Master, nullptr, 0, 0});
+    for (int v = kFirstTracks; v < kMaxTracks; ++v) addTrack(v);
 }
 
 uint32_t PluginParams::hash(int i) const {

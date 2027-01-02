@@ -22,7 +22,7 @@ constexpr int kMicCategory = kOtherCategory - 1;
 
 using TrackNames = std::array<std::string, kMaxTracks>;
 
-// A preset is the sound of one track. A setup is all eight tracks with the mixer, routing and tempo.
+// A preset is the sound of one track. A setup is all tracks with the mixer, routing and tempo.
 
 /// @brief Return one track as a preset file: its sound, effects, arpeggiator and sequencer.
 /// @param category A position in kPresetCategories.
@@ -36,7 +36,7 @@ bool applyPreset(Track& track, const std::string& jsonText);
 /// @brief Set every sound setting of every track, the mixer, routing and tempo to its default.
 void applyDefaults(AudioEngine& eng);
 
-/// @brief Return all eight tracks, the mixer, routing and tempo as a setup file.
+/// @brief Return all tracks, the mixer, routing and tempo as a setup file.
 /// @param tracks The name of the preset that each track plays.
 std::string dumpSetup(AudioEngine& eng, const std::string& name = {}, const TrackNames& tracks = {});
 
@@ -145,7 +145,7 @@ public:
     /// They can always be brought back with restoreTracks().
     PresetResult loadSetupText(AudioEngine& eng, const std::string& text, const Takes& takes = {});
     /// @brief Add a track that dumpWholeTrack() returned, behind the others, and select it.
-    /// @return False when it isn't one, or all eight tracks are in use.
+    /// @return False when it isn't one, or all tracks are in use.
     bool importTrack(AudioEngine& eng, const std::string& text, const Takes& takes = {});
     /// @brief Add a track behind the others and select it.
     ///

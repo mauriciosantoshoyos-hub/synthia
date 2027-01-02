@@ -44,6 +44,8 @@ void Track::prepare(float sampleRate, int maxBlock) {
     for (Smoother* s : {&pitchDepth_, &cutoffDepth_, &volumeDepth_}) s->prepare(sampleRate);
     volumeMod_.prepare(sampleRate, 1.5f);
     level_.prepare(sampleRate);
+    for (Smoother* s : {&clipGain_, &clipTone_, &clipPan_}) s->prepare(sampleRate);
+    clipFilter_.prepare(sampleRate);
     reset();
 }
 
@@ -53,6 +55,11 @@ void Track::resetSound() {
     for (NoteCopy& c : copies_) c.reset();
     for (Effect* fx : effects()) fx->reset();
     for (Smoother* s : {&pitchDepth_, &cutoffDepth_, &volumeDepth_, &volumeMod_, &level_}) s->reset();
+    clipGain_.snap(1.f);
+    clipTone_.snap(0.f);
+    clipPan_.snap(0.f);
+    clipFilter_.clear();
+    clipHolds_ = false;
     awake_ = false;
     quietFrames_ = 0;
     fadeLeft_ = 0;
@@ -72,6 +79,7 @@ void Track::reset() {
     loopHeldCount_ = recordedCount_ = 0;
     looping_ = recording_ = false;
     plan_ = {};
+    clipFresh_ = false;
     looper_.setPosition(-1.f);
     seqRunning_ = false;
     seq_.setPosition(-1);
@@ -220,6 +228,7 @@ void Track::followNoteCount() {
 }
 
 void Track::keyDown(uint8_t note, uint8_t velocity) {
+    clipHolds_ = false;
     const bool latch = arp_.on() && arp_.flag(Arpeggiator::PHold);
     HeldNotes now = held_;
     // With Hold on, the first key of a new chord replaces the chord that was latched.
@@ -448,9 +457,9 @@ void Track::recordStep(const MidiEvent& ev) {
 /// Return what plays at a beat: with the song on, what lies there on the timeline, and else what is switched on.
 Track::Plan Track::planAt(double beat, const Context& ctx) const {
     if (!ctx.playing) return {};
-    if (!ctx.song || !lane_) return {looper_.on(), seq_.on(), looper_.slot(), 0.0, kTied};
+    if (!ctx.song || !lane_) return {loopRuns(), sequencerRuns(), looper_.slot(), 0.0, kTied, false, {}};
     const SongLane::Part part = lane_->at(beat);
-    return {part.source >= 0 && part.source < kLoopSlots, part.source == kSongSequencer, std::max(0, part.source), part.from, part.until};
+    return {part.source >= 0 && part.source < kLoopSlots, part.source == kSongSequencer, std::max(0, part.source), part.from, part.until, part.source >= 0, part.shape};
 }
 
 /// Go on to what comes next on the timeline, in the middle of a block of audio.
@@ -462,7 +471,7 @@ void Track::followSong(const Context& ctx) {
     seqGrid_.counting = next.sequencer;
     if (next.sequencer) seqGrid_.next = firstGridStep(beat, seqGrid_.length, seqGrid_.swing);
     followLoop(ctx, next, beat, false);
-    plan_ = next;
+    setPlan(next);
 }
 
 /// Return the pattern position of a grid step. In a song, the pattern begins where its block does.
@@ -589,6 +598,10 @@ void Track::process(float* left, float* right, int frames, const Context& ctx, c
                     int eventCount) {
     frames = std::min(frames, kMaxBlock);
     if (!left || !right || frames <= 0) return;
+    // A switch that is turned off and on again plays at once.
+    const bool stopped = std::exchange(transportRan_, ctx.playing) && !ctx.playing;
+    if (stopped || !seq_.on()) seqWaits_ = false;
+    if (stopped || !looper_.on()) loopWaits_ = false;
     if (mic_.on() != micWasOn_) {
         reset();
         micWasOn_ = mic_.on();
@@ -601,7 +614,7 @@ void Track::process(float* left, float* right, int frames, const Context& ctx, c
     seqRunning_ = plan.sequencer;
     const bool jumped = followBeat(ctx, frames);
     followLoop(ctx, plan, ctx.beatStart, jumped);
-    plan_ = plan;
+    setPlan(plan);
     const auto nextBeat = [](const StepGrid& t) { return gridBeat(t.next, t.length, t.swing); };
 
     int pos = 0, ev = 0;
@@ -692,11 +705,14 @@ void Track::processMic(float* left, float* right, int frames, const Context& ctx
         double beat = ctx.beatStart + ctx.beatsPerSample * pos;
         // The song goes on at a sample, which lies a hair behind the bar line it stands for.
         if (pos > 0 && plan_.until < kTied && beat >= plan_.until && beat - plan_.until < ctx.beatsPerSample) beat = plan_.until;
-        plan_ = planAt(beat, ctx);
+        setPlan(planAt(beat, ctx));
         mic_.follow({ctx.playing, plan_.loop, plan_.slot, plan_.from}, beat, pos == 0 && (jumped || ctx.restarted), ctx, looper_);
         size = std::min(frames - pos, mic_.until());
         if (const int next = offsetOf(plan_.until, ctx, frames); next > pos) size = std::min(size, next - pos);
         mic_.process(buf_.data() + pos, ctx.mic ? ctx.mic + pos : nullptr, size, ctx.sampleRate);
+        Context part = ctx;
+        part.beatStart = beat;
+        followClip(pos, size, part);
     }
     if (mic_.sounding() && !awake_) {
         resetSound();  // as with a note: a track that slept takes over its settings at once
@@ -772,6 +788,7 @@ void Track::render(float* left, float* right, int frames, const Context& ctx) {
         return;
     }
     renderNotes(frames, ctx);
+    followClip(0, frames, ctx);
     finishSound(left, right, frames, ctx);
 }
 
@@ -806,10 +823,68 @@ void Track::renderNotes(int frames, const Context& ctx) {
 
 }
 
+/// Go on to what the transport makes this track play now.
+void Track::setPlan(const Plan& next) {
+    if (next.clip && (!plan_.clip || next.from != plan_.from) && !active() && !(micWasOn_ && mic_.sounding())) clipFresh_ = true;
+    plan_ = next;
+}
+
+/// Work out what the song's block asks of each sample from `at` on.
+void Track::followClip(int at, int frames, const Context& ctx) {
+    if (at == 0) clipShapes_ = false;
+    ClipPoint from{}, to{};
+    if (plan_.clip) {
+        const double beats = plan_.until - plan_.from, into = ctx.beatStart - plan_.from;
+        from = clipAt(plan_.shape, beats, into);
+        to = clipAt(plan_.shape, beats, into + ctx.beatsPerSample * frames);
+        clipLast_ = to;
+        clipHolds_ = true;
+    } else {
+        // Notes that fade out after a block must not become loud again. A new key does start afresh.
+        clipHolds_ = clipHolds_ && (active() || (micWasOn_ && mic_.sounding()));
+        if (clipHolds_) from = to = clipLast_;
+    }
+    if (clipFresh_) {
+        clipGain_.snap(from.gain);
+        clipTone_.snap(from.filter);
+        clipPan_.snap(from.pan);
+        clipFilter_.clear();
+        clipFresh_ = false;
+    }
+    const ClipPoint shown{clipGain_.current, clipTone_.current, clipPan_.current};
+    clipShapes_ = clipShapes_ || !(from == ClipPoint{}) || !(to == ClipPoint{}) || !(shown == ClipPoint{});
+    for (int i = 0; i < frames; ++i) {
+        const std::size_t k = static_cast<std::size_t>(at + i);
+        const float way = static_cast<float>(i) / static_cast<float>(frames);
+        clipGain_.set(lerp(from.gain, to.gain, way));
+        clipTone_.set(lerp(from.filter, to.filter, way));
+        clipPan_.set(lerp(from.pan, to.pan, way));
+        clipGainBuf_[k] = clipGain_.next();
+        clipToneBuf_[k] = clipTone_.next();
+        clipPanBuf_[k] = clipPan_.next();
+    }
+}
+
+/// Copy buf_ to both sides, as the song's block wants it. Without a shape, nothing touches it.
+void Track::shapeSound(float* left, float* right, int frames) {
+    if (!clipShapes_) {
+        std::copy(buf_.begin(), buf_.begin() + frames, left);
+        std::copy(buf_.begin(), buf_.begin() + frames, right);
+        return;
+    }
+    clipFilter_.process(buf_.data(), clipToneBuf_.data(), frames);
+    for (int i = 0; i < frames; ++i) {
+        const std::size_t k = static_cast<std::size_t>(i);
+        const float x = buf_[k] * clipGainBuf_[k], pan = clampf(clipPanBuf_[k], -1.f, 1.f);
+        // Equal power, as in the mixer, and untouched in the middle.
+        left[i] = x * std::sqrt(1.f - pan);
+        right[i] = x * std::sqrt(1.f + pan);
+    }
+}
+
 /// Send buf_ through the effects and the output level.
 void Track::finishSound(float* left, float* right, int frames, const Context& ctx) {
-    std::copy(buf_.begin(), buf_.begin() + frames, left);
-    std::copy(buf_.begin(), buf_.begin() + frames, right);
+    shapeSound(left, right, frames);
     for (Effect* fx : effects()) fx->process(left, right, frames, ctx);
 
     level_.set(dbToLin(output_.param(TrackOutput::PLevel)));

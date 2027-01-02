@@ -32,8 +32,10 @@ const ControlMap* Controllers::mapOf(const std::string& device) const {
 std::string Controllers::controlsFor(const std::string& target) const {
     std::string out;
     for (const auto& [device, map] : inUse_) {
-        const std::string names = map.controlsFor(target);
-        if (!names.empty()) out += (out.empty() ? "" : ", ") + names;
+        for (const std::string& id : {target, ControlTargets::forSlot(target)}) {
+            const std::string names = id.empty() ? std::string{} : map.controlsFor(id);
+            if (!names.empty()) out += (out.empty() ? "" : ", ") + names;
+        }
     }
     return out;
 }
@@ -60,8 +62,9 @@ std::optional<std::string> Controllers::assign(const HeardControl& heard, const 
 
 bool Controllers::unassign(const std::string& target) {
     bool ok = true;
+    const std::string slot = ControlTargets::forSlot(target);
     for (const auto& [device, map] : inUse_)
-        if (!map.controlsFor(target).empty()) ok = store_.save(unassigned(map, target)) && ok;
+        if (!map.controlsFor(target).empty() || (!slot.empty() && !map.controlsFor(slot).empty())) ok = store_.save(unassigned(unassigned(map, target), slot)) && ok;
     apply();
     return ok;
 }

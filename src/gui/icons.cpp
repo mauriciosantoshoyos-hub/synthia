@@ -133,7 +133,7 @@ void nudge(const Pen& p, float side) {
 }  // namespace
 
 Icon iconFor(std::string_view label) {
-    static constexpr std::array<std::pair<std::string_view, Icon>, 59> kSigns{{
+    static constexpr std::array<std::pair<std::string_view, Icon>, 69> kSigns{{
         {"New Project", Icon::NewPage}, {"Close", Icon::Close}, {"Save first", Icon::Save}, {"Save Project", Icon::Save}, {"Save Preset", Icon::Save}, {"Save", Icon::Save}, {"Save as a new recording", Icon::Save},
         {"Import Project", Icon::Folder}, {"Files and quality…", Icon::Folder}, {"Open it", Icon::Folder}, {"Open the folder", Icon::Folder},
         {"Setups…", Icon::Sliders}, {"Click", Icon::Metronome}, {"Settings", Icon::Gear}, {"Map controls", Icon::Pads}, {"Help", Icon::Question},
@@ -146,6 +146,8 @@ Icon iconFor(std::string_view label) {
         {"Quieter", Icon::Quieter}, {"Louder", Icon::Louder}, {"Loudest", Icon::Loudest}, {"Fade in", Icon::FadeIn}, {"Fade out", Icon::FadeOut},
         {"Reverse", Icon::Reverse}, {"Earlier", Icon::Earlier}, {"Later", Icon::Later}, {"Snap", Icon::Magnet}, {"Zoom in", Icon::ZoomIn},
         {"Zoom out", Icon::ZoomOut}, {"Measure", Icon::Metronome}, {"Overview", Icon::Question},
+        {"To the beginning", Icon::ToStart}, {"Back a bar", Icon::Back}, {"Play the song", Icon::Play}, {"Pause the song", Icon::Pause}, {"Stop the song", Icon::Stop},
+        {"Forward a bar", Icon::Forward}, {"To the end", Icon::ToEnd}, {"Faders", Icon::Faders}, {"Fold the others", Icon::Rows}, {"Edit the sound…", Icon::Pencil},
     }};
     const std::string_view shown = label.substr(0, label.find("##"));
     const auto found = std::find_if(kSigns.begin(), kSigns.end(), [&](const auto& sign) { return sign.first == shown; });
@@ -299,6 +301,39 @@ void drawIcon(ImDrawList* dl, Icon icon, ImVec2 center, float size, ImU32 color)
     case Icon::Magnet: magnet(p); break;
     case Icon::ZoomIn: magnifier(p, true); break;
     case Icon::ZoomOut: magnifier(p, false); break;
+    case Icon::ToStart:
+        p.block(-0.85f, -0.7f, -0.58f, 0.7f);
+        p.shape({{0.8f, -0.7f}, {0.8f, 0.7f}, {-0.45f, 0.f}});
+        break;
+    case Icon::Back:
+        p.shape({{0.f, -0.65f}, {0.f, 0.65f}, {-0.9f, 0.f}});
+        p.shape({{0.9f, -0.65f}, {0.9f, 0.65f}, {0.f, 0.f}});
+        break;
+    case Icon::Play: p.shape({{-0.6f, -0.85f}, {0.85f, 0.f}, {-0.6f, 0.85f}}); break;
+    case Icon::Pause:
+        p.block(-0.6f, -0.75f, -0.15f, 0.75f);
+        p.block(0.15f, -0.75f, 0.6f, 0.75f);
+        break;
+    case Icon::Stop: p.block(-0.68f, -0.68f, 0.68f, 0.68f); break;
+    case Icon::Forward:
+        p.shape({{0.f, 0.65f}, {0.f, -0.65f}, {0.9f, 0.f}});
+        p.shape({{-0.9f, 0.65f}, {-0.9f, -0.65f}, {0.f, 0.f}});
+        break;
+    case Icon::ToEnd:
+        p.block(0.58f, -0.7f, 0.85f, 0.7f);
+        p.shape({{-0.8f, 0.7f}, {-0.8f, -0.7f}, {0.45f, 0.f}});
+        break;
+    case Icon::Faders:
+        for (const auto& [x, y] : {std::pair{-0.65f, 0.25f}, std::pair{0.f, -0.4f}, std::pair{0.65f, 0.05f}}) {
+            p.path({{x, -0.9f}, {x, 0.9f}});
+            p.block(x - 0.27f, y - 0.17f, x + 0.27f, y + 0.17f);
+        }
+        break;
+    case Icon::Rows:
+        p.box(-0.85f, -0.85f, 0.85f, 0.f);
+        p.path({{-0.85f, 0.4f}, {0.85f, 0.4f}});
+        p.path({{-0.85f, 0.8f}, {0.85f, 0.8f}});
+        break;
     case Icon::None:
     case Icon::Count: break;
     }

@@ -11,7 +11,7 @@ namespace synth {
 
 /// @brief The fixed list of parameters that a plugin host can automate.
 ///
-/// It always covers all eight tracks, so the list never changes. Ids look like `v0.lp.cutoff` and
+/// It always covers all tracks, so the list never changes. Ids look like `v0.lp.cutoff` and
 /// must stay the same once a plugin is released, because projects store automation by id.
 class PluginParams {
 public:

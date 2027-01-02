@@ -81,6 +81,31 @@ struct PanelState {
     };
     std::optional<SongDrag> songDrag;
     std::optional<std::pair<int, SongBlock>> songBlock;  // the one that is selected, with its track
+    /// A fade of a block that is being dragged by its handle.
+    struct FadeDrag {
+        int track = 0;
+        SongBlock block{};
+        bool out = false;  // the fade at the end
+    };
+    std::optional<FadeDrag> fadeDrag;
+    std::optional<double> markerDrag;  // where the marker is being dragged to, in quarter notes
+    float markerGrab = 0.f;            // how far from it the mouse took it, in pixels
+    double markerSeen = 0.0;           // where it was in the last frame
+    bool markerChosen = false;         // the arrow keys move it
+    bool songFaders = false;           // the timeline shows the faders instead of the blocks
+    /// A keyframe that is being dragged.
+    struct KeyDrag {
+        int fader = 0;
+        FaderKeys rest{};    // the others
+        bool still = false;  // it was only clicked so far
+        int at = 0;
+    };
+    std::optional<KeyDrag> keyDrag;
+    std::optional<std::pair<int, int>> faderKey;            // the one that is selected: its fader and place
+    std::array<FaderKeys, kMasterFader + 1> faderMoves{};   // moves that are being recorded
+    std::array<float, kMasterFader + 1> faderRest{};        // where each fader stood before
+    int stripShown = 0;                                     // the track that the mixer last moved into view
+    int faderTracks = 0;                                    // how many tracks there were in the last frame
     float songZoom = 0.f;         // width of a bar in ems, or 0 to fit the song
     float songBarW = 1.f;         // as it is drawn now
     std::array<std::pair<int, int>, kMaxTracks> loopSizes{};  // chosen loop and its notes in the last frame

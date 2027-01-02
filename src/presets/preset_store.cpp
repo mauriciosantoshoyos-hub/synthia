@@ -171,25 +171,69 @@ void loadLoop(Track& track, const json& j, const Takes& takes) {
     track.mic().takes().setAll(found);
 }
 
-/// Blocks are [first bar, bars, loop], with bars counted from 0, and 8 for the sequencer.
+/// Return what a block has beyond the usual, or nothing.
+json dumpShape(const ClipShape& s) {
+    json j = json::object();
+    if (s.fadeIn) j["fade_in"] = s.fadeIn;
+    if (s.fadeOut) j["fade_out"] = s.fadeOut;
+    if (s.levelDb != 0.f) j["level"] = s.levelDb;
+    if (s.filterFrom != 0.f || s.filterTo != 0.f) j["filter"] = {s.filterFrom, s.filterTo};
+    if (s.panFrom != 0.f || s.panTo != 0.f) j["pan"] = {s.panFrom, s.panTo};
+    return j;
+}
+ClipShape shapeIn(const json& j) {
+    const auto of = [&](const char* key, std::size_t i) {
+        const json& pair = member(j, key);
+        return pair.is_array() && pair.size() == 2 ? number(pair[i], 0.f) : 0.f;
+    };
+    constexpr int kMost = kSongBars * kSixteenths;
+    return {integer(member(j, "fade_in"), 0, 0, kMost), integer(member(j, "fade_out"), 0, 0, kMost), number(member(j, "level"), 0.f), of("filter", 0), of("filter", 1), of("pan", 0), of("pan", 1)};
+}
+
+/// Blocks are [first bar, bars, loop], with bars counted from 0, and 8 for the sequencer. A fourth part holds fades
+/// and the like, if there are any.
 json dumpLane(const SongLane& lane) {
     json out = json::array();
-    for (const SongBlock& b : lane.blocks()) out.push_back({b.start, b.length, b.source});
+    for (const SongBlock& b : lane.blocks()) {
+        out.push_back({b.start, b.length, b.source});
+        if (const json shape = dumpShape(b.shape); !shape.empty()) out.back().push_back(shape);
+    }
+    return out;
+}
+
+/// Keyframes are [sixteenths from the beginning, decibels].
+json dumpKeys(const FaderKeys& keys) {
+    json out = json::array();
+    for (const FaderKey& k : keys) out.push_back({k.at, std::round(10.0 * static_cast<double>(k.db)) / 10.0});
+    return out;
+}
+FaderKeys keysIn(const json& list) {
+    FaderKeys out;
+    for (const json& k : list.is_array() ? list : json::array())
+        if (k.is_array() && k.size() == 2) out.push_back({integer(k[0], 0, 0, kLastFaderPlace), number(k[1], 0.f)});
     return out;
 }
 
 void loadLane(SongLane& lane, const json& list) {
     SongBlocks blocks;
     for (const json& b : list.is_array() ? list : json::array())
-        if (b.is_array() && b.size() == 3)
-            blocks.push_back({integer(b[0], 0, 0, kSongBars - 1), integer(b[1], 1, 1, kSongBars), integer(b[2], 0, 0, kSongSequencer)});
+        if (b.is_array() && (b.size() == 3 || b.size() == 4))
+            blocks.push_back({integer(b[0], 0, 0, kSongBars - 1), integer(b[1], 1, 1, kSongBars), integer(b[2], 0, 0, kSongSequencer), b.size() == 4 ? shapeIn(b[3]) : ClipShape{}});
     lane.set(blocks);
 }
 
 json dumpSong(const Song& song) {
     json lanes = json::array();
     for (int t = 0; t < Song::kLanes; ++t) lanes.push_back(dumpLane(song.lane(t)));
-    return {{"on", song.on()}, {"repeat", song.repeats()}, {"tracks", lanes}};
+    json j{{"on", song.on()}, {"repeat", song.repeats()}, {"tracks", lanes}};
+    json faders = json::array();
+    bool any = false;
+    for (int i = 0; i <= kMasterFader; ++i) {  // the last one is the full mix
+        faders.push_back(dumpKeys(song.fader(i).keys()));
+        any = any || !faders.back().empty();
+    }
+    if (any) j["faders"] = faders;
+    return j;
 }
 
 void loadSong(Song& song, const json& j) {
@@ -200,6 +244,12 @@ void loadSong(Song& song, const json& j) {
     for (int t = 0; t < Song::kLanes; ++t) {
         const bool given = lanes.is_array() && static_cast<std::size_t>(t) < lanes.size();
         loadLane(song.lane(t), given ? lanes[static_cast<std::size_t>(t)] : json());
+    }
+    song.setRecordsFaders(false);
+    const json& faders = member(j, "faders");
+    for (int i = 0; i <= kMasterFader; ++i) {
+        const bool given = faders.is_array() && static_cast<std::size_t>(i) < faders.size();
+        song.fader(i).set(keysIn(given ? faders[static_cast<std::size_t>(i)] : json()));
     }
 }
 
@@ -402,6 +452,15 @@ bool applyPreset(Track& track, const std::string& jsonText) {
 
 void applyDefaults(AudioEngine& eng) { applyJson(eng, json::object(), {}); }
 
+namespace {
+/// Where a fader stands, or what its keyframes want at bar 1. Otherwise the same song would be saved with other numbers
+/// depending on where it was stopped.
+float restingDb(AudioEngine& eng, int fader) {
+    const float now = eng.tracks().mixer().faderDb(fader);
+    return eng.song().on() ? eng.song().fader(fader).at(0.0).value_or(now) : now;
+}
+}  // namespace
+
 std::string dumpSetup(AudioEngine& eng, const std::string& name, const TrackNames& names) {
     TrackManager& vm = eng.tracks();
     json tracks = json::array(), levels = json::array(), pans = json::array(), mutes = json::array(), solos = json::array();
@@ -413,7 +472,7 @@ std::string dumpSetup(AudioEngine& eng, const std::string& name, const TrackName
         dumpLabel(tracks.back(), vm.track(i));
         mutes.push_back(vm.mixer().muted(i));
         solos.push_back(vm.mixer().soloed(i));
-        levels.push_back(vm.mixer().trackLevelDb(i));
+        levels.push_back(restingDb(eng, i));
         pans.push_back(vm.mixer().trackPan(i));
     }
     return textOf({
@@ -423,7 +482,7 @@ std::string dumpSetup(AudioEngine& eng, const std::string& name, const TrackName
         {"routing", static_cast<int>(vm.routing())},
         {"bpm", eng.clock().bpm()},
         {"song", dumpSong(eng.song())},
-        {"mixer", {{"master", vm.mixer().masterDb()}, {"levels", levels}, {"pans", pans}, {"mutes", mutes}, {"solos", solos}}},
+        {"mixer", {{"master", restingDb(eng, kMasterFader)}, {"levels", levels}, {"pans", pans}, {"mutes", mutes}, {"solos", solos}}},
         {"voice", tracks},
     });
 }
@@ -472,9 +531,10 @@ std::string dumpWholeTrack(AudioEngine& eng, int track, const std::string& prese
     j["loop"] = dumpLoop(v);
     dumpKind(j, v);
     dumpLabel(j, v);
-    j["level"] = mix.trackLevelDb(track);
+    j["level"] = restingDb(eng, track);
     j["pan"] = mix.trackPan(track);
     j["lane"] = dumpLane(eng.song().lane(track));
+    if (const FaderKeys keys = eng.song().fader(track).keys(); !keys.empty()) j["fader"] = dumpKeys(keys);
     return textOf(j);
 }
 
@@ -493,6 +553,7 @@ bool applyWholeTrack(AudioEngine& eng, int track, const std::string& jsonText, c
     mix.setMuted(track, false);
     mix.setSoloed(track, false);
     loadLane(eng.song().lane(track), member(j, "lane"));
+    eng.song().fader(track).set(keysIn(member(j, "fader")));
     return true;
 }
 
@@ -750,6 +811,7 @@ void PresetStore::addTrack(AudioEngine& eng, bool mic) {
         for (int k = 0; k < kLoopSlots; ++k) v.looper().setLength(k, 1, 2);
         loadLoop(v, json::object(), {});
         eng.song().lane(track).set({});
+        eng.song().fader(track).set({});
         v.mic().setOn(mic);
         v.label() = {};
         slot(track) = Slot{};
@@ -821,13 +883,14 @@ void PresetStore::removeTrack(AudioEngine& eng, int track) {
         float level, pan;
         bool muted, soloed;
         SongBlocks lane;
+        FaderKeys fader;
         Slot slot;
         TrackLabel label;
     };
     const Takes all = collectTakes(eng);
     const auto take = [&](int i) {
         return Parts{dumpTrack(vm.track(i)), dumpLoop(vm.track(i)), vm.track(i).mic().on(), vm.track(i).mic().hears(), all, mix.trackLevelDb(i), mix.trackPan(i),
-                     mix.muted(i), mix.soloed(i), eng.song().lane(i).blocks(), slot(i), vm.track(i).label()};
+                     mix.muted(i), mix.soloed(i), eng.song().lane(i).blocks(), eng.song().fader(i).keys(), slot(i), vm.track(i).label()};
     };
     const auto put = [&](int i, const Parts& t) {
         loadTrack(vm.track(i), t.track);
@@ -839,6 +902,7 @@ void PresetStore::removeTrack(AudioEngine& eng, int track) {
         mix.setMuted(i, t.muted);
         mix.setSoloed(i, t.soloed);
         eng.song().lane(i).set(t.lane);
+        eng.song().fader(i).set(t.fader);
         slot(i) = t.slot;
         vm.track(i).label() = t.label;
     };

@@ -63,6 +63,7 @@ public:
         if (on) tracks_.setSelected(track);
         if (tracks_.track(track).mic().on()) return recordMic(track, on);
         tracks_.setRecording(track, on);
+        if (on) tracks_.track(track).letLoopWait(false);
         if (on && tracks_.track(track).looper().filling()) clock_.setPlaying(true);
     }
     /// @brief Start or stop recording keys into a track's sequencer steps. Starting also selects the track.
@@ -73,6 +74,7 @@ public:
         if (on) tracks_.setSelected(track);
         Sequencer& seq = tracks_.track(track).seq();
         if (on && clock_.playing()) seq.setParam(Sequencer::POn, 1.f);
+        if (on) tracks_.track(track).letSequencerWait(false);
         seq.setRecording(on);
     }
     /// @brief Start or stop a track's loop. Starting also starts the transport, and ends the song, which would
@@ -80,6 +82,8 @@ public:
     void loop(int track, bool on) {
         if (on) song_.setOn(false);
         tracks_.setLooping(track, on);
+        for (int v = 0; on && v < tracks_.trackCount(); ++v)
+            if (v == track || tracks_.sharesKeyboard()) tracks_.track(v).letLoopWait(false);
         if (on) clock_.setPlaying(true);
     }
 
@@ -130,6 +134,33 @@ public:
     /// Beats left until a counted-in recording begins, or 0.
     int countIn() const { return countShown_; }
 
+    /// @brief Play or stop one track's sequencer, and nothing else. Starting it ends the song, which would decide what is heard.
+    ///
+    /// If nothing plays yet, only this sequencer starts, at step 1; what else is switched on waits for Play. If something
+    /// plays already, it joins in. Stopping it leaves everything else alone. Only when nothing else plays, the transport stops.
+    void playSequencer(int track, bool on);
+    /// Whether a track's sequencer plays now by its own switch.
+    bool playingSequencer(int track) { return clock_.playing() && !song_.on() && tracks_.track(track).sequencerRuns(); }
+
+    // The song's own buttons. They work the same transport as Play, so loops and sequencers stop and start with it.
+    /// @brief Play the song from the marker, or pause it: then the marker stays where the music was.
+    void playSong(bool on);
+    /// @brief Stop, with the marker back where it began. Once more, and it goes to bar 1.
+    void stopSong();
+    /// @brief Put the marker somewhere, in quarter notes. If the song plays, it goes on from there.
+    void seekSong(double beat);
+    /// Whether the song is what plays now.
+    bool playingSong() const { return song_.on() && clock_.playing(); }
+    /// Where the marker is, in quarter notes.
+    double songPlace() const {
+        const double now = clock_.position();
+        return playingSong() && now >= 0.0 ? now : song_.start();
+    }
+    /// Whether a fader is being moved by hand while its moves are recorded.
+    bool faderHeld(int which) const { return faderHeld_[static_cast<std::size_t>(which)]; }
+    /// The place in the song that the faders stand for now, or -1 while they don't follow it.
+    double fadersFollow() const { return fadersAt_; }
+
     TrackManager& tracks() { return tracks_; }
     Song& song() { return song_; }
     Clock& clock() { return clock_; }
@@ -162,6 +193,8 @@ private:
     int untilSongEnds(int frames);
     void followSongRecording(const float* out, int frames);
     void tapMix(const float* out, int frames);
+    void followFaders(const BeatSpan& span, int frames);
+    bool fadersMove() const;
     void processChunk(float* out, int frames, const MidiEvent* events, int eventCount);
 
     int collect(const MidiEvent* events, int eventCount, int frames, double blockTime);
@@ -172,6 +205,15 @@ private:
     Song song_{};
     TrackManager tracks_{};
     Shared<bool> recordingSong_{false};
+    // The faders' keyframes.
+    std::array<Shared<bool>, kMasterFader + 1> faderHeld_{};
+    std::array<float, kMasterFader + 1> faderSeen_{};  // where each fader was after the last block
+    std::array<int, kMasterFader + 1> faderRests_{};   // samples until a fader that was moved by hand counts as let go
+    Shared<double> fadersAt_{-1.0};
+    double fadersStart_ = 0.0;  // where the marker was while the song played
+    int faderTail_ = 0;         // samples to wait for the last echo after the song stopped
+    unsigned faderChanges_ = 0;
+    bool fadersRecorded_ = false;
     int quietFor_ = 0, tailFor_ = 0;  // samples since the recorded song ended
     RingBuffer<MidiEvent, 256> panelMidi_{};
     RingBuffer<MidiEvent, 1024> deviceMidi_{};

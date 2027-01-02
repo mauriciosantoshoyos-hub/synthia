@@ -7,7 +7,9 @@
 
 namespace synth {
 
-constexpr int kMaxTracks = 8;
+constexpr int kMaxTracks = 16;
+/// The number of the full mix among the faders. The tracks have those before it.
+constexpr int kMasterFader = kMaxTracks;
 constexpr float kMaxMixDb = 6.f;
 
 /// @brief Turn a mixer level into a gain, treating kSilentDb and below as silence.
@@ -51,6 +53,17 @@ public:
     float trackLevelDb(int v) const { return valid(v) ? levelDb_[v].get() : 0.f; }
     float trackPan(int v) const { return valid(v) ? pan_[v].get() : 0.f; }
     float masterDb() const { return masterDb_; }
+    /// @brief Read or move any fader: of a track, or of the full mix with kMasterFader.
+    float faderDb(int which) const { return which == kMasterFader ? masterDb() : trackLevelDb(which); }
+    void setFaderDb(int which, float db) {
+        if (which == kMasterFader) setMasterDb(db);
+        else setTrackLevelDb(which, db);
+    }
+    /// @brief Move a fader and return where it was, in one step, so that no move by somebody else gets lost.
+    float exchangeFaderDb(int which, float db) {
+        db = clampf(db, kSilentDb, kMaxMixDb);
+        return which == kMasterFader ? masterDb_.exchange(db) : valid(which) ? levelDb_[which].exchange(db) : db;
+    }
     /// True while the limiter turns the mix down audibly.
     bool limiting() const { return limiting_; }
 

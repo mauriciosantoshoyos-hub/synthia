@@ -94,7 +94,8 @@ void AudioEngine::process(float* out, int frames, const MidiEvent* events, int e
     const int n = collect(events, eventCount, frames, blockTime);
     int first = 0;
     for (int start = 0, size = 0; start < frames; start += size) {
-        size = std::min(kMaxBlock, frames - start);
+        // Faders move once per block, so moving ones need short blocks.
+        size = std::min(fadersMove() ? 128 : kMaxBlock, frames - start);
         const int counted = followCountIn(size);
         size = counted > 0 ? counted : untilSongEnds(size);
         int last = first;
@@ -154,10 +155,122 @@ void AudioEngine::recordSong(bool on) {
     clock_.playFrom(0.0);
 }
 
+void AudioEngine::playSequencer(int track, bool on) {
+    Track& own = tracks_.track(track);
+    if (on) {
+        bool joins = false;
+        for (int v = 0; clock_.playing() && !song_.on() && v < tracks_.trackCount(); ++v)
+            joins = joins || tracks_.track(v).loopRuns() || (v != track && tracks_.track(v).sequencerRuns());
+        song_.setOn(false);
+        for (int v = 0; v < tracks_.trackCount() && !joins; ++v) {
+            tracks_.track(v).letLoopWait(true);
+            tracks_.track(v).letSequencerWait(true);
+        }
+        own.seq().setParam(Sequencer::POn, 1.f);
+        own.letSequencerWait(false);
+        if (!joins) clock_.restart();
+        return;
+    }
+    if (!playingSequencer(track)) return;
+    own.letSequencerWait(true);
+    bool others = metronome_.on();
+    for (int v = 0; v < tracks_.trackCount(); ++v)
+        others = others || tracks_.track(v).loopRuns() || tracks_.track(v).sequencerRuns() || tracks_.track(v).looper().recording();
+    if (!others) clock_.setPlaying(false);
+}
+
+void AudioEngine::playSong(bool on) {
+    if (on) {
+        const double end = 4.0 * song_.end(tracks_.trackCount());
+        song_.setOn(true);
+        clock_.playFrom(song_.start() < end ? song_.start() : 0.0);
+        return;
+    }
+    if (!playingSong()) return;
+    song_.setStart(songPlace());
+    clock_.setPlaying(false);
+}
+
+void AudioEngine::stopSong() {
+    if (clock_.playing()) clock_.setPlaying(false);
+    else song_.setStart(0.0);
+}
+
+void AudioEngine::seekSong(double beat) {
+    if (recordingSong_) return;  // the file is meant to hold the song as it is
+    song_.setStart(beat);
+    if (playingSong()) clock_.playFrom(song_.start());
+}
+
+/// Whether any fader has keyframes that count now.
+bool AudioEngine::fadersMove() const {
+    if (!playingSong()) return false;
+    for (int i = 0; i <= kMasterFader; ++i)
+        if (!song_.fader(i).empty()) return true;
+    return false;
+}
+
+/// Put the faders where their keyframes want them. While the song stands still, that happens only when something
+/// changed, so a fader can be moved by hand before its keyframe is made.
+void AudioEngine::followFaders(const BeatSpan& span, int frames) {
+    if (!song_.on()) {
+        fadersAt_ = -1.0;
+        fadersRecorded_ = false;
+        for (Shared<bool>& held : faderHeld_) held = false;
+        return;
+    }
+    const bool playing = clock_.playing();
+    const double at = playing ? span.start : song_.start();
+    unsigned changes = 0;
+    for (int i = 0; i <= kMasterFader; ++i) changes += song_.fader(i).changes();
+    FinalMixer& mix = tracks_.mixer();
+    const bool records = playing && song_.recordsFaders();
+    if (playing) {
+        fadersStart_ = song_.start();
+        faderTail_ = static_cast<int>(20.f * ctx_.sampleRate);
+    } else if (faderTail_ > 0) {
+        // The song is over, but its echoes aren't. Faders that faded them out must not go up again before they are gone.
+        bool quiet = true;
+        for (int v = 0; v < kMaxTracks; ++v) quiet = quiet && tracks_.track(v).peak() < 1.0e-4f;
+        faderTail_ = quiet || song_.start() != fadersStart_ || changes != faderChanges_ ? 0 : faderTail_ - frames;
+        if (faderTail_ > 0) return;
+    }
+    if (!playing && at == fadersAt_ && changes == faderChanges_) {
+        fadersRecorded_ = false;
+        for (Shared<bool>& held : faderHeld_) held = false;
+        return;
+    }
+    for (int i = 0; i <= kMasterFader; ++i) {
+        const std::size_t k = static_cast<std::size_t>(i);
+        const std::optional<float> wanted = song_.fader(i).at(at);
+        if (records) {
+            const float now = mix.faderDb(i);
+            if (!fadersRecorded_) {
+                faderSeen_[k] = now;
+                faderRests_[k] = 0;
+            }
+            // Somebody has a hand on it. It counts as let go when it stood still for a while.
+            if (now != faderSeen_[k]) faderRests_[k] = static_cast<int>(0.6f * ctx_.sampleRate);
+            else faderRests_[k] = std::max(0, faderRests_[k] - frames);
+            faderSeen_[k] = now;
+            faderHeld_[k] = faderRests_[k] > 0;
+            if (faderRests_[k] > 0 || !wanted) continue;
+            if (const float was = mix.exchangeFaderDb(i, *wanted); was != now) mix.setFaderDb(i, was);  // moved at this very moment
+            else faderSeen_[k] = mix.faderDb(i);
+        } else {
+            faderHeld_[k] = false;
+            if (wanted) mix.setFaderDb(i, *wanted);
+        }
+    }
+    fadersRecorded_ = records;
+    faderChanges_ = changes;
+    fadersAt_ = at;
+}
+
 /// At the end of the song, stop or start over. Returns how much of the next `frames` samples still belongs to it.
 int AudioEngine::untilSongEnds(int frames) {
     const double end = 4.0 * song_.end(tracks_.trackCount());
-    const double start = 4.0 * song_.startBar();
+    const double start = song_.start();
     clock_.setStart(song_.on() && start < end ? start : 0.0);
     if (!song_.on() || end <= 0.0 || !clock_.goesOn() || clock_.bpm() <= 0.f) return frames;
     const double left = (end - clock_.beat()) * 60.0 * static_cast<double>(ctx_.sampleRate) / static_cast<double>(clock_.bpm());
@@ -199,6 +312,7 @@ void AudioEngine::tapMix(const float* out, int frames) {
 
 void AudioEngine::processChunk(float* out, int frames, const MidiEvent* events, int eventCount) {
     const BeatSpan span = clock_.advance(frames, ctx_.sampleRate);
+    followFaders(span, frames);
     ctx_.bpm = clock_.bpm();
     ctx_.playing = clock_.playing();
     ctx_.restarted = span.restarted;

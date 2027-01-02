@@ -48,17 +48,23 @@ void listen(PanelState& state, Controllers& controllers) {
 
 /// The chosen control: for one track or for the selected one, and a way to take its assignment off.
 void drawChosen(const Style& s, PanelState& state, AudioEngine& engine, Controllers& controllers) {
-    const std::string following = ControlTargets::followingSelection(state.mapTarget);
-    const std::string exact = ControlTargets::forTrack(state.mapTarget, engine.tracks().selectedIndex());
+    const std::string certain = controllers.targets().resolved(state.mapTarget);
+    const std::string following = ControlTargets::followingSelection(certain);
+    const std::string exact = ControlTargets::forTrack(certain, engine.tracks().selectedIndex());
     if (following != exact && controllers.targets().find(following)) {
         const bool follows = state.mapTarget == following;
-        const std::string track = "Track " + exact.substr(5, 1) + " only";
-        flow(buttonWidth("Selected track") + buttonWidth(track.c_str()));
+        const int number = trackIn(exact)->track + 1, place = (number - 1) % ControlTargets::kBankSize + 1;
+        const std::string slot = ControlTargets::forSlot(exact), track = "Track " + std::to_string(number) + " only";
+        const std::string either = "Track " + std::to_string(place) + " or " + std::to_string(place + ControlTargets::kBankSize);
+        flow(buttonWidth("Selected track") + buttonWidth(track.c_str()) + buttonWidth(either.c_str()) + 0.4f * s.px);
         if (button(s, "Selected track", follows)) state.mapTarget = following;
         hint("The control always works the track that is selected.");
         ImGui::SameLine(0, 0.2f * s.px);
-        if (button(s, track.c_str(), !follows)) state.mapTarget = exact;
+        if (button(s, track.c_str(), state.mapTarget == exact)) state.mapTarget = exact;
         hint("The control always works this track, whichever is selected.");
+        ImGui::SameLine(0, 0.2f * s.px);
+        if (button(s, either.c_str(), state.mapTarget == slot)) state.mapTarget = slot;
+        hint("The control works one of these two, as the switch between tracks 1–8 and 9–16 says. On the Akai APC mini mk2, that is Shift.");
     }
     const std::string controls = controllers.controlsFor(state.mapTarget);
     if (!controls.empty()) {
@@ -190,13 +196,14 @@ void drawMappingBar(const Style& s, PanelState& state, AudioEngine& engine, Cont
 }
 
 void followControllers(PanelState& state, AudioEngine& engine, PresetStore& presets, Controllers& controllers) {
+    controllers.followSelection(engine.tracks().selectedIndex());
     for (const std::string& pressed : controllers.mapper().takePresses()) {
-        const std::string id = ControlTargets::forTrack(pressed, engine.tracks().selectedIndex());
+        const std::string id = ControlTargets::forTrack(controllers.targets().resolved(pressed), engine.tracks().selectedIndex());
         if (id == "voices.add") addTrack(state, engine, presets, false);
         else if (id == "voices.add.mic") addTrack(state, engine, presets, true);
         else if (id == "voices.remove") removeTrack(state, engine, presets, engine.tracks().selectedIndex());
-        else if (id.size() > 7 && id.compare(6, 8, ".preset.") == 0)
-            stepPreset(state, engine, presets, id[5] - '1', id.ends_with("next") ? 1 : -1);
+        else if (const auto track = trackIn(id); track && track->rest.starts_with("preset."))
+            stepPreset(state, engine, presets, track->track, id.ends_with("next") ? 1 : -1);
     }
     if (const auto waiting = controllers.mapper().takeWaiting())
         say(state, waiting->control + " is waiting. Move it " + (waiting->turnUp ? "up" : "down") + " to take over " +

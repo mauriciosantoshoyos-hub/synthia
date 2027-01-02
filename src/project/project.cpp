@@ -161,12 +161,17 @@ fs::path newExportFolder(const fs::path& parent, int64_t seconds, const std::str
     return out;
 }
 
+namespace {
+/// The number of a track for the name of a file. With more than nine, all have two digits, so that they are listed in order.
+std::string fileNumber(int track, int count) { return (count > 9 && track < 9 ? "0" : "") + std::to_string(track + 1); }
+}  // namespace
+
 ExportPlan planProject(AudioEngine& eng, const PresetStore& presets, const fs::path& folder, bool sound, int bits) {
     TrackSet all{};
     std::fill_n(all.begin(), eng.tracks().trackCount(), true);
     ExportPlan p{folder, dumpSetup(eng), collectTakes(eng), eng.sampleRate(), bouncePasses(eng, all, sound), {{}, presets.shownNames(eng), folder / "mix", sound, bits}};
     for (int v = 0; v < kMaxTracks; ++v)
-        p.files.tracks[static_cast<std::size_t>(v)] = folder / "tracks" / (std::to_string(v + 1) + "-" + plainName(presets.shownName(eng, v)));
+        p.files.tracks[static_cast<std::size_t>(v)] = folder / "tracks" / (fileNumber(v, eng.tracks().trackCount()) + "-" + plainName(presets.shownName(eng, v)));
     return p;
 }
 

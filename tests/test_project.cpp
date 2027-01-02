@@ -367,3 +367,17 @@ TEST_CASE("exported files and the tracks in them have the names that the user ga
     CHECK(s.engine->tracks().track(0).label().remark == "first try");
     CHECK(s.presets.current(0) == "House Piano");
 }
+
+TEST_CASE("with ten tracks and more, the files of a project have numbers of two digits") {
+    Studio s("numbers");
+    const auto names = [&] {
+        std::vector<std::string> out;
+        const ExportPlan plan = planProject(*s.engine, s.presets, s.dir.path() / "p", false, 24);
+        for (const int v : {0, 9}) out.push_back(plan.files.tracks[static_cast<std::size_t>(v)].filename().string().substr(0, 3));
+        return out;
+    };
+    CHECK(names()[0] == "1-H");
+    s.engine->tracks().setTrackCount(10);
+    CHECK(names()[0] == "01-");
+    CHECK(names()[1] == "10-");
+}

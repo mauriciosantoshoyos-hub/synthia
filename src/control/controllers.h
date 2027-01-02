@@ -6,6 +6,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace synth {
@@ -48,6 +49,12 @@ public:
     /// @brief Return the SysEx messages that a device needs when it is connected.
     std::vector<std::vector<uint8_t>> startMessages(const std::string& device) const;
 
+    /// @brief Follow the panel: a controller that shows eight tracks shows those around the selected one, as soon as another
+    /// one is selected. Once per frame.
+    void followSelection(int track) {
+        if (track != std::exchange(shownTrack_, track)) mapper_.showTrack(track);
+    }
+
     const ControlTargets& targets() const { return targets_; }
     ControlMapper& mapper() { return mapper_; }
     const MapStore& maps() const { return store_; }
@@ -61,6 +68,7 @@ private:
     std::vector<std::string> devices_;
     MapChoices choices_;
     std::map<std::string, ControlMap> inUse_;  // by device
+    int shownTrack_ = 0;
 };
 
 }  // namespace synth

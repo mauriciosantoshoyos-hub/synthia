@@ -89,6 +89,7 @@ UiPrefs parseUiPrefs(const std::string& jsonText) {
     p.windowHeight = readInt(j, "window_height", d.windowHeight);
     p.showKeyboard = readBool(j, "show_keyboard", d.showKeyboard);
     p.tallMixer = readBool(j, "tall_mixer", d.tallMixer);
+    p.foldTracks = readBool(j, "fold_tracks", d.foldTracks);
     p.showTracks = readBool(j, "show_voices", d.showTracks);
     p.showSong = readBool(j, "show_song", d.showSong);
     p.showNotes = readBool(j, "show_notes", d.showNotes);
@@ -131,6 +132,7 @@ std::string dumpUiPrefs(const UiPrefs& prefs) {
                     {"window_height", p.windowHeight},
                     {"show_keyboard", p.showKeyboard},
                     {"tall_mixer", p.tallMixer},
+                    {"fold_tracks", p.foldTracks},
                     {"show_voices", p.showTracks},
                     {"show_song", p.showSong},
                     {"show_notes", p.showNotes},

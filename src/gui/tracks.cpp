@@ -2,6 +2,7 @@
 #include "gui/tracks.h"
 
 #include "core/param_text.h"
+#include "gui/fader_lanes.h"
 #include "gui/mic_panel.h"
 #include "gui/preset_menus.h"
 #include "gui/sound_editor.h"
@@ -13,6 +14,7 @@
 #include <array>
 #include <cmath>
 #include <optional>
+#include <utility>
 #include <vector>
 
 namespace synth::ui {
@@ -60,7 +62,7 @@ void colorButton(const Style& s, AudioEngine& engine, int track, ImVec2 size) {
     ImGui::TextDisabled("Color of track %d", track + 1);
     for (std::size_t i = 0; i < kTrackColors.size(); ++i) {
         ImGui::PushID(static_cast<int>(i));
-        if (i) ImGui::SameLine(0, space);
+        if (i % 8) ImGui::SameLine(0, space);
         const ImVec2 a = ImGui::GetCursorScreenPos(), b(a.x + swatch, a.y + swatch);
         if (ImGui::InvisibleButton("swatch", ImVec2(swatch, swatch))) own = kTrackColors[i];
         ImDrawList* menu = ImGui::GetWindowDrawList();
@@ -111,7 +113,9 @@ void labelRow(const Style& s, AudioEngine& engine, int track, float width) {
 void selectButton(const Style& s, AudioEngine& engine, int track, ImVec2 size) {
     TrackManager& tracks = engine.tracks();
     const bool selected = tracks.selectedIndex() == track;
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.f, ImGui::GetStyle().FramePadding.y));  // two digits fit only without
     if (button(s, std::to_string(track + 1).c_str(), selected, size)) tracks.setSelected(track);
+    ImGui::PopStyleVar();
     const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
     const float level = meterOf(tracks.track(track).peak()), h = 0.2f * s.px;
     if (level > 0.f)
@@ -214,6 +218,14 @@ void loopPicture(const Style& s, const Looper& loop, ImVec4 color, ImVec2 size) 
     if (loop.recording()) dl->AddRect(p, q, packColor(t.record), 0.25f * s.px, 0, std::max(1.5f, 0.1f * s.px));
 }
 
+/// What Rec does.
+void recordTrack(PanelState& state, AudioEngine& engine, int track) {
+    Track& all = engine.tracks().track(track);
+    const bool on = !all.looper().recording();
+    if (on && all.mic().on() && !state.mic.running) say(state, "There is no microphone: " + state.mic.status + ". Choose one in Settings.", 10.0);
+    else engine.record(track, on);
+}
+
 void drawTrack(const Style& s, PanelState& state, AudioEngine& engine, PresetStore& presets, int track, bool& remove) {
     TrackManager& tracks = engine.tracks();
     Track& all = tracks.track(track);
@@ -263,8 +275,7 @@ void drawTrack(const Style& s, PanelState& state, AudioEngine& engine, PresetSto
     flow(pictureBelow ? loopRow : loopRow + pictureW);
     ImGui::BeginGroup();
     if (litButton(s, "● Rec", loop.recording(), s.theme.record, s.theme.onRecord)) {
-        if (mic && !loop.recording() && !state.mic.running) say(state, "There is no microphone: " + state.mic.status + ". Choose one in Settings.", 10.0);
-        else engine.record(track, !loop.recording());
+        recordTrack(state, engine, track);
     }
     hint(mic ? loop.recording() ? "Recording one round. Click to stop earlier; the rest of the take stays as it was."
                                 : "Record your voice for one round of this loop. When nothing plays yet, four clicks count you in.\nUse headphones, or the music gets into the recording."
@@ -280,8 +291,9 @@ void drawTrack(const Style& s, PanelState& state, AudioEngine& engine, PresetSto
         explain(s, "record.into");
     }
     ImGui::SameLine(0, gap);
-    if (button(s, "Loop", loop.on() && !engine.song().on())) engine.loop(track, !loop.on() || engine.song().on());
-    hint(loop.on() && !engine.song().on() ? "The loop plays along with the transport. Click to stop it." : engine.song().on() ? "Play this track's loop. That switches the song off." : "Play this track's loop.");
+    const bool looping = all.loopRuns() && !engine.song().on();
+    if (button(s, "Loop", looping)) engine.loop(track, !looping);
+    hint(looping ? "The loop plays along with the transport. Click to stop it." : engine.song().on() ? "Play this track's loop. That switches the song off." : "Play this track's loop.");
     mappable(s, idOf(track, "loop.on"));
     ImGui::SameLine(0, gap);
     loopMenu(s, all, slotW);
@@ -331,6 +343,41 @@ void drawTrack(const Style& s, PanelState& state, AudioEngine& engine, PresetSto
     if (pictureBelow) picture();
 }
 
+/// What one needs to know about a track that isn't selected, in one row. A click on its number or name opens it.
+void foldedTrack(const Style& s, PanelState& state, AudioEngine& engine, const PresetStore& presets, int track) {
+    TrackManager& tracks = engine.tracks();
+    Track& all = tracks.track(track);
+    Looper& loop = all.looper();
+    const float row = em::kRow * s.px, gap = 0.2f * s.px, space = ImGui::GetStyle().ItemSpacing.x, line = ImGui::GetContentRegionAvail().x;
+    const ImVec2 square(row, row);
+    const float nameW = std::min(15.f * s.px, 0.34f * line), pictureW = line - 4 * row - buttonWidth("● Rec") - buttonWidth("Loop") - nameW - 2 * gap - 5 * space;
+    colorButton(s, engine, track, square);
+    ImGui::SameLine();
+    selectButton(s, engine, track, square);
+    ImGui::SameLine();
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    if (ImGui::InvisibleButton("open", ImVec2(nameW, row))) tracks.setSelected(track);
+    textAt(s.bold, ImVec2(p.x, p.y + (row - s.bold->FontSize) * 0.5f), nameW, 0.f, packColor(ImGui::IsItemHovered() ? s.theme.accent : s.theme.text), presets.shownName(engine, track));
+    hint("Select this track and show everything about it." + (all.label().remark.empty() ? "" : "\n\n" + all.label().remark));
+    explain(s, "select");
+    ImGui::SameLine();
+    muteAndSolo(s, tracks.mixer(), track, square, false);
+    ImGui::SameLine();
+    if (litButton(s, "● Rec", loop.recording(), s.theme.record, s.theme.onRecord)) recordTrack(state, engine, track);
+    hint("Record this track. That also selects it.");
+    mappable(s, idOf(track, "loop.record"));
+    ImGui::SameLine();
+    const bool looping = all.loopRuns() && !engine.song().on();
+    if (button(s, "Loop", looping)) engine.loop(track, !looping);
+    hint(looping ? "Stop this track's loop." : "Play this track's loop.");
+    mappable(s, idOf(track, "loop.on"));
+    if (pictureW < 3.f * s.px) return;
+    ImGui::SameLine();
+    if (all.mic().on()) takePicture(s, engine, all, trackColor(s, engine, track), ImVec2(pictureW, row));
+    else loopPicture(s, loop, trackColor(s, engine, track), ImVec2(pictureW, row));
+    explain(s, all.mic().on() ? "mic.take" : "loop.picture");
+}
+
 }  // namespace
 
 ImVec4 trackColor(const Style& s, AudioEngine& engine, int track) {
@@ -369,14 +416,15 @@ void drawTracks(const Style& s, PanelState& state, AudioEngine& engine, PresetSt
         ImGui::PopStyleColor(2);
         explainWindow(s, "track");
         bool remove = false;
-        drawTrack(s, state, engine, presets, v, remove);
+        if (state.prefs.foldTracks && !selected) foldedTrack(s, state, engine, presets, v);
+        else drawTrack(s, state, engine, presets, v, remove);
         if (remove) toRemove = v;
         ImGui::EndChild();
         ImGui::PopID();
     }
     if (tracks.trackCount() < kMaxTracks) {
         if (button(s, "+ Add a track")) addTrack(state, engine, presets, false);
-        hint("Up to eight. The others stay as they are.");
+        hint("Up to " + std::to_string(kMaxTracks) + ". The others stay as they are.");
         mappable(s, "voices.add");
         flow(buttonWidth("+ Add a mic track"));
         if (button(s, "+ Add a mic track")) addTrack(state, engine, presets, true);
@@ -385,6 +433,12 @@ void drawTracks(const Style& s, PanelState& state, AudioEngine& engine, PresetSt
         flow(buttonWidth("Import Track…"));
     }
     drawTrackImport(s, state, engine, presets);
+    if (tracks.trackCount() > 1) {
+        flow(buttonWidth("Fold the others"));
+        if (button(s, "Fold the others", state.prefs.foldTracks)) state.prefs.foldTracks = !state.prefs.foldTracks;
+        hint(state.prefs.foldTracks ? "Show everything about every track again." : "Show only the selected track in full. The others get one slim row each, so that many tracks fit on the screen.");
+        explain(s, "tracks.fold");
+    }
     if (toRemove >= 0) removeTrack(state, engine, presets, toRemove);
 }
 
@@ -432,8 +486,8 @@ ImVec2 stripFrame(const Style& s, ImVec2 p, float width, bool selected, const st
     dl->AddRectFilled(p, q, packColor(s.theme.control, 0.55f), 0.3f * s.px);
     if (selected) dl->AddRect(p, q, packColor(s.theme.accent), 0.3f * s.px, 0, std::max(1.f, 0.08f * s.px));
     const float y = p.y + (kNameH * s.px - s.small->FontSize) * 0.5f;
-    const float numberW = number.empty() ? 0.f : 1.f * s.px;
-    textAt(s.bold, ImVec2(p.x + pad, p.y + (kNameH * s.px - s.bold->FontSize) * 0.5f), s.px, 0.f,
+    const float numberW = number.empty() ? 0.f : (number.size() > 1 ? 1.5f : 1.f) * s.px;
+    textAt(s.bold, ImVec2(p.x + pad, p.y + (kNameH * s.px - s.bold->FontSize) * 0.5f), 2.f * s.px, 0.f,
            packColor(selected ? s.theme.accent : s.theme.text), number);
     textAt(s.small, ImVec2(p.x + pad + numberW, y), width - 2 * pad - numberW, 0.f, packColor(s.theme.text), name);
     ImGui::SetCursorScreenPos(ImVec2(p.x + pad, p.y + kNameH * s.px));
@@ -443,7 +497,16 @@ ImVec2 stripFrame(const Style& s, ImVec2 p, float width, bool selected, const st
     return ImVec2(p.x + pad + 2.7f * s.px, p.y + kNameH * s.px);
 }
 
-void drawStrips(const Style& s, PanelState& state, AudioEngine& engine, const PresetStore& presets, float width) {
+constexpr float kStripsH = kNameH + kFaderH + 1.75f, kMasterW = 7.4f;
+
+/// The button for keyframes, in the lower right corner of a strip.
+void stripKey(const Style& s, AudioEngine& engine, int fader, ImVec2 strip, float width) {
+    const ImVec2 size = s.size(1.5f, 1.4f);
+    ImGui::SetCursorScreenPos(ImVec2(strip.x + width - size.x - 0.15f * s.px, strip.y + kStripsH * s.px - size.y - 0.1f * s.px));
+    keyButton(s, engine, fader, size);
+}
+
+void drawStrips(const Style& s, AudioEngine& engine, const PresetStore& presets, float width) {
     TrackManager& tracks = engine.tracks();
     FinalMixer& mix = tracks.mixer();
     const float gap = 0.35f * s.px;
@@ -459,7 +522,7 @@ void drawStrips(const Style& s, PanelState& state, AudioEngine& engine, const Pr
         const ImVec2 side = stripFrame(s, p, width, tracks.selectedIndex() == v, std::to_string(v + 1), presets.shownName(engine, v),
                                        levelOf(mix, v), meterOf(tracks.track(v).peak()));
         ImGui::GetWindowDrawList()->AddRectFilled(p, ImVec2(p.x + width, p.y + 0.25f * s.px), packColor(trackColor(s, engine, v)), 0.12f * s.px);
-        explain(s, "mixer", p, ImVec2(p.x + width, p.y + (kNameH + kFaderH + 1.75f) * s.px));
+        explain(s, "mixer", p, ImVec2(p.x + width, p.y + kStripsH * s.px));
         ImGui::SetCursorScreenPos(ImVec2(side.x + 0.1f * s.px, side.y));
         miniKnob(s, panOf(mix, v));
         ImGui::SetCursorScreenPos(ImVec2(side.x, side.y + 1.9f * s.px));
@@ -468,19 +531,47 @@ void drawStrips(const Style& s, PanelState& state, AudioEngine& engine, const Pr
         muteAndSolo(s, mix, v, s.size(1.8f, 1.55f), true);
         ImGui::EndGroup();
         ImGui::PopStyleVar();
+        stripKey(s, engine, v, p, width);
         ImGui::PopID();
     }
-    const ImVec2 p(o.x + static_cast<float>(count) * (width + gap) + 0.4f * s.px, o.y);
+    ImGui::SetCursorScreenPos(o);
+    ImGui::Dummy(ImVec2(static_cast<float>(count) * (width + gap), kStripsH * s.px));
+}
+
+void drawMasterStrip(const Style& s, PanelState& state, AudioEngine& engine, ImVec2 p) {
+    FinalMixer& mix = engine.tracks().mixer();
     ImGui::PushID("master");
-    const ImVec2 side = stripFrame(s, p, 7.4f * s.px, false, "", "Master", masterOf(mix), meterOf(state.outputLevel));
-    explain(s, "master", p, ImVec2(p.x + 7.4f * s.px, p.y + (kNameH + kFaderH + 1.75f) * s.px));
+    const ImVec2 side = stripFrame(s, p, kMasterW * s.px, false, "", "Master", masterOf(mix), meterOf(state.outputLevel));
+    explain(s, "master", p, ImVec2(p.x + kMasterW * s.px, p.y + kStripsH * s.px));
     ImGui::SetCursorScreenPos(ImVec2(side.x, side.y + 0.1f * s.px));
     limitLight(s, mix.limiting());
     ImGui::SetCursorScreenPos(ImVec2(side.x, side.y + 1.9f * s.px));
     muteAll(s, engine, s.size(1.8f, 1.55f));
+    stripKey(s, engine, kMasterFader, p, kMasterW * s.px);
     ImGui::PopID();
+}
+
+/// More strips than fit: they can be moved sideways, and the selected one comes into view. The master stays.
+void drawManyStrips(const Style& s, PanelState& state, AudioEngine& engine, const PresetStore& presets) {
+    const ImVec2 o = ImGui::GetCursorScreenPos();
+    const float room = ImGui::GetContentRegionAvail().x - (kMasterW + 0.4f) * s.px, width = (kStripMin + 0.3f) * s.px, step = width + 0.35f * s.px;
+    const float height = kStripsH * s.px + ImGui::GetStyle().ScrollbarSize;
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+    ImGui::SetNextWindowContentSize(ImVec2(step * static_cast<float>(engine.tracks().trackCount()), 0));
+    // There is nothing to scroll up or down, so the wheel moves the strips.
+    ImGui::BeginChild("strips", ImVec2(room, height), ImGuiChildFlags_None, ImGuiWindowFlags_HorizontalScrollbar);
+    ImGui::PopStyleVar();
+    if (const float wheel = ImGui::GetIO().MouseWheel; wheel != 0.f && ImGui::IsWindowHovered()) ImGui::SetScrollX(ImGui::GetScrollX() - 2.f * step * wheel);
+    const int selected = engine.tracks().selectedIndex();
+    if (std::exchange(state.stripShown, selected) != selected) {
+        const float from = step * static_cast<float>(selected), seen = from - ImGui::GetScrollX();
+        if (seen < 0.f || seen + width > room) ImGui::SetScrollX(std::max(0.f, from - 0.5f * (room - width)));
+    }
+    drawStrips(s, engine, presets, width);
+    ImGui::EndChild();
+    drawMasterStrip(s, state, engine, ImVec2(o.x + room + 0.4f * s.px, o.y));
     ImGui::SetCursorScreenPos(o);
-    ImGui::Dummy(ImVec2(1, (kNameH + kFaderH + 1.75f) * s.px));
+    ImGui::Dummy(ImVec2(1, height));
 }
 
 void drawSliders(const Style& s, PanelState& state, AudioEngine& engine) {
@@ -490,6 +581,10 @@ void drawSliders(const Style& s, PanelState& state, AudioEngine& engine) {
     const float room = ImGui::GetContentRegionAvail().x - masterW - gap;
     const int columns = std::clamp(static_cast<int>(room / (9.f * s.px)), 1, count);
     const float stripW = std::min(13.f * s.px, room / static_cast<float>(columns) - gap);
+    // Many tracks in a narrow window would leave no room for the rest of the panel.
+    const float rowH = 1.6f * s.px + ImGui::GetStyle().ItemSpacing.y;
+    const bool scrolls = (count + columns - 1) / columns > 3;
+    if (scrolls) ImGui::BeginChild("sliders", ImVec2(0, 3.3f * rowH));
     for (int i = 0; i < count; ++i) {
         ImGui::PushID(i);
         if (i) flow(stripW);
@@ -503,7 +598,8 @@ void drawSliders(const Style& s, PanelState& state, AudioEngine& engine) {
         miniKnob(s, panOf(mix, i));
         ImGui::PopID();
     }
-    flow(masterW);
+    if (scrolls) ImGui::EndChild();
+    else flow(masterW);
     ImGui::PushID("master");
     slider(s, masterOf(mix), masterW - 6.8f * s.px, "Master:  " + (engine.muted() ? "muted" : decibelText(mix.masterDb())), meterOf(state.outputLevel));
     ImGui::SameLine(0, 0.3f * s.px);
@@ -525,13 +621,18 @@ void drawMixer(const Style& s, PanelState& state, AudioEngine& engine, const Pre
     const auto stripFor = [&](float space) { return std::min(kStripMax * s.px, space / count - gap); };
     const bool beside = tape && tall && stripFor(room - tapeMin - s.px) >= kStripMin * s.px;
     const float width = stripFor(beside ? room - tapeMin - s.px : room);
-    if (!tall || width < kStripMin * s.px) {
+    if (tall && width < kStripMin * s.px && room > 4.f * (kStripMin + 0.65f) * s.px) {
+        drawManyStrips(s, state, engine, presets);
+    } else if (!tall || width < kStripMin * s.px) {
         drawSliders(s, state, engine);
     } else {
         const ImVec2 o = ImGui::GetCursorScreenPos();
-        drawStrips(s, state, engine, presets, width);
+        drawStrips(s, engine, presets, width);
+        drawMasterStrip(s, state, engine, ImVec2(o.x + count * (width + gap) + 0.4f * s.px, o.y));
+        ImGui::SetCursorScreenPos(o);
+        ImGui::Dummy(ImVec2(1, kStripsH * s.px));
         if (beside) {
-            const float x = count * (width + gap) + 0.4f * s.px + 7.4f * s.px + 2 * gap;
+            const float x = count * (width + gap) + 0.4f * s.px + kMasterW * s.px + 2 * gap;
             ImGui::SetCursorScreenPos(ImVec2(o.x + x, o.y));
             drawTape(s, state, engine, std::min(all - x, 60.f * s.px), true);
             ImGui::SetCursorScreenPos(o);

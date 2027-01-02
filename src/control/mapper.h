@@ -35,7 +35,7 @@ struct WaitingFader {
 /// may be used.
 class ControlMapper {
 public:
-    explicit ControlMapper(const ControlTargets& targets) : targets_(targets) {}
+    explicit ControlMapper(ControlTargets& targets) : targets_(targets) {}
 
     /// @brief Choose the map for each connected device, by its port name.
     void use(std::map<std::string, ControlMap> mapByPort);
@@ -57,6 +57,8 @@ public:
     void forgetLights();
     /// @brief Return the messages that turn every light off.
     std::vector<DeviceMessage> allDark() const;
+    /// @brief Show the eight tracks that `track` is among, on controllers that show eight at a time.
+    void showTrack(int track) { targets_.setBank(track / ControlTargets::kBankSize); }
 
 private:
     struct Bound {
@@ -66,6 +68,7 @@ private:
         LightStyle style{};
         bool hasLight = false;
         int color = 0;        // for On and Off
+        int colorBehind = 0;  // the same while the controller shows tracks 9 to 16
         int activeColor = 0;
         float last = -1.f;    // where the fader was, or -1
         float wrote = -1.f;   // the position we gave the target; anything else was set by someone else
@@ -79,9 +82,9 @@ private:
     };
 
     void moveFader(Bound& b, float x, bool pickup);
-    static MidiEvent lightEvent(const Bound& b, Light state);
+    MidiEvent lightEvent(const Bound& b, Light state) const;
 
-    const ControlTargets& targets_;
+    ControlTargets& targets_;
     mutable std::mutex mutex_;
     std::vector<Device> devices_;
     bool listening_ = false;

@@ -52,25 +52,30 @@ ControlTargets::ControlTargets(AudioEngine& engine) : engine_(engine) {
             ids_[{&loop, i}] = "voice" + number + ".loop." + loop.paramInfo(i).id;
     }
     addTrack("selected", "Selected track", [e] { return e->tracks().selectedIndex(); });
+    for (int v = 0; v < kBankSize; ++v)
+        addTrack("slot" + std::to_string(v + 1), "Track " + std::to_string(v + 1) + " or " + std::to_string(v + 1 + kBankSize), [this, v] { return v + kBankSize * bank(); });
+    targets_["bank.switch"] = {Target::Kind::Switch, "Switch between tracks 1–8 and 9–16", "white", {}, false, [this] { return static_cast<float>(bank()); },
+                               [this](float x) { setBank(x >= 0.5f ? 1 : 0); }, [this] { setBank(1 - bank()); },
+                               [this, e] { return e->tracks().trackCount() <= kBankSize ? Light::Dark : bank() ? Light::On : Light::Off; }};
 
     const auto lit = [](bool on) { return on ? Light::On : Light::Off; };
     static const ParamInfo level{"level", "Level", kSilentDb, kMaxMixDb, 0, "dB", ParamCurve::Linear, false};
     static const ParamInfo tempo{"bpm", "Tempo", 40, 240, 120, "BPM", ParamCurve::Linear, false, 1};
     FinalMixer* const mix = &e->tracks().mixer();
-    targets_["master.level"] = {Target::Kind::Value, "Master level", "white", false,
+    targets_["master.level"] = {Target::Kind::Value, "Master level", "white", {}, false,
                                 [mix] { return paramToKnob(level, mix->masterDb()); },
                                 [mix](float x) { mix->setMasterDb(knobToParam(level, x)); }, [mix] { mix->setMasterDb(0.f); },
                                 [] { return Light::On; }};
-    targets_["transport.tempo"] = {Target::Kind::Value, "Tempo", "white", false,
+    targets_["transport.tempo"] = {Target::Kind::Value, "Tempo", "white", {}, false,
                                    [e] { return paramToKnob(tempo, e->clock().bpm()); },
                                    [e](float x) { e->clock().setBpm(knobToParam(tempo, x)); },
                                    [e] { e->clock().setBpm(120.f); }, [] { return Light::On; }};
-    targets_["transport.play"] = {Target::Kind::Switch, "Play and stop", "green", false,
+    targets_["transport.play"] = {Target::Kind::Switch, "Play and stop", "green", {}, false,
                                   [e] { return e->clock().playing() ? 1.f : 0.f; },
                                   [e](float x) { e->clock().setPlaying(x >= 0.5f); },
                                   [e] { e->clock().setPlaying(!e->clock().playing()); },
                                   [e, lit] { return lit(e->clock().playing()); }};
-    targets_["transport.click"] = {Target::Kind::Switch, "Click", "yellow", false,
+    targets_["transport.click"] = {Target::Kind::Switch, "Click", "yellow", {}, false,
                                    [e] { return e->metronome().on() ? 1.f : 0.f; },
                                    [e](float x) { e->metronome().setOn(x >= 0.5f); },
                                    [e] { e->metronome().setOn(!e->metronome().on()); },
@@ -88,28 +93,41 @@ ControlTargets::ControlTargets(AudioEngine& engine) : engine_(engine) {
     const auto playMix = [e](bool on) { e->playRecording(on); };
     const auto recording = [e] { return e->recorder() && e->recorder()->recordingMix(); };
     const auto playing = [e] { return e->recorder() && e->recorder()->playing(); };
-    targets_["mix.record"] = {Target::Kind::Switch, "Record the mix", "red", false, [recording] { return recording() ? 1.f : 0.f; },
+    targets_["mix.record"] = {Target::Kind::Switch, "Record the mix", "red", {}, false, [recording] { return recording() ? 1.f : 0.f; },
                               [recordMix](float x) { recordMix(x >= 0.5f); }, [=] { recordMix(!recording()); },
                               tape(&Recorder::recordingMix)};
-    targets_["mix.play"] = {Target::Kind::Switch, "Play the recording", "green", false, [playing] { return playing() ? 1.f : 0.f; },
+    targets_["mix.play"] = {Target::Kind::Switch, "Play the recording", "green", {}, false, [playing] { return playing() ? 1.f : 0.f; },
                             [playMix](float x) { playMix(x >= 0.5f); }, [=] { playMix(!playing()); }, tape(&Recorder::playing)};
-    targets_["transport.panic"] = {Target::Kind::Action, "Panic", "red", false, {}, {}, [e] { e->panic(); },
+    targets_["transport.panic"] = {Target::Kind::Action, "Panic", "red", {}, false, {}, {}, [e] { e->panic(); },
                                    [] { return Light::Off; }};
     Song* const song = &e->song();
-    targets_["song.on"] = {Target::Kind::Switch, "Play the song", "green", false, [song] { return song->on() ? 1.f : 0.f; },
+    targets_["song.on"] = {Target::Kind::Switch, "Play the song", "green", {}, false, [song] { return song->on() ? 1.f : 0.f; },
                            [song](float x) { song->setOn(x >= 0.5f); }, [song] { song->setOn(!song->on()); }, [song] { return song->on() ? Light::On : Light::Off; }};
-    targets_["song.repeat"] = {Target::Kind::Switch, "Repeat the song", "green", false, [song] { return song->repeats() ? 1.f : 0.f; },
+    targets_["song.repeat"] = {Target::Kind::Switch, "Repeat the song", "green", {}, false, [song] { return song->repeats() ? 1.f : 0.f; },
                                [song](float x) { song->setRepeats(x >= 0.5f); }, [song] { song->setRepeats(!song->repeats()); }, [song] { return song->repeats() ? Light::On : Light::Off; }};
-    targets_["song.record"] = {Target::Kind::Switch, "Record the song", "red", false, [e] { return e->recordingSong() ? 1.f : 0.f; },
+    const auto songLight = [](auto on) -> std::function<Light()> { return [on] { return on() ? Light::On : Light::Off; }; };
+    targets_["song.play"] = {Target::Kind::Switch, "Play or pause the song", "green", {}, false, [e] { return e->playingSong() ? 1.f : 0.f; },
+                             [e](float x) { if ((x >= 0.5f) != e->playingSong()) e->playSong(x >= 0.5f); }, [e] { e->playSong(!e->playingSong()); }, songLight([e] { return e->playingSong(); })};
+    targets_["song.faders"] = {Target::Kind::Switch, "Record fader moves", "red", {}, false, [song] { return song->recordsFaders() ? 1.f : 0.f; },
+                               [song](float x) { song->setRecordsFaders(x >= 0.5f); }, [song] { song->setRecordsFaders(!song->recordsFaders()); }, songLight([song] { return song->recordsFaders(); })};
+    const auto songAction = [&](const char* id, const char* name, std::function<void()> press) {
+        targets_[id] = {Target::Kind::Action, name, "white", {}, false, {}, {}, std::move(press), [] { return Light::Off; }};
+    };
+    songAction("song.stop", "Stop the song", [e] { e->stopSong(); });
+    songAction("song.start", "Go to the beginning of the song", [e] { e->seekSong(0.0); });
+    songAction("song.end", "Go to the end of the song", [e] { e->seekSong(4.0 * e->song().end(e->tracks().trackCount())); });
+    songAction("song.back", "Go back a bar", [e] { e->seekSong(barBefore(e->songPlace())); });
+    songAction("song.forward", "Go forward a bar", [e] { e->seekSong(barAfter(e->songPlace())); });
+    targets_["song.record"] = {Target::Kind::Switch, "Record the song", "red", {}, false, [e] { return e->recordingSong() ? 1.f : 0.f; },
                                [e](float x) { if ((x >= 0.5f) != e->recordingSong()) e->recordSong(x >= 0.5f); },
                                [e] { e->recordSong(!e->recordingSong()); }, [e] { return e->recordingSong() ? Light::On : Light::Off; }};
-    targets_["master.mute"] = {Target::Kind::Switch, "Mute the full mix", "amber", false, [e] { return e->muted() ? 1.f : 0.f; },
+    targets_["master.mute"] = {Target::Kind::Switch, "Mute the full mix", "amber", {}, false, [e] { return e->muted() ? 1.f : 0.f; },
                                [e](float x) { e->setMuted(x >= 0.5f); }, [e] { e->setMuted(!e->muted()); }, [e] { return e->muted() ? Light::On : Light::Off; }};
-    targets_["voices.add"] = {Target::Kind::Action, "Add a track", "white", true, {}, {}, {},
+    targets_["voices.add"] = {Target::Kind::Action, "Add a track", "white", {}, true, {}, {}, {},
                               [e] { return e->tracks().trackCount() < kMaxTracks ? Light::Off : Light::Dark; }};
-    targets_["voices.add.mic"] = {Target::Kind::Action, "Add a mic track", "white", true, {}, {}, {},
+    targets_["voices.add.mic"] = {Target::Kind::Action, "Add a mic track", "white", {}, true, {}, {}, {},
                                   [e] { return e->tracks().trackCount() < kMaxTracks ? Light::Off : Light::Dark; }};
-    targets_["voices.remove"] = {Target::Kind::Action, "Remove the selected track", "white", true, {}, {}, {},
+    targets_["voices.remove"] = {Target::Kind::Action, "Remove the selected track", "white", {}, true, {}, {}, {},
                                  [e] { return e->tracks().trackCount() > 1 ? Light::Off : Light::Dark; }};
 }
 
@@ -127,7 +145,7 @@ void ControlTargets::addTrack(const std::string& prefix, const std::string& labe
     };
     const auto addSwitch = [&](const char* id, const char* name, const char* color, std::function<bool(int)> get,
                                std::function<void(int, bool)> set) {
-        targets_[prefix + id] = {Target::Kind::Switch, label + ": " + name, color, false,
+        targets_[prefix + id] = {Target::Kind::Switch, label + ": " + name, color, {}, false,
                                  [track, get] { return get(track()) ? 1.f : 0.f; },
                                  [track, set](float x) { set(track(), x >= 0.5f); },
                                  [track, get, set] { set(track(), !get(track())); }, light(get)};
@@ -135,14 +153,14 @@ void ControlTargets::addTrack(const std::string& prefix, const std::string& labe
     const auto addAction = [&](const char* id, const char* name, const char* color, std::function<void()> press,
                                std::function<bool(int)> lit) {
         const bool onPanel = !press;
-        targets_[prefix + id] = {Target::Kind::Action, label + ": " + name, color, onPanel, {}, {}, std::move(press), light(std::move(lit))};
+        targets_[prefix + id] = {Target::Kind::Action, label + ": " + name, color, {}, onPanel, {}, {}, std::move(press), light(std::move(lit))};
     };
 
-    targets_[prefix + ".mixer.level"] = {Target::Kind::Value, label + ": Mixer level", "white", false,
+    targets_[prefix + ".mixer.level"] = {Target::Kind::Value, label + ": Mixer level", "white", {}, false,
                                          [mix, track] { return paramToKnob(level, mix->trackLevelDb(track())); },
                                          [mix, track](float x) { mix->setTrackLevelDb(track(), knobToParam(level, x)); },
                                          [mix, track] { mix->setTrackLevelDb(track(), 0.f); }, light([](int) { return true; })};
-    targets_[prefix + ".mixer.pan"] = {Target::Kind::Value, label + ": Mixer pan", "white", false,
+    targets_[prefix + ".mixer.pan"] = {Target::Kind::Value, label + ": Mixer pan", "white", {}, false,
                                        [mix, track] { return 0.5f + 0.5f * mix->trackPan(track()); },
                                        [mix, track](float x) { mix->setTrackPan(track(), 2.f * x - 1.f); },
                                        [mix, track] { mix->setTrackPan(track(), 0.f); }, light([](int) { return true; })};
@@ -162,6 +180,7 @@ void ControlTargets::addTrack(const std::string& prefix, const std::string& labe
         Looper& loop = e->tracks().track(track()).looper();
         loop.select((loop.slot() + 1) % kLoopSlots);
     }, [e](int v) { return e->tracks().track(v).looper().slot() > 0; });
+    addSwitch(".steps.play", "Play the sequencer", "green", [e](int v) { return e->playingSequencer(v); }, [e](int v, bool on) { e->playSequencer(v, on); });
     addSwitch(".steps.record", "Record steps", "red", [e](int v) { return e->tracks().track(v).seq().recording(); },
               [e](int v, bool on) { e->recordSteps(v, on); });
     addAction(".steps.rest", "Enter a rest", "white", [e, track] {
@@ -175,6 +194,7 @@ void ControlTargets::addTrack(const std::string& prefix, const std::string& labe
     if (prefix != "selected") {
         addAction(".select", "Select", "white", [e, track] { e->tracks().setSelected(track()); },
                   [e](int v) { return e->tracks().selectedIndex() == v; });
+        targets_[prefix + ".select"].colorBehind = "sky";
     }
     for (int k = 0; k < kSeqSteps; ++k) {
         const auto seq = [e, track]() -> Sequencer& { return e->tracks().track(track()).seq(); };
@@ -185,7 +205,7 @@ void ControlTargets::addTrack(const std::string& prefix, const std::string& labe
             seq().setStep(k, s);
         };
         targets_[prefix + ".steps." + std::to_string(k + 1)] = {
-            Target::Kind::Switch, label + ": Step " + std::to_string(k + 1), "orange", false,
+            Target::Kind::Switch, label + ": Step " + std::to_string(k + 1), "orange", {}, false,
             [seq, k] { return seq().step(k).on ? 1.f : 0.f; }, [set](float x) { set(x >= 0.5f); },
             [seq, set, k] { set(!seq().step(k).on); },
             [e, track, seq, k] {
@@ -199,7 +219,7 @@ void ControlTargets::addTrack(const std::string& prefix, const std::string& labe
 
 /// Add every parameter of a track's modules, its loop included.
 void ControlTargets::addParams(const std::string& prefix, const std::string& label, const std::function<int()>& track) {
-    // The same parameter of all eight tracks, so that a target can follow the selection.
+    // The same parameter of all tracks, so that a target can follow the selection.
     std::vector<std::array<ParamOwner*, kMaxTracks>> owners;
     std::vector<std::string> groups;
     for (int v = 0; v < kMaxTracks; ++v) {
@@ -251,8 +271,16 @@ std::string ControlTargets::idOf(const ParamOwner* owner, int index) const {
 }
 
 std::string ControlTargets::followingSelection(const std::string& id) {
-    if (id.compare(0, 5, "voice") != 0 || id.size() < 7 || id[5] < '1' || id[5] > '8' || id[6] != '.') return id;
-    return "selected" + id.substr(6);
+    const auto track = trackIn(id);
+    return track ? "selected." + std::string(track->rest) : id;
+}
+std::string ControlTargets::forSlot(const std::string& id) {
+    const auto track = trackIn(id);
+    return track ? "slot" + std::to_string(track->track % kBankSize + 1) + "." + std::string(track->rest) : std::string{};
+}
+std::string ControlTargets::resolved(const std::string& id) const {
+    const auto slot = trackIn(id, "slot");
+    return slot ? trackId(slot->track + kBankSize * bank(), slot->rest) : id;
 }
 std::string ControlTargets::forTrack(const std::string& id, int track) {
     if (id.compare(0, 9, "selected.") != 0) return id;

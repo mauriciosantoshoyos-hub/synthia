@@ -118,6 +118,14 @@ public:
     /// @brief The user's own words about the track. Only the thread of the panel may use them.
     TrackLabel& label() { return label_; }
     const TrackLabel& label() const { return label_; }
+    // When one sequencer is started alone, everything else that is switched on waits for the Play that starts it all.
+    // The transport's next stop ends the waiting.
+    /// @brief Say whether the sequencer, or the loop, waits although the transport runs.
+    void letSequencerWait(bool on) { seqWaits_ = on; }
+    void letLoopWait(bool on) { loopWaits_ = on; }
+    /// Whether the sequencer, or the loop, plays when the transport runs.
+    bool sequencerRuns() const { return seq_.on() && !seqWaits_; }
+    bool loopRuns() const { return looper_.on() && !loopWaits_; }
     /// @brief Return whether a loop has anything in it: notes, or a take on a mic track.
     bool loopFilled(int slot) const { return mic_.on() ? mic_.takes().get(slot) != nullptr : looper_.size(slot) > 0; }
     /// @brief Erase a loop. A take can be brought back.
@@ -237,7 +245,10 @@ private:
         int slot = 0;           // which loop
         double from = 0.0;      // where it begins, in quarter notes
         double until = kTied;   // when the song goes on to something else
+        bool clip = false;      // whether it is a block of the song, with this shape
+        ClipShape shape{};
     };
+    void setPlan(const Plan& next);
     Plan planAt(double beat, const Context& ctx) const;
     void followSong(const Context& ctx);
     void followLoop(const Context& ctx, const Plan& plan, double beat, bool jumped);
@@ -256,6 +267,8 @@ private:
     void render(float* left, float* right, int frames, const Context& ctx);
     void processMic(float* left, float* right, int frames, const Context& ctx, const MidiEvent* events, int eventCount);
     void renderNotes(int frames, const Context& ctx);
+    void followClip(int at, int frames, const Context& ctx);
+    void shapeSound(float* left, float* right, int frames);
     void finishSound(float* left, float* right, int frames, const Context& ctx);
     void finishBlock(float* left, float* right, int frames);
     void renderModulation(int frames, const Context& ctx);
@@ -282,6 +295,8 @@ private:
     MicPart mic_;
     TrackLabel label_;
     bool micWasOn_ = false;
+    Shared<bool> seqWaits_{false}, loopWaits_{false};
+    bool transportRan_ = false;  // in the last block
     NoteSettings notes_;
 
     float sr_ = 48000.f;
@@ -345,6 +360,13 @@ private:
     int fadeLeft_ = 0;       // samples left of a silence() fade
     int fadeLength_ = 240;
     Smoother pitchDepth_{}, cutoffDepth_{}, volumeDepth_{}, volumeMod_{}, level_{};
+    // The shape of the song's block that plays.
+    ClipPoint clipLast_{};    // what it asked for last
+    bool clipHolds_ = false;  // the block is over, but its last notes still fade out at the level that it had
+    bool clipFresh_ = false;  // a block begins in silence, so it can begin at its level at once
+    bool clipShapes_ = false; // whether there is anything to do in this block of audio
+    Smoother clipGain_{}, clipTone_{}, clipPan_{};
+    ClipFilter clipFilter_;
     Shared<float> peak_{0.f};
     Shared<int> shownNote_{-1};
     std::array<Shared<uint64_t>, 2> shownNotes_{};  // one bit per note
@@ -356,7 +378,7 @@ private:
     std::bitset<128> playing_{}, playingBefore_{};
     MidiEvent bend_{}, wheel_{}, bendBefore_{}, wheelBefore_{};
 
-    std::array<float, kMaxBlock> buf_{}, copyBuf_{}, powerBuf_{}, noiseBuf_{}, envBuf_{}, lfoBuf_{}, centsBuf_{}, octBuf_{}, volBuf_{};
+    std::array<float, kMaxBlock> buf_{}, copyBuf_{}, powerBuf_{}, noiseBuf_{}, envBuf_{}, lfoBuf_{}, centsBuf_{}, octBuf_{}, volBuf_{}, clipGainBuf_{}, clipToneBuf_{}, clipPanBuf_{};
 };
 
 }  // namespace synth

@@ -51,7 +51,7 @@ struct Rig {
 
 TEST_CASE("every factory map is sound: known targets, one input per control, known lights and colors") {
     auto e = makeEngine();
-    const ControlTargets targets(*e);
+    ControlTargets targets(*e);
     const MapStore store(kMaps, "/nonexistent");
     CHECK(store.problems().empty());
     REQUIRE(store.maps().size() >= 1);
@@ -79,7 +79,7 @@ TEST_CASE("every factory map is sound: known targets, one input per control, kno
 
 TEST_CASE("everything on the panel can be assigned, and works") {
     auto e = makeEngine();
-    const ControlTargets targets(*e);
+    ControlTargets targets(*e);
     e->tracks().setTrackCount(2);
     e->tracks().setSelected(1);
     // Every parameter of every track has an id that leads back to it.
@@ -112,7 +112,7 @@ TEST_CASE("everything on the panel can be assigned, and works") {
             const float at = t.position();
             CHECK(at >= 0.f);
             CHECK(at <= 1.f);
-            if (x != 0.5f && (id.find("voice1") == 0 || id.find("selected") == 0)) CHECK(at == doctest::Approx(x));
+            if (x != 0.5f && (id.find("voice1.") == 0 || id.find("selected") == 0)) CHECK(at == doctest::Approx(x));
         }
     }
     e->tracks().setSelected(1);
@@ -220,7 +220,7 @@ TEST_CASE("mapping mode: listen for a control and assign it") {
 
 TEST_CASE("a keyboard with knobs plays notes, except on keys that got a job") {
     auto e = makeEngine();
-    const ControlTargets targets(*e);
+    ControlTargets targets(*e);
     ControlMapper mapper(targets);
     ControlMap map;
     map.name = "Keys";
@@ -273,7 +273,7 @@ TEST_CASE("map files: own ones come first, and damaged ones are named") {
     REQUIRE(s.find("Strange"));
     CHECK(s.find("Strange")->map.controls[0].input == ControlInput{ControlInput::Kind::Control, 1, 127});
     auto e = makeEngine();
-    const ControlTargets targets(*e);
+    ControlTargets targets(*e);
     ControlMapper mapper(targets);
     mapper.use({{"S", s.find("Strange")->map}});
     mapper.handle(control(127, 5), "S");

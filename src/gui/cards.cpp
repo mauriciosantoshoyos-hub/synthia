@@ -204,31 +204,15 @@ void stepEditor(const Style& s, PanelState& state, Sequencer& seq, int rows) {
     ImGui::PopID();
 }
 
-/// Report whether anything but one track's sequencer follows the transport now.
-bool othersRun(AudioEngine& engine, int track) {
-    for (int v = 0; v < engine.tracks().trackCount(); ++v) {
-        Track& other = engine.tracks().track(v);
-        if (other.looper().on() || (v != track && other.seq().on())) return true;
-    }
-    return false;
-}
-
-/// Play or stop one sequencer. What the other tracks play goes on.
-void playButton(const Style& s, AudioEngine& engine, Sequencer& seq, int track) {
-    Clock& clock = engine.clock();
-    // The transport may run while this sequencer is off. Then nothing plays here, so the button says Play.
-    // With the song on it plays only where the song says so. Play means: this one, now.
-    const bool song = engine.song().on(), playing = clock.playing() && seq.on() && !song;
-    if (button(s, playing ? "■ Stop##play" : "▶ Play##play", playing, s.size(5.2f, em::kRow))) {
-        const bool others = !song && othersRun(engine, track);
-        engine.song().setOn(false);
-        seq.setParam(Sequencer::POn, playing && others ? 0.f : 1.f);
-        if (playing && !others) clock.setPlaying(false);
-        if (!playing && others) clock.setPlaying(true);  // join the others where they are
-        if (!playing && !others) clock.restart();        // or begin at step 1
-    }
+/// Play or stop one sequencer. Everything else is up to the Play at the top.
+void playButton(const Style& s, AudioEngine& engine, int track) {
+    const bool song = engine.song().on(), playing = engine.playingSequencer(track);
+    if (button(s, playing ? "■ Stop##play" : "▶ Play##play", playing, s.size(5.2f, em::kRow))) engine.playSequencer(track, !playing);
     explain(s, "seq.play");
-    hint(playing ? "Stop this sequencer. Other tracks play on." : song ? "Play this sequencer. That switches the song off." : "Play this sequencer.");
+    mappable(s, trackId(track, "steps.play"));
+    hint(playing ? "Stop this sequencer. Everything else plays on."
+         : song  ? "Play only this sequencer. That switches the song off."
+                 : "Play only this sequencer. The Play at the top plays all tracks together.");
 }
 
 /// Record keys into the steps: in rhythm while the sequencer plays, and else one step after the other.
@@ -277,7 +261,7 @@ void sequencerCard(const Style& s, PanelState& state, ImVec2 origin, const Box& 
     beginCard(s, "seq", origin, box, CardKind::Note, "Sequencer", seq.on());
     explainWindow(s, "seq");
     ImGui::SameLine(0, 0.8f * s.px);
-    playButton(s, engine, seq, track);
+    playButton(s, engine, track);
     ImGui::SameLine(0, 0.2f * s.px);
     recordSteps(s, engine, seq, track);
     ImGui::SameLine(0, 0.2f * s.px);

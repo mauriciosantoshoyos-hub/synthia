@@ -2,7 +2,7 @@
 
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy_Me_a_Coffee-support-FFDD00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/mauriciosarr)
 
-A software synthesizer with one to eight tracks, for Linux, Windows and macOS. Each track has its own sound, effects, arpeggiator, sequencer and loop, and plays one to eight notes at once. What it does and why is in [spec.md](spec.md).
+A software synthesizer with one to 16 tracks, for Linux, Windows and macOS. Each track has its own sound, effects, arpeggiator, sequencer and loop, and plays one to eight notes at once. What it does and why is in [spec.md](spec.md).
 
 **New here?** Read [the manual](docs/synthia-manual.pdf): every section in pictures, then a song from the first kick drum to Spotify. The song it makes is [first-light.mp3](docs/first-light.mp3).
 
@@ -62,13 +62,15 @@ cmake --build build -j
 - **Signs:** rest the mouse on a button to read what it does.
 - **MIDI keyboard:** plug it in; it works at once. To play from another program, choose it in *Settings* (the gear). It plays the selected track. *Settings* can also send notes to tracks by channel, to the next free track or to all tracks at once.
 - **Help:** press the question mark or `F1`, then click anything to read what it does. It also has a diagram of the whole synth.
-- **Tracks:** each one has a preset, mute, solo and a loop. *Add a track* makes another one, × takes one away, and neither changes the others. Click a track's number to see its sound below and to play it. The row above its controls is for a color, a name and a note of your own.
+- **Tracks:** each one has a preset, mute, solo and a loop. *Add a track* makes another one, × takes one away, and neither changes the others. Click a track's number to see its sound below and to play it. With many tracks, *Fold the others* makes room. The row above its controls is for a color, a name and a note of your own.
 - **Chords:** the *notes* menu on a track says how many notes it plays at once. Parts that then exist once per note are marked “×5”.
 - **Loops:** press *Rec* on a track and play. What you played comes back on every round, and you can add more on top. The metronome in the top bar helps to keep time.
-- **Song:** each track keeps eight loops, A to H, of 1 to 64 bars. On the *Song* timeline, click a lane to put a loop there, drag blocks to move or stretch them, and right-click for more. *Record the song* makes a WAV file of it, from start to end.
+- **Song:** each track keeps eight loops, A to H, of 1 to 64 bars. On the *Song* timeline, click a lane to put a loop there, drag blocks to move or stretch them, and right-click for more. The buttons above it play, pause, stop and wind. Drag the marker to go somewhere, or click its head and use the arrow keys. *Record the song* makes a WAV file of it, from start to end.
+- **Fades and sweeps:** drag the two dots on a block to fade it in or out. Right-click it for its level, a filter and a pan that change while it plays.
+- **Faders that move by themselves:** press *Faders* in the Song section and click on a lane to set keyframes, for a track or for the full mix. Or press *Record fader moves*, play the song, and move the faders of the mixer or of your controller. The diamond on a mixer strip sets a keyframe at the marker.
 - **Visualizer:** at the bottom of the page. It shows the full mix and every track as waveforms, and which frequencies they cover, in the colors of the tracks. The grey band is what finished songs usually have, and stripes mark a gap. Click a range, such as *Mids*, to read what one hears there and how to fill or tame it. The box in front of a track mutes it: you neither hear nor see it, and its M follows. It also works for recordings that you play.
 - **Your voice:** *Add a mic track*, choose how many bars, press *Rec* and sing. Four clicks count you in, and it stops by itself. Wear headphones. *Hear me* lets you hear yourself with the effects. Once for your equipment, click the *Mic* meter and then *Measure*, so that recordings are exactly in time.
-- **Play** (or `Space`) starts all loops and sequencers together. The sequencer has a Play button of its own.
+- **Play** at the top (or `Space`) is for everything: the song, or all loops and sequencers that are switched on. The sequencer's own Play is for that track only.
 - **Arpeggiator:** plays the notes of a chord one by one. It takes them from the keys, the loop and the sequencer. To arpeggiate a sequence, switch both on, pick a chord next to *Hold*, and give the sequencer a slower rate than the arpeggiator, such as 1/4 and 1/16.
 - **Sequencer:** click steps on, drag them up or down for the note or sideways to another step (`Ctrl` copies; `Cmd` on a Mac), or press *Rec* on its card and play. While it runs, each note goes to the nearest step. With several notes on the track, each step has a row for each note. While it is stopped, each key or chord fills one step and moves on to the next, and *Rest* leaves one silent.
 - **Presets:** choosing one changes only that track, and only its sound: your pattern and the number of notes stay. **Setups…** loads or saves all tracks together, and has complete grooves to start from.
@@ -90,9 +92,10 @@ An **Akai APC mini mk2** works as soon as it is plugged in, lights included. If 
 
 | Control | What it does |
 |---|---|
-| Faders 1–8, last fader | Level of tracks 1–8, master level |
-| Buttons under the pads | Mute tracks 1–8 |
-| Pads, row 1 from the top | Select a track (white) |
+| Faders 1–8, last fader | Level of eight tracks, master level |
+| Buttons under the pads | Mute |
+| *Shift* | With more than eight tracks: switch between tracks 1–8 and 9–16 |
+| Pads, row 1 from the top | Select a track (white for 1–8, light blue for 9–16) |
 | Pads, row 2 | Record (red) |
 | Pads, row 3 | Loop on or off (green) |
 | Pads, row 4 | Solo (blue) |

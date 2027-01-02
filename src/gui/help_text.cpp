@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "gui/help_text.h"
 
+#include "control/track_id.h"
 #include "gui/keys.h"
 
 #include <algorithm>
@@ -15,7 +16,7 @@ constexpr auto kTopics = std::to_array<HelpTopic>({
      "The picture shows one track from top to bottom. Keys, the sequencer or a loop say which notes to play. Each note is made by "
      "an oscillator, shaped by filters and an envelope, and then all notes go through the effects together. Parts marked with a number such as ×3 are there once for each note. The mixer puts the "
      "tracks together, and what comes out can be recorded.\n\n"
-     "You can have up to eight tracks, each with its own sound and eight loops. The Song timeline says which track plays which loop, and when."},
+     "You can have up to 16 tracks, each with its own sound and eight loops. The Song timeline says which track plays which loop, and when."},
 
     // --- Tracks ---
     {"track", "Track",
@@ -84,21 +85,38 @@ constexpr auto kTopics = std::to_array<HelpTopic>({
     {"song", "Song",
      "A timeline from left to right, with a lane for each track. A block says which loop the track plays there, and for how long. Use the same loop in many places: when you change it, it changes everywhere."
      "\n\nWhile the song is on, a track plays only what lies on its lane. Your keys always play."},
-    {"song.on", "Play the song", "On: tracks follow the timeline, and everything stops at the end. Off: loops and sequencers play by their own switches. Playing a single loop or sequencer switches it off."},
+    {"song.on", "Song mode", "On: tracks follow the timeline, and everything stops at the end. Off: loops and sequencers play by their own switches. The song's Play button switches it on. Playing a single loop or sequencer switches it off."},
+    {"song.play", "Play or pause", "Plays the song from the marker. Pressed again, it pauses, and goes on from the same place later. Play in the top bar and the space bar also play the song while Song mode is on, but they always begin where the marker was put."},
+    {"song.stop", "Stop", "Stops, and the marker goes back to where it was. Pressed once more, it goes to bar 1."},
+    {"song.start", "To the beginning", "Puts the marker at bar 1. If the song plays, it goes on from there."},
+    {"song.back", "Back a bar", "Puts the marker on the bar line before it."},
+    {"song.forward", "Forward a bar", "Puts the marker on the next bar line."},
+    {"song.end", "To the end", "Puts the marker behind the last block."},
     {"song.lane", "Lane",
      "What one track plays over the song. Click on a free place to put the track's loop there. If the loop is empty and the sequencer has a pattern, the sequencer is put there instead.\n\n"
      "If you record a loop while the song plays, a block with it appears where you played."},
     {"song.block", "Block",
      "The letter says which loop it plays; Seq is the sequencer. It begins at the start of the loop and repeats it as often as it fits.\n\nDrag it to move it, with " SYNTH_CTRL " to copy it. Drag its right edge to make it longer "
-     "or shorter. Right-click for another loop, to repeat it, or to delete it. A click also shows its loop on the track, so that you can change it."},
-    {"song.ruler", "Bar numbers", "Click to play from there. While everything stands still, the mark shows where Play will begin. « goes back to bar 1."},
+     "or shorter. Right-click for another loop, to repeat it, for its level, filter and pan, or to delete it. A click also shows its loop on the track, so that you can change it."},
+    {"song.fade", "Fade in, fade out",
+     "The two dots on the upper edge of a block. Drag the left one to the right, and the block starts softly and comes up. Drag the right one to the left, and it gets softer up to its end.\n\n"
+     "A right-click on the block has more that can change while it plays: its level; a filter that goes from dark over open to thin, for example to open up towards a chorus; and its place between left and right. "
+     "All of it happens before the track's effects, so echoes ring on after a fade."},
+    {"song.ruler", "Marker and bar numbers", "The marker is the line with the pointed head. It shows where the song is, and where Play begins. Drag it, or click a bar number to put it there.\n\nClick its head to select it. Then the arrow keys move it by a beat, with Shift by a bar; Home and End go to the beginning and the end."},
+    {"song.faders.lane", "Faders on the timeline",
+     "The button Faders shows the faders of the mixer on the timeline instead of the blocks. A keyframe, drawn as a diamond, says where a fader stands at one place in the song. Between two keyframes, the fader moves by itself.\n\n"
+     "Click on a lane to make a keyframe, drag it to move it, and right-click to delete it. The lane at the bottom is for the full mix, for example to fade out the whole song. Keyframes count while Song mode is on."},
+    {"song.faders", "Record fader moves",
+     "While this is on, play the song and move the faders of the mixer, with the mouse or on your controller. Keyframes remember the moves, and the next time the faders move by themselves. A fader that you don't touch keeps its keyframes. "
+     "While the song stands still, a fader that you move gets a keyframe at the marker."},
     {"song.repeat", "Repeat", "On: at its end, the song starts over. Off: it stops."},
     {"song.record", "Record the song", "Plays the song from bar 1, records it into a WAV file, and stops by itself when the last echo is gone."},
     {"song.zoom", "Zoom", "Shows more or fewer bars. Fit always shows the whole song."},
-    {"song.clear", "Clear the song", "Takes all blocks off the timeline. The loops stay."},
+    {"song.clear", "Clear the song", "Takes all blocks off the timeline, or all keyframes off the faders. The loops stay."},
+    {"tracks.fold", "Fold the others", "Shows only the selected track in full. The others get one slim row each, so that many tracks fit on the screen. Click a name or number to open another one."},
     {"voices.remove", "Remove the track (×)", "Takes this track away. The others stay as they are. “Add a track” brings it back with its sound."},
     {"voices.add.mic", "Add a mic track", "Adds a track that records from your microphone. The others stay as they are."},
-    {"voices.add", "Add a track", "Adds a track, up to eight. The others stay as they are."},
+    {"voices.add", "Add a track", "Adds a track, up to 16. The others stay as they are."},
 
     // --- Notes ---
     {"arp", "Arpeggiator",
@@ -116,7 +134,7 @@ constexpr auto kTopics = std::to_array<HelpTopic>({
      "A pattern that plays itself. Each column is a step, played from left to right. Each row is one note of the track, so a step with three rows lit is a chord of three notes.\n\n"
      "Click a step to switch it on or off. Drag it up or down to change the note, and sideways to move it."},
     {"seq.on", "Sequencer on or off", "Whether the pattern plays when everything is playing."},
-    {"seq.play", "Play", "Plays or stops this track's pattern only."},
+    {"seq.play", "Play", "Plays or stops only this track's sequencer, whatever else is switched on. The Play at the top is for all tracks together."},
     {"steps.record", "Record steps",
      "Fills the steps from your keyboard. While it plays, what you press goes to the nearest step. While it is stopped, each key or chord fills one step and moves on to the next."},
     {"steps.rest", "Rest", "Leaves the marked step silent and goes on to the next, while you record step by step."},
@@ -246,6 +264,7 @@ constexpr auto kTopics = std::to_array<HelpTopic>({
     // --- All tracks ---
     {"mixer", "Mixer (all tracks)", "One strip for each track. Here you balance the tracks against each other."},
     {"mixer.level", "Fader", "How loud this track is in the mix. The bar beside it shows its level now. Double-click for 0 dB."},
+    {"mixer.key", "Keyframe (diamond)", "Remembers where the fader stands at the marker on the Song timeline. Put the marker somewhere else, move the fader and click the diamond again: in between, the fader moves by itself.\n\nFilled: there is a keyframe right at the marker, and a click takes it away. In color: this fader has keyframes elsewhere. To see and move them all, press Faders in the Song section."},
     {"mixer.pan", "Pan", "Where the track sits between left and right."},
     {"master", "Master", "The level of everything together. After it, a limiter keeps the sum from clipping."},
     {"master.level", "Master fader", "The level of everything together."},
@@ -294,12 +313,13 @@ constexpr auto kTopics = std::to_array<HelpTopic>({
     {"track.import", "Import Track", "Adds a track that Export Track saved, for example from another project. The others stay as they are. The tracks in a project's folder can be added too: drop one of their .json files on the window."},
     {"setups", "Setups", "A setup is everything at once: all tracks with their sounds, patterns, loops and number of notes, the mixer and the tempo. Load one, or save your own."},
     {"transport", "Play, tempo and click", "They work for all tracks together."},
-    {"transport.play", "Play", "Starts or stops everything: the loops, the sequencers that are on, and the click. The space bar does the same."},
+    {"transport.play", "Play", "Starts or stops everything together: the song if Song mode is on, or else the loops and sequencers that are switched on, and the click. The space bar does the same."},
     {"transport.tempo", "Tempo", "The speed in beats per minute. Sequencers, arpeggiators, loops and synced effects all follow it."},
     {"transport.click", "Click", "A click on every beat while playing. It isn't recorded."},
     {"transport.panic", "Panic", "Silences everything at once, for example a note that hangs. Escape does the same."},
     {"size", "Text size", "Makes the whole panel smaller or larger. " SYNTH_CTRL " with plus, minus or 0 does the same."},
     {"settings", "Settings", "Sound card, MIDI keyboard, which tracks your keyboard plays, light or dark, and more."},
+    {"bank.switch", "Switch between tracks 1–8 and 9–16", "Controllers have eight faders, and Synthia has up to 16 tracks. This button decides which eight the controller works. On the Akai APC mini mk2 it is Shift, and the track buttons are white for tracks 1 to 8 and light blue for 9 to 16. Selecting a track on the screen switches too."},
     {"map", "Map controls", "Puts the panel into mapping mode: click a control here, then move a knob, fader or button on your MIDI controller, and they belong together. A map for the Akai APC mini mk2 comes with Synthia."},
     {"status", "Status", "The sound card's settings, how busy the processor is, and the last note that came in. Short messages show up here too."},
 });
@@ -309,8 +329,8 @@ constexpr auto kTopics = std::to_array<HelpTopic>({
 std::span<const HelpTopic> helpTopics() { return kTopics; }
 
 std::string_view helpId(std::string_view id) {
-    const bool ofTrack = id.size() > 7 && id.starts_with("voice") && id[5] >= '1' && id[5] <= '8' && id[6] == '.';
-    if (ofTrack) return id.substr(7);
+    if (const auto track = trackIn(id)) return track->rest;
+    if (const auto slot = trackIn(id, "slot")) return slot->rest;
     return id.starts_with("selected.") ? id.substr(9) : id;
 }
 
@@ -329,8 +349,8 @@ const HelpTopic* helpParent(const HelpTopic& topic) {
         std::string_view id, to;
     };
     // Where the id alone doesn't say it.
-    constexpr std::array<Belongs, 15> kBelongs{{{"notes.trigger", "env"}, {"notes.glide", "env"}, {"notes.count", "track"}, {"notes.bend", "settings"},
-                                                {"select", "track"}, {"preset", "track"}, {"loop", "track"}, {"record.into", "track"},
+    constexpr std::array<Belongs, 17> kBelongs{{{"notes.trigger", "env"}, {"notes.glide", "env"}, {"notes.count", "track"}, {"notes.bend", "settings"},
+                                                {"tracks.fold", "track"}, {"mixer.key", "mixer"}, {"select", "track"}, {"preset", "track"}, {"loop", "track"}, {"record.into", "track"},
                                                 {"voices.add", "track"}, {"voices.remove", "track"}, {"limit", "master"}, {"steps", "seq"},
                                                 {"step.editor", "seq"}, {"mix.record", "mix.tape"}, {"mix.play", "mix.tape"}}};
     for (const Belongs& b : kBelongs)

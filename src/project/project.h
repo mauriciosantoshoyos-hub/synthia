@@ -48,7 +48,7 @@ TrackFile currentTrack(AudioEngine& eng, const PresetStore& presets, int track);
 /// were added stay.
 /// @return False, with nothing changed, if the project's setup can't be used.
 bool openProject(AudioEngine& eng, PresetStore& presets, const Project& p, const Takes& takes = {});
-/// @brief Add an exported track behind the others. Returns false if all eight are in use or it can't be used.
+/// @brief Add an exported track behind the others. Returns false if all are in use or it can't be used.
 bool openTrack(AudioEngine& eng, PresetStore& presets, const TrackFile& t, const Takes& takes = {});
 /// @brief Read the takes that go with a project's folder, or with the file of an exported track.
 /// @param text What names them: Project::setup or TrackFile::track.

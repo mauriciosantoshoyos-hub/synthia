@@ -45,6 +45,8 @@ void ControlMapper::use(std::map<std::string, ControlMap> mapByPort) {
                                       : b.target                                             ? b.target->color
                                                                                              : "white";
             b.color = colorValue(map, color);
+            const bool own = a != map.assignments.end() && !a->second.color.empty();
+            b.colorBehind = b.target && !own && !b.target->colorBehind.empty() ? colorValue(map, b.target->colorBehind) : b.color;
             b.activeColor = colorValue(map, "white");
             if (b.target || b.hasLight) d.controls.push_back(std::move(b));
         }
@@ -139,9 +141,9 @@ std::optional<WaitingFader> ControlMapper::takeWaiting() {
     return std::exchange(waiting_, std::nullopt);
 }
 
-MidiEvent ControlMapper::lightEvent(const Bound& b, Light state) {
+MidiEvent ControlMapper::lightEvent(const Bound& b, Light state) const {
     const LightMessage& m = b.style[static_cast<std::size_t>(state)];
-    const int value = !m.useColor ? m.value : state == Light::Active ? b.activeColor : b.color;
+    const int value = !m.useColor ? m.value : state == Light::Active ? b.activeColor : targets_.bank() ? b.colorBehind : b.color;
     const int status = (b.input.kind == ControlInput::Kind::Note ? 0x90 : 0xB0) | (m.channel - 1);
     return {static_cast<uint8_t>(status), static_cast<uint8_t>(b.input.number), static_cast<uint8_t>(value)};
 }

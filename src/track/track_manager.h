@@ -20,7 +20,7 @@ constexpr int kMaxEvents = 512;
 enum class Routing { ByChannel, RoundRobin, Layered, Selected };
 constexpr int kRoutingCount = 4;
 
-/// @brief Owns the eight tracks: sends them notes, renders them and mixes them.
+/// @brief Owns the tracks: sends them notes, renders them and mixes them.
 class TrackManager {
 public:
     TrackManager();
@@ -61,7 +61,7 @@ public:
     bool sharesKeyboard() const { return routing() == Routing::RoundRobin || routing() == Routing::Layered; }
     void setParallel(bool on) { parallel_ = on; }
     /// @brief Limit how many threads prepare() starts. 0 renders everything on the calling thread.
-    void limitWorkers(int most) { mostWorkers_ = std::clamp(most, 0, kMaxTracks - 1); }
+    void limitWorkers(int most) { mostWorkers_ = std::clamp(most, 0, kMostWorkers); }
     bool parallel() const { return parallel_; }
 
     Track& track(int i) { return tracks_[static_cast<std::size_t>(std::clamp(i, 0, kMaxTracks - 1))]; }
@@ -79,6 +79,8 @@ public:
 private:
     /// Round robin may add a note-off to every note-on, hence twice.
     static constexpr int kEventsPerTrack = 2 * kMaxEvents;
+    /// With more threads, waking them costs more than they save, and the panel needs a core too.
+    static constexpr int kMostWorkers = 7;
     struct Inbox {
         std::array<MidiEvent, kEventsPerTrack> events{};
         int count = 0;
@@ -100,7 +102,7 @@ private:
     Shared<int> selected_{0};
     Shared<int> routing_{0};
     Shared<bool> parallel_{true};
-    int mostWorkers_ = kMaxTracks - 1;
+    int mostWorkers_ = kMostWorkers;
     int liveCount_ = 2;                     // track count and routing that the audio thread last acted on
     Routing liveRouting_ = Routing::ByChannel;
     int liveSelected_ = 0;
